@@ -24,7 +24,7 @@ function threatKindFor(title:string):ThreatKind {
 
 function migrateState(state:WorldState):WorldState {
   const next=structuredClone(state) as WorldState;
-  next.version=7;
+  next.version=8;
   if((next.phase as string)==='chronicle') next.phase='year_end';
   next.artifacts ??= Object.fromEntries(artifactSeeds.map(a=>[a.id,{...a}]));
   next.draftHistory ??= [];
@@ -77,7 +77,7 @@ function migrateState(state:WorldState):WorldState {
     c.threatKind ??= threatKindFor(c.title);
     const visuals=monsterVisuals[c.threatKind]; c.visualKey ??= visuals[visualIndex++%visuals.length];
     if(!c.objectiveType){const t=c.title.toLowerCase();c.objectiveType=(t.includes('steal')||t.includes('witness')||t.includes('caravan'))?'heist':(t.includes('missing')||t.includes('defend')||t.includes('protect'))?'rescue':(t.includes('vault')||t.includes('orchard')||t.includes('rift'))?'exploration':'combat';}
-    for(const a of c.attemptHistory){a.objectiveType??=c.objectiveType;}
+    for(const [i,a] of c.attemptHistory.entries()){a.objectiveType??=c.objectiveType;a.phase??=(i%3===0?'spring':i%3===1?'summer':'autumn');}
   }
   next.relicChallenges ??= {};
   if(!next.disputedProvinces||!Object.keys(next.disputedProvinces).length){
@@ -86,7 +86,16 @@ function migrateState(state:WorldState):WorldState {
   }
   if(!next.guildRelics||!Object.keys(next.guildRelics).length){
     next.guildRelics={};const guilds=Object.values(next.guilds);for(const g of guilds)g.relicIds=[];
-    guildRelicSeeds.forEach((seed,i)=>{const owner=guilds[i%guilds.length];const relic:GuildRelic={...seed,ownerGuildId:owner.id};next.guildRelics[relic.id]=relic;owner.relicIds.push(relic.id);});
+    guildRelicSeeds.forEach((seed,i)=>{const owner=guilds[i%guilds.length];const relic:GuildRelic={...seed,ownerGuildId:owner.id,ownershipHistory:[{year:1,guildId:owner.id,reason:'migration'}]};next.guildRelics[relic.id]=relic;owner.relicIds.push(relic.id);});
+  }
+  for(const relic of Object.values(next.guildRelics)){
+    if(!relic.ownershipHistory?.length){
+      const challenges=Object.values(next.relicChallenges??{}).filter(c=>c.relicId===relic.id).sort((a,b)=>a.year-b.year);
+      const firstOwner=challenges[0]?.defenderGuildId??relic.ownerGuildId;
+      relic.ownershipHistory=[{year:1,guildId:firstOwner,reason:'migration'}];
+      for(const c of challenges){if(c.winnerGuildId===c.challengerGuildId&&relic.ownershipHistory.at(-1)?.guildId!==c.winnerGuildId)relic.ownershipHistory.push({year:c.year,guildId:c.winnerGuildId,reason:'challenge',challengeId:c.id});}
+      if(relic.ownershipHistory.at(-1)?.guildId!==relic.ownerGuildId)relic.ownershipHistory.push({year:next.year,guildId:relic.ownerGuildId,reason:'migration'});
+    }
   }
   for(const g of Object.values(next.guilds)){const majors=(g.relicIds??[]).filter(id=>next.guildRelics[id]?.tier==='major').length;g.soulGuild=majors===3;if(g.soulGuild)g.prestige=Math.max(g.prestige,95);}
   const rewardContracts=Object.values(next.contracts).filter(c=>c.status==='open'&&c.difficulty>=5&&!c.artifactRewardId).sort((a,b)=>b.difficulty-a.difficulty).slice(0,4);

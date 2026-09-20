@@ -1,6 +1,6 @@
 import { kingdomSeeds } from '../data/seedData';
 import { monsterVisuals } from '../data/artifacts';
-import type { CombatBeat, Contract, ContractObjectiveType, DraftClassRecord, Family, Fighter, GrandContract, GrandContractStage, Guild, GuildSeasonRecord, Rarity, RealmTitle, RelicChallenge, SeasonPhase, ThreatKind, Tournament, TournamentMatch, War, WorldEvent, WorldState, YearEndRecord } from '../data/types';
+import type { CombatBeat, Contract, ContractObjectiveType, ContractSeason, DraftClassRecord, Family, Fighter, GrandContract, GrandContractStage, Guild, GuildSeasonRecord, Rarity, RealmTitle, RelicChallenge, SeasonPhase, ThreatKind, Tournament, TournamentMatch, War, WorldEvent, WorldState, YearEndRecord } from '../data/types';
 import { recalcRankings } from './createWorld';
 import { hashSeed, SeededRng } from './rng';
 import { simulateContractRun, simulateDuel, simulateTeamBattle } from './combat';
@@ -100,9 +100,10 @@ function inferObjectiveType(title:string,alignment:'good'|'evil'|'neutral'):Cont
   if(t.includes('vault')||t.includes('orchard')||t.includes('rift'))return 'exploration';
   return 'combat';
 }
-function generateContract(state:WorldState,rng:SeededRng){
-  const [title,alignmentRequirement,description]=rng.pick(contractTemplates);
-  const roll=rng.next(); const difficulty=(roll<.34?1:roll<.60?2:roll<.79?3:roll<.91?4:roll<.97?5:roll<.995?6:7) as 1|2|3|4|5|6|7;
+function generateContract(state:WorldState,rng:SeededRng,preferredAlignment?:'good'|'evil'|'neutral') : Contract {
+  const pool=preferredAlignment?contractTemplates.filter(t=>t[1]==='neutral'||t[1]===preferredAlignment):contractTemplates;
+  const [title,alignmentRequirement,description]=rng.pick(pool.length?pool:contractTemplates);
+  const roll=rng.next(); const difficulty=(roll<.30?1:roll<.56?2:roll<.77?3:roll<.90?4:roll<.97?5:roll<.995?6:7) as 1|2|3|4|5|6|7;
   const id=`contract-${state.year}-${Object.keys(state.contracts).length+1}`;
   const threatKind=inferThreatKind(title); const visuals=monsterVisuals[threatKind];
   let artifactRewardId:string|undefined;
@@ -110,43 +111,54 @@ function generateContract(state:WorldState,rng:SeededRng){
     const available=Object.values(state.artifacts).filter(a=>!a.holderId&&!a.contractId);
     if(available.length){const artifact=rng.pick(available);artifactRewardId=artifact.id;artifact.contractId=id;}
   }
-  state.contracts[id]={id,title:`${title} ${rng.int(2,999)}`,kingdomId:rng.pick(Object.keys(state.kingdoms)),alignmentRequirement,difficulty,threatPower:58+difficulty*7+rng.int(-2,5),rewardGold:1200*difficulty*difficulty+rng.int(300,2500),rewardFame:difficulty*8,openedYear:state.year,status:'open',attemptHistory:[],description,objectiveType:inferObjectiveType(title,alignmentRequirement),threatKind,visualKey:rng.pick(visuals),artifactRewardId};
+  const contract:Contract={id,title:`${title} ${rng.int(2,999)}`,kingdomId:rng.pick(Object.keys(state.kingdoms)),alignmentRequirement,difficulty,threatPower:58+difficulty*7+rng.int(-2,5),rewardGold:1200*difficulty*difficulty+rng.int(300,2500),rewardFame:difficulty*8,openedYear:state.year,status:'open',attemptHistory:[],description,objectiveType:inferObjectiveType(title,alignmentRequirement),threatKind,visualKey:rng.pick(visuals),artifactRewardId};
+  state.contracts[id]=contract; return contract;
 }
 function fighterArtifactBonus(state:WorldState,f:Fighter){return (f.artifactIds??[]).reduce((sum,id)=>sum+(state.artifacts[id]?.powerBonus??0),0);}
 function partyPower(state:WorldState,party:Fighter[]){ const w=[1,.72,.52,.38,.26]; return party.reduce((s,f,i)=>s+(f.currentPower+fighterArtifactBonus(state,f))*w[i],0)/(party.reduce((s,_f,i)=>s+w[i],0)||1)+Math.min(8,party.length*1.2); }
-function attemptContracts(state:WorldState,rng:SeededRng,maxAttempts:number){
-  const open=Object.values(state.contracts).filter(c=>c.status==='open').sort((a,b)=>b.difficulty-a.difficulty || a.openedYear-b.openedYear);
-  let attempts=0;
-  for(const c of open){
-    if(attempts>=maxAttempts)break;
-    const attemptsThisYear=c.attemptHistory.filter(a=>a.year===state.year).length;
-    if(c.difficulty>=6&&attemptsThisYear>=1)continue;
-    if(c.difficulty===5&&attemptsThisYear>=2)continue;
-    const guildOptions=Object.values(state.guilds).filter(g=>c.alignmentRequirement==='neutral'||g.alignment===c.alignmentRequirement).map(g=>{
-      const roster=g.fighterIds.map(id=>state.fighters[id]).filter(Boolean).filter(f=>f.status==='guild'&&f.health>50).sort((a,b)=>b.currentPower-a.currentPower);
-      const party=roster.slice(0,Math.min(5,Math.max(1,Math.ceil(c.difficulty*.75))));
-      const pwr=partyPower(state,party); const knowledgeBonus=Math.min(12,(state.year-c.openedYear)*.35+c.attemptHistory.length*.8); const adjustedThreat=c.threatPower-knowledgeBonus; const utility=(pwr-adjustedThreat)+c.rewardGold/6000+c.rewardFame/8-c.difficulty*1.35+rng.float(-8,8);
-      return {g,party,pwr,utility,adjustedThreat};
-    }).filter(x=>x.party.length>0).sort((a,b)=>b.utility-a.utility);
-    const pick=guildOptions[0]; if(!pick||pick.utility<-10)continue;
-    const run=simulateContractRun(state,pick.party,c.objectiveType??'combat',c.title,Math.round(pick.adjustedThreat),rng);
-    const success=run.success; const casualties:string[]=[]; const injuries:string[]=[];
-    if(success){
-      c.status='completed'; c.completedYear=state.year;c.completedByGuildId=pick.g.id; pick.g.gold+=c.rewardGold;pick.g.fame+=c.rewardFame;
-      pick.party.forEach(f=>{f.fame+=Math.max(2,Math.round(c.rewardFame*.5));f.achievements.push({year:state.year,title:c.title,category:'contract',magnitude:c.difficulty}); state.families[f.familyId].reputation=clamp(state.families[f.familyId].reputation+Math.max(1,c.difficulty-2));});
-      if(c.artifactRewardId&&state.artifacts[c.artifactRewardId]){const artifact=state.artifacts[c.artifactRewardId];const bearer=[...pick.party].sort((a,b)=>b.currentPower-a.currentPower)[0];artifact.holderId=bearer.id;artifact.foundYear=state.year;bearer.artifactIds??=[];bearer.artifactIds.push(artifact.id);bearer.fame+=15;bearer.achievements.push({year:state.year,title:`Recovered ${artifact.name}`,category:'contract',magnitude:4});event(state,{importance:5,type:'contract',title:`${artifact.name} is recovered`,description:`${fullName(state,bearer)} claims ${artifact.name} after ${pick.g.name} completes ${c.title}.`,entityIds:[c.id,bearer.id,artifact.id],historical:true});}
-      event(state,{importance:c.difficulty>=6?5:c.difficulty>=4?4:2,type:'contract',title:`${pick.g.name} completes ${c.title}`,description:`After ${state.year-c.openedYear+1} year${state.year-c.openedYear===0?'':'s'} on the board, ${pick.g.name} completes the ${c.difficulty}★ contract.`,entityIds:[c.id,pick.g.id,...pick.party.map(f=>f.id)],historical:c.difficulty>=5});
-    }else{
-      for(const f of pick.party){
-        const danger=Math.max(0,c.difficulty-3)*.025+Math.max(0,c.threatPower-f.currentPower)*.002;
-        if(rng.chance(danger*.28) && f.rarity!=='generational'){
-          f.status='dead'; casualties.push(f.id);considerHallOfLegends(state,f); if(!state.seasonJournal.deathIds.includes(f.id))state.seasonJournal.deathIds.push(f.id); if(f.guildId){const g=state.guilds[f.guildId];g.fighterIds=g.fighterIds.filter(id=>id!==f.id);} event(state,{importance:f.rarity==='legend'||f.rarity==='epic'?5:4,type:'fighter',title:`${fullName(state,f)} falls on contract`,description:`${fullName(state,f)} is killed during the failed attempt on ${c.title}.`,entityIds:[f.id,c.id,f.familyId],historical:true});
-        }else if(rng.chance(Math.min(.65,danger*3+.08))){ injuries.push(f.id); f.health=clamp(f.health-rng.int(12,30)); f.injuries.push({id:`inj-${state.year}-${f.id}-${f.injuries.length}`,name:rng.pick(['Broken ribs','Deep wound','Burn trauma','Crushed shoulder','Poison sickness']),severity:c.difficulty>=6?3:2,powerPenalty:rng.int(1,4),recoveryYears:1}); }
-      }
-      event(state,{importance:c.difficulty>=5?4:2,type:'contract',title:`${pick.g.name} fails ${c.title}`,description:`The ${pick.g.name} expedition retreats. ${casualties.length?`${casualties.length} fighter${casualties.length>1?'s':''} lost. `:''}${injuries.length?`${injuries.length} injured.`:'The party survives.'}`,entityIds:[c.id,pick.g.id,...pick.party.map(f=>f.id)],historical:c.difficulty>=5});
+function contractParty(state:WorldState,g:Guild,c:Contract){
+  const roster=g.fighterIds.map(id=>state.fighters[id]).filter(Boolean).filter(f=>f.status==='guild'&&f.health>0).sort((a,b)=>(b.currentPower+b.stats.endurance*.08)-(a.currentPower+a.stats.endurance*.08));
+  return roster.slice(0,Math.min(5,Math.max(1,Math.ceil(c.difficulty*.75))));
+}
+function attemptContractForGuild(state:WorldState,rng:SeededRng,c:Contract,g:Guild,phase:ContractSeason){
+  if(c.status!=='open')return false;
+  const party=contractParty(state,g,c); if(!party.length)return false;
+  const knowledgeBonus=Math.min(12,(state.year-c.openedYear)*.35+c.attemptHistory.length*.8); const adjustedThreat=c.threatPower-knowledgeBonus;
+  const run=simulateContractRun(state,party,c.objectiveType??'combat',c.title,Math.round(adjustedThreat),rng);
+  const success=run.success; const casualties:string[]=[]; const injuries:string[]=[];
+  if(success){
+    c.status='completed'; c.completedYear=state.year;c.completedByGuildId=g.id; g.gold+=c.rewardGold;g.fame+=c.rewardFame;
+    party.forEach(f=>{f.fame+=Math.max(2,Math.round(c.rewardFame*.5));f.achievements.push({year:state.year,title:c.title,category:'contract',magnitude:c.difficulty}); state.families[f.familyId].reputation=clamp(state.families[f.familyId].reputation+Math.max(1,c.difficulty-2));});
+    if(c.artifactRewardId&&state.artifacts[c.artifactRewardId]){const artifact=state.artifacts[c.artifactRewardId];const bearer=[...party].sort((a,b)=>b.currentPower-a.currentPower)[0];artifact.holderId=bearer.id;artifact.foundYear=state.year;bearer.artifactIds??=[];bearer.artifactIds.push(artifact.id);bearer.fame+=15;bearer.achievements.push({year:state.year,title:`Recovered ${artifact.name}`,category:'contract',magnitude:4});event(state,{importance:5,type:'contract',title:`${artifact.name} is recovered`,description:`${fullName(state,bearer)} claims ${artifact.name} after ${g.name} completes ${c.title}.`,entityIds:[c.id,bearer.id,artifact.id],historical:true});}
+    event(state,{importance:c.difficulty>=6?5:c.difficulty>=4?4:2,type:'contract',title:`${g.name} completes ${c.title}`,description:`${g.name} completes its ${phase} assignment: a ${c.difficulty}★ ${c.objectiveType} contract.`,entityIds:[c.id,g.id,...party.map(f=>f.id)],historical:c.difficulty>=5});
+  }else{
+    for(const f of party){
+      const danger=Math.max(0,c.difficulty-3)*.025+Math.max(0,c.threatPower-f.currentPower)*.002;
+      if(rng.chance(danger*.28) && f.rarity!=='generational'){
+        f.status='dead'; casualties.push(f.id);considerHallOfLegends(state,f); if(!state.seasonJournal.deathIds.includes(f.id))state.seasonJournal.deathIds.push(f.id); if(f.guildId){const fg=state.guilds[f.guildId];fg.fighterIds=fg.fighterIds.filter(id=>id!==f.id);} event(state,{importance:f.rarity==='legend'||f.rarity==='epic'?5:4,type:'fighter',title:`${fullName(state,f)} falls on contract`,description:`${fullName(state,f)} is killed during the failed attempt on ${c.title}.`,entityIds:[f.id,c.id,f.familyId],historical:true});
+      }else if(rng.chance(Math.min(.65,danger*3+.08))){ injuries.push(f.id); f.health=clamp(f.health-rng.int(12,30)); f.injuries.push({id:`inj-${state.year}-${f.id}-${f.injuries.length}`,name:rng.pick(['Broken ribs','Deep wound','Burn trauma','Crushed shoulder','Poison sickness']),severity:c.difficulty>=6?3:2,powerPenalty:rng.int(1,4),recoveryYears:1}); }
     }
-    c.attemptHistory.push({year:state.year,guildId:pick.g.id,fighterIds:pick.party.map(f=>f.id),success,casualties,injuries,objectiveType:c.objectiveType,turns:run.turns,finalProgress:run.finalProgress}); state.lastShowcase={kind:'contract',primaryId:c.id,secondaryId:String(c.attemptHistory.length-1)}; attempts++;
+    event(state,{importance:c.difficulty>=5?4:2,type:'contract',title:`${g.name} fails ${c.title}`,description:`The ${g.name} ${phase} expedition retreats. ${casualties.length?`${casualties.length} fighter${casualties.length>1?'s':''} lost. `:''}${injuries.length?`${injuries.length} injured.`:'The party survives.'}`,entityIds:[c.id,g.id,...party.map(f=>f.id)],historical:c.difficulty>=5});
   }
+  c.attemptHistory.push({year:state.year,phase,guildId:g.id,fighterIds:party.map(f=>f.id),success,casualties,injuries,objectiveType:c.objectiveType,turns:run.turns,finalProgress:run.finalProgress}); state.lastShowcase={kind:'contract',primaryId:c.id,secondaryId:String(c.attemptHistory.length-1)}; return true;
+}
+function pickSeasonContract(state:WorldState,rng:SeededRng,g:Guild,phase:ContractSeason){
+  let candidates=Object.values(state.contracts).filter(c=>c.status==='open'&&(c.alignmentRequirement==='neutral'||c.alignmentRequirement===g.alignment)&&!c.attemptHistory.some(a=>a.year===state.year&&a.phase===phase&&a.guildId===g.id));
+  if(!candidates.length){for(let i=0;i<3&&!candidates.length;i++){generateContract(state,rng,rng.chance(.55)?g.alignment:'neutral');candidates=Object.values(state.contracts).filter(c=>c.status==='open'&&(c.alignmentRequirement==='neutral'||c.alignmentRequirement===g.alignment)&&!c.attemptHistory.some(a=>a.year===state.year&&a.phase===phase&&a.guildId===g.id));}}
+  if(!candidates.length)return undefined;
+  return candidates.map(c=>{const party=contractParty(state,g,c);const pwr=partyPower(state,party);const fit=-Math.abs(pwr-c.threatPower)*.30+c.rewardFame*.25+c.rewardGold/8000+rng.float(-4,4);return {c,fit};}).sort((a,b)=>b.fit-a.fit)[0]?.c;
+}
+function awardSeasonContracts(state:WorldState,rng:SeededRng,phase:ContractSeason){
+  const guilds=Object.values(state.guilds).sort((a,b)=>a.powerRank-b.powerRank);
+  for(const g of guilds){
+    const count=rng.int(1,2);
+    let awarded=0,guard=0;
+    while(awarded<count&&guard++<8){const c=pickSeasonContract(state,rng,g,phase);if(!c)break;if(attemptContractForGuild(state,rng,c,g,phase))awarded++;else generateContract(state,rng,g.alignment);}
+    while(awarded<1&&guard++<12){const c=generateContract(state,rng,g.alignment);if(attemptContractForGuild(state,rng,c,g,phase))awarded++;}
+  }
+  const attempts=Object.values(state.contracts).flatMap(c=>c.attemptHistory.map((a,i)=>({c,a,i}))).filter(x=>x.a.year===state.year&&x.a.phase===phase);
+  const wins=attempts.filter(x=>x.a.success).length;
+  event(state,{importance:3,type:'guild',title:`${phase[0].toUpperCase()+phase.slice(1)} contracts complete`,description:`All eight guilds received assignments: ${attempts.length} expeditions, ${wins} successful.`,entityIds:[...new Set(attempts.map(x=>x.a.guildId))],historical:false});
 }
 
 function targetRarity(state:WorldState,rng:SeededRng):Rarity{
@@ -382,8 +394,9 @@ function runRelicChallenges(state:WorldState,rng:SeededRng){
   refreshSoulGuilds(state);const challengers=rng.shuffle(Object.values(state.guilds)).slice(0,rng.int(2,4));const used=new Set<string>();
   for(const challenger of challengers){if(used.has(challenger.id))continue;const targets=Object.values(state.guildRelics).filter(r=>r.ownerGuildId!==challenger.id).sort((a,b)=>(b.tier==='major'?20:0)+b.prestigeValue-((a.tier==='major'?20:0)+a.prestigeValue));if(!targets.length)continue;const top=targets.filter(r=>r.tier==='major').slice(0,3);const relic=rng.chance(.55)&&top.length?rng.pick(top):rng.pick(targets);const defender=state.guilds[relic.ownerGuildId];if(!defender||defender.id===challenger.id)continue;
     const a=guildParty(state,challenger.id,4),b=guildParty(state,defender.id,4);if(a.length<4||b.length<4)continue;const battle=simulateTeamBattle(state,a,b,rng);const winner=battle.winner==='a'?challenger:defender;const loser=winner.id===challenger.id?defender:challenger;
-    if(winner.id===challenger.id){defender.relicIds=defender.relicIds.filter(id=>id!==relic.id);challenger.relicIds.push(relic.id);relic.ownerGuildId=challenger.id;}winner.prestige=clamp(winner.prestige+(relic.tier==='major'?6:3),15,100);loser.prestige=clamp(loser.prestige-(relic.tier==='major'?3:1),15,100);
-    const challenge:RelicChallenge={id:`relic-${state.year}-${Object.keys(state.relicChallenges).length+1}`,year:state.year,relicId:relic.id,challengerGuildId:challenger.id,defenderGuildId:defender.id,challengerFighterIds:a.map(f=>f.id),defenderFighterIds:b.map(f=>f.id),winnerGuildId:winner.id,turns:battle.turns};state.relicChallenges[challenge.id]=challenge;used.add(challenger.id);refreshSoulGuilds(state);state.lastShowcase={kind:'relic_challenge',primaryId:challenge.id};event(state,{importance:relic.tier==='major'?5:3,type:'guild',title:`${winner.name} wins ${relic.name}`,description:`${challenger.name} challenged ${defender.name} in a 4 vs 4 relic battle. ${winner.name} now holds ${relic.name}.`,entityIds:[challenge.id,relic.id,winner.id,loser.id],historical:relic.tier==='major'});
+    const challengeId=`relic-${state.year}-${Object.keys(state.relicChallenges).length+1}`;
+    if(winner.id===challenger.id){defender.relicIds=defender.relicIds.filter(id=>id!==relic.id);challenger.relicIds.push(relic.id);relic.ownerGuildId=challenger.id;relic.ownershipHistory??=[];relic.ownershipHistory.push({year:state.year,guildId:challenger.id,reason:'challenge',challengeId});}winner.prestige=clamp(winner.prestige+(relic.tier==='major'?6:3),15,100);loser.prestige=clamp(loser.prestige-(relic.tier==='major'?3:1),15,100);
+    const challenge:RelicChallenge={id:challengeId,year:state.year,relicId:relic.id,challengerGuildId:challenger.id,defenderGuildId:defender.id,challengerFighterIds:a.map(f=>f.id),defenderFighterIds:b.map(f=>f.id),winnerGuildId:winner.id,turns:battle.turns};state.relicChallenges[challenge.id]=challenge;used.add(challenger.id);refreshSoulGuilds(state);state.lastShowcase={kind:'relic_challenge',primaryId:challenge.id};event(state,{importance:relic.tier==='major'?5:3,type:'guild',title:`${winner.name} wins ${relic.name}`,description:`${challenger.name} challenged ${defender.name} in a 4 vs 4 relic battle. ${winner.name} now holds ${relic.name}.`,entityIds:[challenge.id,relic.id,winner.id,loser.id],historical:relic.tier==='major'});
   }refreshSoulGuilds(state);recalcRankings(state);
 }
 function grandObjective(formatKey:string,stage:number):ContractObjectiveType{
@@ -442,10 +455,10 @@ function finalizeGuildSeasons(state:WorldState){
   const grand=Object.values(state.grandContracts).find(g=>g.year===state.year);const scores=Object.values(state.guilds).map(g=>({g,score:guildSeasonScore(state,g.id)})).sort((a,b)=>b.score-a.score);const rankDelta=[3,2,1,0,0,-1,-2,-3];
   for(const [rank,item] of scores.entries()){
     const g=item.g;if(g.seasonHistory.some(h=>h.year===state.year))continue;
-    const attempts=new Set<string>(),wins=new Set<string>();for(const c of Object.values(state.contracts)){if(c.attemptHistory.some(a=>a.year===state.year&&a.guildId===g.id))attempts.add(c.id);if(c.completedYear===state.year&&c.completedByGuildId===g.id)wins.add(c.id);}
+    const attempts=Object.values(state.contracts).flatMap(c=>c.attemptHistory.filter(a=>a.year===state.year&&a.guildId===g.id));const wins=attempts.filter(a=>a.success);
     let placement:GuildSeasonRecord['grandContractPlacement']='dnq';if(grand?.winnerGuildId===g.id)placement='winner';else if(grand?.runnerUpGuildId===g.id)placement=2;else if(grand?.thirdGuildId===g.id)placement=3;
-    let delta=rankDelta[rank]??0;delta+=placement==='winner'?4:placement===2?2:placement===3?0:-1;if(wins.size===0)delta-=1;else if(wins.size>=3)delta+=1;if(g.prestige>78)delta-=1;if(g.prestige<34)delta+=1;
-    const old=g.prestige;g.prestige=clamp(g.prestige+delta,15,95);const best=guildParty(state,g.id,10).sort((a,b)=>(b.currentPower+b.fame*.08)-(a.currentPower+a.fame*.08))[0];g.seasonHistory.unshift({year:state.year,guildId:g.id,prestige:g.prestige,prestigeChange:g.prestige-old,seasonScore:item.score,contractsAwarded:attempts.size,contractsResolved:wins.size,bestFighterId:best?.id,grandContractPlacement:placement,grandContractId:grand?.id});
+    let delta=rankDelta[rank]??0;delta+=placement==='winner'?4:placement===2?2:placement===3?0:-1;if(wins.length===0)delta-=1;else if(wins.length>=3)delta+=1;if(g.prestige>78)delta-=1;if(g.prestige<34)delta+=1;
+    const old=g.prestige;g.prestige=clamp(g.prestige+delta,15,95);const best=guildParty(state,g.id,10).sort((a,b)=>(b.currentPower+b.fame*.08)-(a.currentPower+a.fame*.08))[0];g.seasonHistory.unshift({year:state.year,guildId:g.id,prestige:g.prestige,prestigeChange:g.prestige-old,seasonScore:item.score,contractsAwarded:attempts.length,contractsResolved:wins.length,bestFighterId:best?.id,grandContractPlacement:placement,grandContractId:grand?.id});
   }recalcRankings(state);
 }
 function finalizeSchoolSeasons(state:WorldState,year:number,graduates:string[],draft?:DraftClassRecord){
@@ -492,10 +505,10 @@ export function simulateNextPhase(input:WorldState):WorldState{
     case 'opening':
       if(state.year>1){reviewFamilies(state,rng);successionAndPolitics(state,rng,true);}refreshRealmTitles(state);refreshSoulGuilds(state);announceFarewellSeasons(state,rng);
       for(let i=0;i<rng.int(3,5);i++)generateContract(state,rng);recalcRankings(state);event(state,{importance:2,type:'system',title:`Year ${state.year} opens`,description:`Rankings are published, contracts appear on the board and the guilds prepare for a new campaign.`,entityIds:[],historical:false});state.phase='spring';break;
-    case 'spring':attemptContracts(state,rng,4);successionAndPolitics(state,rng,false);maybeStartForeignWar(state,rng);state.phase='summer';break;
-    case 'summer':runKingdomTournaments(state,rng);attemptContracts(state,rng,3);state.phase='junior';break;
+    case 'spring':awardSeasonContracts(state,rng,'spring');successionAndPolitics(state,rng,false);maybeStartForeignWar(state,rng);state.phase='summer';break;
+    case 'summer':runKingdomTournaments(state,rng);awardSeasonContracts(state,rng,'summer');state.phase='junior';break;
     case 'junior':runJunior(state,rng);state.phase='autumn';break;
-    case 'autumn':for(let i=0;i<rng.int(2,4);i++)generateContract(state,rng);attemptContracts(state,rng,4);successionAndPolitics(state,rng,false);maybeStartForeignWar(state,rng);state.phase='relic_challenge';break;
+    case 'autumn':for(let i=0;i<rng.int(2,4);i++)generateContract(state,rng);awardSeasonContracts(state,rng,'autumn');successionAndPolitics(state,rng,false);maybeStartForeignWar(state,rng);state.phase='relic_challenge';break;
     case 'relic_challenge':runRelicChallenges(state,rng);state.phase='convergence';break;
     case 'convergence':runConvergence(state,rng);state.phase='grand_contract';break;
     case 'grand_contract':runGrandContract(state,rng);finalizeGuildSeasons(state);state.phase='year_end';break;

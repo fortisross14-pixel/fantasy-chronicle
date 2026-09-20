@@ -1,6 +1,6 @@
-# Fantasy Chronicle v0.7
+# Fantasy Chronicle v0.8
 
-A deterministic persistent-world fantasy Chronicle built with **Vite + React + TypeScript**. The game follows kingdoms, dynasties, schools, guilds and fighters across decades, with local IndexedDB saves and permanent historical records.
+A deterministic persistent-world fantasy Chronicle built with **Vite + React + TypeScript**. It follows eight kingdoms, 192 houses, 32 schools, eight guilds and hundreds of fighters across decades, with local IndexedDB saves and permanent historical records.
 
 ## Quick start
 
@@ -9,135 +9,130 @@ npm install
 npm run dev
 ```
 
-Production build:
+Production:
 
 ```bash
 npm run build
 npm run preview
 ```
 
-## v0.7 — Turn Combat, Contracts, Relics & Territorial Wars
+## v0.8 — Seasonal Archive, Year Showcase, Relic History & Portrait Rebuild
 
-### Turn-based combat
-Tournament combat is now resolved as actual turns rather than a pre-written event sequence.
+### Clickable Year Summary
+The World screen's annual phase strip is now navigation, not decoration.
 
-- Every fighter has visible **HP** derived primarily from Endurance and current Power.
-- Strength / Technique / Mind / Spirit determine the effectiveness of different disciplines.
-- A large Speed advantage can grant a **second action in the same turn**.
-- Heavy attacks and critical attacks can remove large chunks of HP.
-- Wizards, Mystics and Plant fighters can spend actions **healing** themselves or allies.
-- Element, discipline matchups, injuries, artifacts and guild relics modify combat.
-- Normal fights target roughly **4–7 turns**; mismatches may end in 2–3, while extremely close fights can reach 9–10.
-- The replay screen exposes every action and the HP state after each turn.
+Every **SPR / SUM / AUT / REL / CON / GC / YR** tile opens the corresponding Year/Phase archive. Spring, Summer and Autumn pages show:
 
-The same engine is used by tournament fights and 4v4 Relic Challenges.
+- every contract awarded;
+- difficulty and objective type;
+- the guild that received it;
+- participating fighters;
+- success/failure;
+- direct links to the contract and turn-by-turn replay.
 
-### Objective-based contracts
-Contracts are no longer generic success rolls. Each expedition resolves turn by turn using one of four objective models:
+Summer additionally exposes all eight Kingdom Championships. Juniors, Relic Challenges, Grand Convergence, Grand Contract and Year-End each have their own phase archive.
 
-- **Combat** — the party must remove the enemy threat's HP before being overwhelmed.
-- **Exploration** — discovery percentage grows from Mind, Speed and party capability while hazards can injure explorers.
-- **Heist** — progress must reach 100% while the Alert meter is kept under control.
-- **Rescue** — locate and extract the target while surviving hostile guards.
+### Guaranteed seasonal contracts
+Every major guild now receives **1–2 contract assignments in each of Spring, Summer and Autumn**. The engine creates additional compatible contracts when the board cannot supply enough work.
 
-Each turn records objective progress, the contributing hero, party HP, enemy HP or Alert where applicable, and the final completion score. Old failed contracts remain persistent world threats.
+This means every guild normally finishes a year with **3–6 standard contract expeditions**, before the Grand Contract. Guild annual history now counts actual assignments and actual resolved wins rather than only distinct contract IDs.
 
-### Grand Contract overhaul
-The annual three-guild Grand Contract now uses the same objective engine.
+### Year-End Showcase
+Each completed year now has a dedicated **Year Showcase** page containing the three end-of-year spectacle layers:
 
-Each stage has a real objective run for every participating guild. Completion speed, remaining health and objective progress determine the stage score. One guild is eliminated, the remaining two contest the final stage, and every run can be replayed turn by turn.
+1. **Grand Convergence final** — full turn-based championship replay with HP after every turn.
+2. **Grand Contract final objective** — both finalist guild runs can be simulated turn by turn.
+3. **Major Relic Challenges only** — the three Soul-Guild relics are the relic battles surfaced in the annual showcase.
 
-### Guild relics
-A new **Relic Challenge** phase occurs before the Grand Convergence.
+The Year-End screen and Chronicle history both link directly to this showcase.
 
-There are:
+### Relics now have true history pages
+Every relic now has its own profile containing:
 
-- **20 Minor Relics**
-- **3 Major Relics**
+- current owner;
+- exact combat/contract effect;
+- prestige value;
+- complete challenge archive;
+- chronological ownership history;
+- links to every challenge replay that caused ownership to change.
 
-Relics belong to guilds, not individual fighters. They provide persistent combat/contract bonuses and guild Prestige. During Relic Challenge season, guilds can challenge an owner for a relic in a **4 vs 4 turn-based battle**. The winner owns the relic immediately.
+Ownership history is stored permanently. Older v0.7 saves reconstruct as much history as possible from their existing Relic Challenge archive.
 
-If one guild controls all three Major Relics it becomes the **Soul Guild**. Soul Guild fighters receive maximum effective combat attributes plus major HP/damage/contract bonuses, and the guild's Power is treated as maximum until the major relics are split again.
+### Filters
+**Families** now support simultaneous filters by:
 
-The Relics screen provides the current treasury, owners, bonuses, Major Relic state and full challenge archive.
+- Kingdom
+- Family type
 
-### Disputed territories and realm titles
-The eight kingdoms now have two types of territory:
+**Fighters** now support simultaneous filters by:
 
-- permanent **core provinces**, which cannot be conquered;
-- **32 disputed provinces**: 16 land and 16 sea.
+- Kingdom
+- discipline/type (Sword, Martial, Wizard, Poison, Ranger, War, Shadow, Mystic)
+- career status
+- name
+- sort mode
 
-At world creation every kingdom controls exactly **2 disputed land + 2 disputed sea provinces**. International wars target only these disputed territories. A victorious attacker transfers ownership of that province; the core kingdom remains intact.
+### Portrait pool rebuilt
+The old contact-sheet-derived portraits have been removed.
 
-Realm titles respond to territorial success:
+v0.8 contains **136 fixed 128×128 portrait assets**:
 
-- **Kingdom** — fewer than 8 disputed provinces
-- **High Kingdom** — 8–16 disputed provinces
-- **Empire** — 17+ disputed provinces
+- **12 elite portraits per kingdom** for Epic / Legend / Generational fighters;
+- **5 clean reusable portraits per kingdom** for Common / Uncommon / Rare fighters.
 
-Title changes and province transfers are kept in permanent kingdom and province histories.
+The pool is entirely static artwork: there is no runtime procedural avatar generation. Existing saves are remapped to the new pool on load.
 
-### Annual flow
-The season is now:
+### Existing v0.7 systems retained
+- turn-based fighter combat with HP, speed-driven extra actions, healing and 2–10 turn fights;
+- Combat / Exploration / Heist / Rescue contracts;
+- three-stage Grand Contract;
+- 20 Minor + 3 Major guild relics;
+- Soul Guild state;
+- 4v4 Relic Challenges;
+- 16 disputed land + 16 disputed sea provinces;
+- Kingdom → High Kingdom → Empire progression;
+- ruler lineage, civil wars and dynastic turnover;
+- tournament history and records;
+- uncapped lifetime Fighter Fame;
+- annual Guild Prestige;
+- development paths, rivalries, Hall of Legends and farewell seasons.
 
-**Opening → Spring → Summer → World Juniors → Autumn → Relic Challenges → Grand Convergence → Grand Contract → Year-End**
+## Annual flow
 
-### Existing Chronicle systems retained
-v0.7 preserves the previous Chronicle depth:
+**Opening → Spring Contracts → Summer Contracts + Kingdom Championships → World Juniors → Autumn Contracts → Relic Challenges → Grand Convergence → Grand Contract → Year-End / Off-season**
 
-- eight kingdoms, 192 houses, 32 schools and eight guilds;
-- permanent ruler lineages and family political history;
-- fighter development paths and Power-by-age histories;
-- uncapped lifetime fighter Fame;
-- guild annual Prestige and season history;
-- full tournament histories and records;
-- rivalries, Hall of Legends and farewell seasons;
-- fixed kingdom-specific 128×128 hero portrait pools;
-- kingdom flags, family crests and school badges;
-- three IndexedDB local save slots;
-- mobile-first navigation and cross-linked profiles.
+## Persistence
+The game uses three IndexedDB save slots. **Schema v8** migrates prior worlds and adds:
+
+- seasonal phase labels to every contract attempt;
+- permanent relic ownership history;
+- remapping to the rebuilt portrait pool.
 
 ## Deployment
 
 ### GitHub Pages
-The repository includes `.github/workflows/deploy-pages.yml`.
+`.github/workflows/deploy-pages.yml` is included.
 
-1. Push the project to GitHub.
-2. In **Settings → Pages**, select **GitHub Actions** as the source.
-3. Push to `main` or run the workflow manually.
-
-`vite.config.ts` handles repository sub-paths and the build emits a SPA fallback.
+1. Push the repository to GitHub.
+2. In **Settings → Pages**, choose **GitHub Actions**.
+3. Push to `main` or trigger the workflow manually.
 
 ### Vercel
-`vercel.json` is included. Import the repository and use the normal Vite settings.
+`vercel.json` is included.
 
 ### Netlify
 `netlify.toml` and `public/_redirects` are included.
-
-## Persistence
-The game uses three IndexedDB save slots. **Schema v7** migrates older worlds and adds:
-
-- turn-based combat logs;
-- contract objective types and turn histories;
-- 23 guild relics and relic ownership;
-- Relic Challenge history and Soul Guild state;
-- 32 disputed land/sea provinces;
-- permanent core provinces;
-- Kingdom / High Kingdom / Empire title history.
-
-## Design audit
-See [`docs/DESIGN_AUDIT.md`](docs/DESIGN_AUDIT.md) for the original-design comparison and the implemented systems.
 
 ## Project structure
 
 ```text
 src/
-  app/              routing and layout
-  components/       shared Chronicle UI + simulators
-  data/             types, world seeds, relics, portrait registry
+  app/              routes and responsive navigation
+  components/       shared Chronicle UI and simulators
+  data/             types, world seeds, relics and portrait registry
   engine/           deterministic simulation and combat systems
-  persistence/      IndexedDB migration / saves
-  screens/          entity, relic and showcase views
+  persistence/      IndexedDB saves and migrations
+  screens/          world/entity/history/showcase screens
 public/assets/
   flags/
   families/
@@ -146,18 +141,6 @@ public/assets/
   monsters/
   artifacts/
 ```
-
-## Core scale
-- 8 kingdoms
-- 192 persistent families
-- 32 schools
-- 8 guilds
-- 23 guild relics
-- 32 conquerable disputed provinces
-- fixed 10-fighter guild cap
-- five-year school careers
-- uncapped cumulative fighter Fame
-- yearly Relic Challenge, Grand Convergence and Grand Contract
 
 ## License
 MIT — see `LICENSE`.

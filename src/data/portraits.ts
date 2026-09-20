@@ -1,8 +1,8 @@
 import type { Fighter, Rarity } from './types';
 
 const kingdoms = ['shenrai','valeria','qasira','skeldmark','eryndor','pyrrhos','asterra','orundar'] as const;
-const eliteCounts:Record<string,number>={shenrai:10,valeria:9,qasira:9,skeldmark:9,eryndor:9,pyrrhos:9,asterra:9,orundar:9};
-const commonCounts:Record<string,number>=Object.fromEntries(kingdoms.map(k=>[k,6]));
+const eliteCounts:Record<string,number>=Object.fromEntries(kingdoms.map(k=>[k,12]));
+const commonCounts:Record<string,number>=Object.fromEntries(kingdoms.map(k=>[k,5]));
 
 export const portraitPools: Record<string,{elite:string[];common:string[]}> = Object.fromEntries(
   kingdoms.map(k => [k, {

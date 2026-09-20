@@ -1,6 +1,6 @@
 import type { GuildRelic } from './types';
 
-type RelicSeed = Omit<GuildRelic,'ownerGuildId'>;
+type RelicSeed = Omit<GuildRelic,'ownerGuildId'|'ownershipHistory'>;
 const icons=['moonblade','emberfang','frostguard','seven-winds','briar-heart','tempest-ring','white-crane','sun-spear','star-compass','rootband','watcher-mask','tideglass','kael-scale','scorpion-vial','wolfs-tooth','hollow-crown'];
 const icon=(i:number)=>`/assets/artifacts/${icons[i%icons.length]}.svg`;
 

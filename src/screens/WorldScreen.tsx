@@ -12,6 +12,17 @@ export function WorldScreen(){
   const openContracts=Object.values(world.contracts).filter(c=>c.status==='open').sort((a,b)=>b.difficulty-a.difficulty||a.openedYear-b.openedYear);
   const activeWars=Object.values(world.wars).filter(w=>w.status==='active');
   const events=world.events.slice(0,8);
+  const seasonPhases=['opening','spring','summer','junior','autumn','relic_challenge','convergence','grand_contract','year_end'] as const;
+  const phaseMeta=(p:string)=>{
+    if(['spring','summer','autumn'].includes(p)){const a=Object.values(world.contracts).flatMap(c=>c.attemptHistory).filter(x=>x.year===world.year&&x.phase===p);return `${a.length} contracts`;}
+    if(p==='summer')return `${Object.values(world.tournaments).filter(t=>t.year===world.year&&t.type==='kingdom').length} tournaments`;
+    if(p==='junior')return Object.values(world.tournaments).some(t=>t.year===world.year&&t.type==='junior_world')?'completed':'pending';
+    if(p==='relic_challenge')return `${Object.values(world.relicChallenges).filter(c=>c.year===world.year).length} challenges`;
+    if(p==='convergence')return Object.values(world.tournaments).some(t=>t.year===world.year&&t.type==='grand_convergence')?'completed':'pending';
+    if(p==='grand_contract')return Object.values(world.grandContracts).some(g=>g.year===world.year)?'completed':'pending';
+    if(p==='year_end')return world.yearEndHistory.some(r=>r.year===world.year)?'complete review':'pending';
+    return 'opening';
+  };
   const showcase=world.lastShowcase;
   let showcaseLink:string|undefined, showcaseTitle:string|undefined, showcaseSub:string|undefined;
   if(showcase?.kind==='tournament'){
@@ -34,7 +45,7 @@ export function WorldScreen(){
   return <>
     <PageHeader eyebrow={`Year ${world.year} · ${world.phase}`} title="The Known World" subtitle="Follow the houses, schools and guilds shaping this age." actions={<button className="primary hero-sim" onClick={nextPhase}><Sparkles size={17}/>{phaseAction[world.phase]}</button>}/>
     <div className="hero-grid">
-      <div className="feature-card world-feature"><span className="eyebrow">Current age</span><h2>Year {world.year}</h2><p>The world is in <b>{world.phase}</b>. {openContracts.length} contracts remain open and {activeWars.length} wars are active.</p><div className="phase-track">{['opening','spring','summer','junior','autumn','relic_challenge','convergence','grand_contract','year_end'].map(p=><i key={p} className={p===world.phase?'active':''}>{p.slice(0,3)}</i>)}</div></div>
+      <div className="feature-card world-feature"><span className="eyebrow">Current age</span><h2>Year {world.year}</h2><p>The world is in <b>{world.phase}</b>. {openContracts.length} contracts remain open and {activeWars.length} wars are active.</p><div className="phase-track clickable">{seasonPhases.map(p=><Link key={p} to={`/year/${world.year}/phase/${p}`} className={p===world.phase?'active':''} title={`Open ${p.replace('_',' ')} details`}><b>{p==='relic_challenge'?'REL':p==='grand_contract'?'GC':p==='year_end'?'YR':p.slice(0,3).toUpperCase()}</b><small>{phaseMeta(p)}</small></Link>)}</div></div>
       {power&&<Link to={`/fighters/${power.id}`} className="feature-card"><div className="feature-top"><FighterAvatar fighter={power}/><Pill tone={power.rarity}>{power.rarity}</Pill></div><span className="eyebrow">World Power #1</span><h3>{fighterName(world,power)}</h3><strong className="mega-number">{power.currentPower}</strong><p>{world.guilds[power.guildId??'']?.name??'Independent'} · {power.discipline}</p></Link>}
       {fame&&<Link to={`/fighters/${fame.id}`} className="feature-card"><div className="feature-top"><FighterAvatar fighter={fame}/><Trophy/></div><span className="eyebrow">World Fame #1</span><h3>{fighterName(world,fame)}</h3><strong className="mega-number">{fame.fame}</strong><p>{fame.careerWins}-{fame.careerLosses} career record</p></Link>}
       {topGuild&&<Link to={`/guilds/${topGuild.id}`} className="feature-card" style={{borderColor:topGuild.color}}><div className="feature-top"><Shield/><Pill tone={topGuild.alignment}>{topGuild.alignment}</Pill></div><span className="eyebrow">Most Powerful Guild</span><h3>{topGuild.name}</h3><strong className="mega-number">{topGuild.powerRating}</strong><p>{topGuild.element} · Prestige #{topGuild.prestigeRank}</p></Link>}

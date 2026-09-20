@@ -1,10 +1,18 @@
+import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Crown, ShieldCheck, UsersRound } from 'lucide-react';
 import { useGame } from '../store/GameContext';
 import { familyDisplayType, fighterName } from '../engine/selectors';
 import { FamilyCrest, FighterAvatar, KingdomFlag, PageHeader, Pill, ProfileTabs, Progress, Section, Stat } from '../components/UI';
 
-export function FamiliesScreen(){const {world}=useGame();if(!world)return null;const families=Object.values(world.families).sort((a,b)=>b.reputation-a.reputation);return <><PageHeader eyebrow="Dynastic layer" title="Families" subtitle="192 persistent houses rise, fall, produce heroes and contest the crowns."/><div className="toolbar-pills">{['ruling','noble','commercial','religious','military','scholarly','common'].map(x=><Pill key={x}>{x}</Pill>)}</div><div className="table-list">{families.map((f,i)=>{const k=world.kingdoms[f.kingdomId];const heroes=f.fighterIds.map(id=>world.fighters[id]).filter(Boolean).filter(x=>x.status!=='dead').sort((a,b)=>b.currentPower-a.currentPower);return <Link className="list-row family-row" to={`/families/${f.id}`} key={f.id}><span className="rank-number">{i+1}</span><FamilyCrest family={f} size="sm"/><div className="row-main"><strong>House {f.name}</strong><span>{k.shortName} · {familyDisplayType(f.type)} · leader {f.leaderName}</span></div><div className="family-metrics"><span>REP <b>{f.reputation}</b></span><span>CAP <b>{f.capacity}</b></span><span>HERO <b>{heroes[0]?.currentPower??'—'}</b></span></div></Link>})}</div></>}
+export function FamiliesScreen(){
+  const {world}=useGame();const [type,setType]=useState('all');const [kingdom,setKingdom]=useState('all');if(!world)return null;
+  const families=Object.values(world.families).filter(f=>type==='all'||f.type===type).filter(f=>kingdom==='all'||f.kingdomId===kingdom).sort((a,b)=>b.reputation-a.reputation||b.capacity-a.capacity);
+  return <><PageHeader eyebrow="Dynastic layer" title="Families" subtitle="192 persistent houses rise, fall, produce heroes and contest the crowns."/>
+    <div className="filterbar"><select value={kingdom} onChange={e=>setKingdom(e.target.value)}><option value="all">All kingdoms</option>{Object.values(world.kingdoms).map(k=><option key={k.id} value={k.id}>{k.shortName}</option>)}</select><select value={type} onChange={e=>setType(e.target.value)}><option value="all">All family types</option>{['ruling','noble','commercial','religious','military','scholarly','common'].map(x=><option key={x} value={x}>{familyDisplayType(x as any)}</option>)}</select><span className="filter-count">{families.length} houses</span></div>
+    <div className="table-list">{families.map((f,i)=>{const k=world.kingdoms[f.kingdomId];const heroes=f.fighterIds.map(id=>world.fighters[id]).filter(Boolean).filter(x=>x.status!=='dead').sort((a,b)=>b.currentPower-a.currentPower);return <Link className="list-row family-row" to={`/families/${f.id}`} key={f.id}><span className="rank-number">{i+1}</span><FamilyCrest family={f} size="sm"/><div className="row-main"><strong>House {f.name}</strong><span>{k.shortName} · {familyDisplayType(f.type)} · leader {f.leaderName}</span></div><div className="family-metrics"><span>REP <b>{f.reputation}</b></span><span>CAP <b>{f.capacity}</b></span><span>HERO <b>{heroes[0]?.currentPower??'—'}</b></span></div></Link>})}</div>
+  </>}
+
 
 export function FamilyScreen(){
   const {id}=useParams();const {world}=useGame();const [search,setSearch]=useSearchParams();if(!world)return null;const f=world.families[id??''];if(!f)return <p>Family not found.</p>;const k=world.kingdoms[f.kingdomId];

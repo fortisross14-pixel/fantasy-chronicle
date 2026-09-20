@@ -16,6 +16,9 @@ function entityLabel(world:NonNullable<ReturnType<typeof useGame>['world']>,segm
   if(root==='guilds')return world.guilds[id]?.name??id;
   if(root==='schools')return world.schools[id]?.name??id;
   if(root==='contracts')return world.contracts[id]?.title??id;
+  if(root==='relics')return world.guildRelics[id]?.name??id;
+  if(root==='year')return `Year ${id}`;
+  if(root==='year-showcase')return `Year ${id} Showcase`;
   if(root==='tournaments')return world.tournaments[id]?.name??id;
   if(root==='wars')return world.wars[id]?.type==='civil'?'Civil War':world.wars[id]?.provinceName??'War';
   if(root==='grand-contracts')return world.grandContracts[id]?.name??'Grand Contract';

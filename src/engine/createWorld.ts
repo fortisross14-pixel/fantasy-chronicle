@@ -263,11 +263,11 @@ export function createWorld(seed = Math.floor(Date.now() % 2_000_000_000)): Worl
 
   const guildRelics:Record<string,GuildRelic>={};
   const guildList=Object.values(guilds);
-  guildRelicSeeds.forEach((seed,i)=>{const owner=i<3?guildList[i%guildList.length]:guildList[i%guildList.length];const relic={...seed,ownerGuildId:owner.id};guildRelics[relic.id]=relic;owner.relicIds.push(relic.id);});
+  guildRelicSeeds.forEach((seed,i)=>{const owner=i<3?guildList[i%guildList.length]:guildList[i%guildList.length];const relic={...seed,ownerGuildId:owner.id,ownershipHistory:[{year:1,guildId:owner.id,reason:'founding' as const}]};guildRelics[relic.id]=relic;owner.relicIds.push(relic.id);});
   const refreshSoul=()=>{for(const g of guildList){const majors=g.relicIds.filter(id=>guildRelics[id]?.tier==='major').length;g.soulGuild=majors===3;if(g.soulGuild)g.prestige=Math.max(g.prestige,95);}};refreshSoul();
 
   const state: WorldState = {
-    version: 7, seed, year: 1, phase: 'opening', kingdoms, families, schools, guilds, fighters, contracts, artifacts, guildRelics, relicChallenges: {}, disputedProvinces,
+    version: 8, seed, year: 1, phase: 'opening', kingdoms, families, schools, guilds, fighters, contracts, artifacts, guildRelics, relicChallenges: {}, disputedProvinces,
     tournaments: {}, grandContracts: {}, wars: {}, events: [], chronicles: [], draftHistory: [], yearEndHistory: [],
     seasonJournal: {year:1,retirementIds:[],deathIds:[],politicalEvents:[]},
   };

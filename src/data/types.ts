@@ -5,6 +5,7 @@ export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legend' | 'gener
 export type FamilyType = 'ruling' | 'noble' | 'commercial' | 'religious' | 'military' | 'scholarly' | 'common';
 export type FighterStatus = 'student' | 'guild' | 'wanderer' | 'inactive' | 'retired' | 'dead';
 export type SeasonPhase = 'opening' | 'spring' | 'summer' | 'junior' | 'autumn' | 'relic_challenge' | 'convergence' | 'grand_contract' | 'year_end';
+export type ContractSeason = 'spring' | 'summer' | 'autumn';
 export type DevelopmentPath = 'young_warrior' | 'wise_learner' | 'steady_hand' | 'late_bloomer' | 'long_prime';
 
 export interface Stats {
@@ -271,6 +272,7 @@ export interface Kingdom {
 
 export interface ContractAttempt {
   year: number;
+  phase: ContractSeason;
   guildId: string;
   fighterIds: string[];
   success: boolean;
@@ -416,6 +418,13 @@ export interface GrandContract {
 }
 
 
+export interface RelicOwnershipEntry {
+  year: number;
+  guildId: string;
+  reason: 'founding' | 'challenge' | 'migration';
+  challengeId?: string;
+}
+
 export interface GuildRelic {
   id: string;
   name: string;
@@ -426,6 +435,7 @@ export interface GuildRelic {
   prestigeValue: number;
   ownerGuildId: string;
   iconKey: string;
+  ownershipHistory: RelicOwnershipEntry[];
 }
 
 export interface RelicChallenge {
