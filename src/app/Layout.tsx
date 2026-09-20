@@ -1,0 +1,35 @@
+import { BarChart3, BookOpen, Castle, ChevronDown, ChevronLeft, ClipboardList, Home, Menu, Shield, Sparkles, Swords, Trophy, UsersRound } from 'lucide-react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { useGame } from '../store/GameContext';
+import { fighterName } from '../engine/selectors';
+
+const nav=[['/','World',Home],['/guilds','Guilds',Shield],['/fighters','Fighters',Swords],['/families','Families',UsersRound],['/schools','Schools',BookOpen],['/contracts','Contracts',ClipboardList],['/tournaments','Tournaments',Trophy],['/kingdoms','Kingdoms',Castle],['/wars','Wars',Swords],['/rankings','Rankings',BarChart3],['/history','History',Sparkles]] as const;
+const phaseAction={opening:'Open Year',spring:'Spring Contracts',summer:'Kingdom Championships',junior:'World Juniors',autumn:'Autumn Campaign',convergence:'Grand Convergence',grand_contract:'Grand Contract',year_end:'Year-End / Off-season'} as const;
+
+function entityLabel(world:NonNullable<ReturnType<typeof useGame>['world']>,segments:string[]){
+  const [root,id]=segments;
+  if(!id)return nav.find(([to])=>to===`/${root}`)?.[1]??root.replaceAll('-',' ');
+  if(root==='fighters')return fighterName(world,world.fighters[id]);
+  if(root==='kingdoms')return world.kingdoms[id]?.shortName??id;
+  if(root==='families')return world.families[id]?`House ${world.families[id].name}`:id;
+  if(root==='guilds')return world.guilds[id]?.name??id;
+  if(root==='schools')return world.schools[id]?.name??id;
+  if(root==='contracts')return world.contracts[id]?.title??id;
+  if(root==='tournaments')return world.tournaments[id]?.name??id;
+  if(root==='wars')return world.wars[id]?.type==='civil'?'Civil War':world.wars[id]?.provinceName??'War';
+  if(root==='grand-contracts')return world.grandContracts[id]?.name??'Grand Contract';
+  if(root==='year-end')return `Year ${id} Review`;
+  return id.replaceAll('-',' ');
+}
+
+export function Layout(){
+  const {world,nextPhase,yearEnd,exitToTitle}=useGame();const [open,setOpen]=useState(false);const location=useLocation();const navigate=useNavigate();
+  const crumbs=useMemo(()=>{if(!world)return[];const seg=location.pathname.split('/').filter(Boolean);if(!seg.length)return[];const root=seg[0];const rootNav=nav.find(([to])=>to===`/${root}`);const out:Array<{label:string;to?:string}>=[];if(rootNav)out.push({label:rootNav[1],to:`/${root}`});if(seg[1])out.push({label:entityLabel(world,[root,seg[1]])});return out;},[world,location.pathname]);
+  if(!world)return null;
+  return <div className="app-shell">
+    <aside className={`sidebar ${open?'open':''}`}><Link to="/" className="brand" onClick={()=>setOpen(false)}><div className="logo-orb">FC</div><div><strong>Fantasy Chronicle</strong><span>Year {world.year}</span></div></Link><nav>{nav.map(([to,label,Icon])=><NavLink key={to} to={to} end={to==='/' } onClick={()=>setOpen(false)}><Icon size={18}/><span>{label}</span></NavLink>)}</nav><button className="title-link" onClick={exitToTitle}>Save slots / Exit</button></aside>
+    <div className="main-column"><header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={()=>setOpen(v=>!v)}><Menu/></button>{location.pathname!=='/'&&<button className="back-button compact" onClick={()=>navigate(-1)}><ChevronLeft size={17}/><span>Back</span></button>}<div className="breadcrumbs"><Link to="/">World</Link>{crumbs.map((c,i)=><span key={`${c.label}-${i}`}>› {c.to&&i<crumbs.length-1?<Link to={c.to}>{c.label}</Link>:<b>{c.label}</b>}</span>)}</div></div><div className="topbar-right"><div className="season-chip"><span>YEAR {world.year}</span><strong>{world.phase.toUpperCase().replace('_',' ')}</strong></div><div className="sim-actions"><button onClick={nextPhase} className="primary"><Sparkles size={16}/>{phaseAction[world.phase]}</button><button onClick={yearEnd} className="secondary">Finish year<ChevronDown size={16}/></button></div></div></header><main className="content" key={location.pathname}><Outlet/></main></div>
+    <nav className="mobile-nav">{nav.slice(0,4).map(([to,label,Icon])=><NavLink key={to} to={to} end={to==='/' }><Icon/><span>{label}</span></NavLink>)}<button onClick={()=>setOpen(true)}><Menu/><span>More</span></button></nav>
+  </div>
+}

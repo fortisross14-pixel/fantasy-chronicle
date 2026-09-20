@@ -1,0 +1,498 @@
+import { kingdomSeeds } from '../data/seedData';
+import { monsterVisuals } from '../data/artifacts';
+import type { CombatBeat, Contract, DraftClassRecord, Family, Fighter, GrandContract, GrandContractStage, Guild, GuildSeasonRecord, Rarity, SeasonPhase, ThreatKind, Tournament, TournamentMatch, War, WorldEvent, WorldState, YearEndRecord } from '../data/types';
+import { recalcRankings } from './createWorld';
+import { hashSeed, SeededRng } from './rng';
+import { contractBattleLog, simulateDuel } from './combat';
+import { portraitFor } from '../data/portraits';
+import { chooseDevelopmentPath, developmentPathMeta, powerForDevelopmentAge, recordPowerHistory, retirementAgeFor, updateFighterPower } from './development';
+
+const phaseOrder: SeasonPhase[] = ['opening','spring','summer','junior','autumn','convergence','grand_contract','year_end'];
+const rarityRange: Record<Rarity,[number,number]> = { common:[55,69], uncommon:[70,77], rare:[78,84], epic:[85,89], legend:[90,95], generational:[96,100] };
+const rarityWeight: Record<Rarity,number> = { common:0, uncommon:2, rare:6, epic:12, legend:20, generational:30 };
+
+const contractTemplates = [
+  ['Raiders of the Hollow Road','good','Protect travelers from a band that has seized the old royal road.'],
+  ['The Glass Marsh Horror','neutral','A creature beneath the marsh has begun taking livestock and hunters.'],
+  ['The Missing Heir','good','A noble heir vanished while traveling between two frontier towns.'],
+  ['Steal the Sapphire Reliquary','evil','A wealthy patron wants a sacred reliquary removed without royal permission.'],
+  ['Ashfang Wyvern','neutral','A young wyvern nests above a valuable mountain pass.'],
+  ['Silence the Witness','evil','A witness threatens to expose a powerful criminal network.'],
+  ['Defend Redwater Village','good','Local defenders cannot withstand the creatures gathering outside the walls.'],
+  ['Vault of the First Magus','neutral','An arcane vault has opened for the first time in centuries.'],
+  ['Break the Iron Caravan','evil','A heavily guarded tax caravan crosses an isolated valley.'],
+  ['The Bone Orchard','neutral','Travelers disappear among trees that should have died decades ago.'],
+] as const;
+
+function clamp(v:number,min=0,max=100){ return Math.max(min,Math.min(max,Math.round(v))); }
+function event(state:WorldState, payload:Omit<WorldEvent,'id'|'year'|'phase'> & { phase?:SeasonPhase }) {
+  const e:WorldEvent = { id:`event-${state.year}-${state.events.length+1}`, year:state.year, phase:payload.phase ?? state.phase, importance:payload.importance, type:payload.type, title:payload.title, description:payload.description, entityIds:payload.entityIds, historical:payload.historical };
+  state.events.unshift(e); state.lastEventId=e.id; if(state.events.length>600) state.events.length=600; return e;
+}
+function fullName(state:WorldState,f:Fighter){ return `${f.firstName} ${state.families[f.familyId]?.name ?? ''}`.trim(); }
+function familyScore(state:WorldState,f:Family){
+  const heroes=f.fighterIds.map(id=>state.fighters[id]).filter(Boolean).filter(x=>x.status!=='dead'&&x.status!=='inactive').sort((a,b)=>b.currentPower-a.currentPower).slice(0,4);
+  const heroScore=Math.min(100,heroes.reduce((s,h)=>s+rarityWeight[h.rarity]+Math.max(0,h.currentPower-70)/2,0));
+  return f.capacity*.35+f.reputation*.25+heroScore*.20+f.leaderSkill*.10+f.crownLoyalty*.10;
+}
+function elementModifier(a:Fighter,b:Fighter){
+  if(!a.element||!b.element||a.element==='air'||b.element==='air') return 0;
+  const beats:Record<string,string>={water:'fire',fire:'plant',plant:'water'};
+  return beats[a.element]===b.element?4:beats[b.element]===a.element?-4:0;
+}
+function disciplineModifier(a:Fighter,b:Fighter){
+  const beats:Record<string,string>={ sword:'wizard', wizard:'war', poison:'war', martial:'poison', ranger:'wizard', shadow:'ranger', war:'martial', mystic:'shadow' };
+  return beats[a.discipline]===b.discipline?2:beats[b.discipline]===a.discipline?-2:0;
+}
+function duel(state:WorldState,a:Fighter,b:Fighter,rng:SeededRng):Fighter{
+  const aEff=a.currentPower+elementModifier(a,b)+disciplineModifier(a,b)-a.fatigue*.04-a.injuries.reduce((s,i)=>s+i.powerPenalty,0)+rng.float(-2.5,2.5);
+  const bEff=b.currentPower+elementModifier(b,a)+disciplineModifier(b,a)-b.fatigue*.04-b.injuries.reduce((s,i)=>s+i.powerPenalty,0)+rng.float(-2.5,2.5);
+  const p=Math.max(.02,Math.min(.98,1/(1+Math.exp(-(aEff-bEff)/7))));
+  const winner=rng.chance(p)?a:b; const loser=winner.id===a.id?b:a;
+  winner.careerWins++; loser.careerLosses++; winner.fame+=rng.int(1,3); winner.fatigue=clamp(winner.fatigue+rng.int(3,8)); loser.fatigue=clamp(loser.fatigue+rng.int(4,10));
+  return winner;
+}
+function runTournament(state:WorldState,name:string,type:Tournament['type'],participants:Fighter[],rng:SeededRng,kingdomId?:string):Tournament|undefined{
+  if(participants.length<2) return undefined;
+  let size=1; while(size*2<=participants.length) size*=2; size=Math.min(size,type==='kingdom'?16:32);
+  let field=rng.shuffle(participants).sort((a,b)=> (b.currentPower+b.fame*.08)-(a.currentPower+a.fame*.08)).slice(0,size);
+  // Shuffle top seeds across the bracket without making it fully random.
+  field=field.map((f,i)=>({f,key:i%2===0?i/2:size-1-Math.floor(i/2)})).sort((a,b)=>a.key-b.key).map(x=>x.f);
+  const seededField=[...field];
+  const matches:TournamentMatch[]=[]; let round=1;
+  while(field.length>1){
+    const next:Fighter[]=[];
+    for(let i=0;i<field.length;i+=2){
+      const a=field[i],b=field[i+1]; const result=simulateDuel(state,a,b,rng); const winner=result.winner; const loser=result.loser;
+      winner.careerWins++; loser.careerLosses++; winner.fame+=type==='grand_convergence'?rng.int(4,7):type==='junior_world'?rng.int(3,5):rng.int(2,4); if(field.length===2) loser.fame+=type==='grand_convergence'?15:type==='junior_world'?8:5; winner.fatigue=clamp(winner.fatigue+rng.int(3,8)); loser.fatigue=clamp(loser.fatigue+rng.int(4,10));
+      const matchId=`${type}-${state.year}-${matches.length+1}`;
+      matches.push({id:matchId,round,fighterAId:a.id,fighterBId:b.id,winnerId:winner.id,scoreText:`${winner.currentPower} power over ${loser.currentPower}`,combatLog:result.log,winProbabilityA:result.winProbabilityA,upset:result.upset});
+      next.push(winner);
+    }
+    field=next;round++;
+  }
+  const champion=field[0]; champion.fame += type==='grand_convergence'?60:type==='junior_world'?25:18;
+  champion.achievements.push({year:state.year,title:name,category:'tournament',magnitude:type==='grand_convergence'?5:type==='junior_world'?4:3});
+  if(champion.guildId){ const g=state.guilds[champion.guildId]; g.fame+=type==='grand_convergence'?25:8; if(type==='grand_convergence')g.titles++; }
+  const fam=state.families[champion.familyId]; fam.reputation=clamp(fam.reputation+(type==='grand_convergence'?6:type==='junior_world'?4:2));
+  const school=state.schools[champion.schoolId]; if(type==='junior_world')school.juniorTitles++; if(type==='grand_convergence')school.worldChampionsProduced++;
+  const t:Tournament={id:`tournament-${type}-${state.year}-${kingdomId??'world'}`,name,type,year:state.year,kingdomId,participantIds:seededField.map(f=>f.id),matches,championId:champion.id,completed:true};
+  state.tournaments[t.id]=t;
+  const finalMatch=matches[matches.length-1]; if(finalMatch) state.lastShowcase={kind:'tournament',primaryId:t.id,secondaryId:finalMatch.id};
+  event(state,{importance:type==='grand_convergence'?5:type==='junior_world'?4:3,type:'tournament',title:`${fullName(state,champion)} wins ${name}`,description:`${fullName(state,champion)} claims the ${name}, adding a major victory to ${fam.name} family history.`,entityIds:[champion.id,champion.familyId,champion.guildId??''].filter(Boolean),historical:true});
+  return t;
+}
+
+function inferThreatKind(title:string):ThreatKind{
+  const t=title.toLowerCase();
+  if(t.includes('wyvern')||t.includes('dragon')||t.includes('wyrm'))return 'dragon';
+  if(t.includes('marsh')||t.includes('orchard')||t.includes('creature')||t.includes('beast'))return 'beast';
+  if(t.includes('vault')||t.includes('magus')||t.includes('rift'))return 'arcane';
+  if(t.includes('witness'))return 'assassin';
+  if(t.includes('caravan')||t.includes('raider')||t.includes('road'))return 'bandit';
+  if(t.includes('heir'))return 'assassin';
+  return 'ruin';
+}
+function generateContract(state:WorldState,rng:SeededRng){
+  const [title,alignmentRequirement,description]=rng.pick(contractTemplates);
+  const roll=rng.next(); const difficulty=(roll<.34?1:roll<.60?2:roll<.79?3:roll<.91?4:roll<.97?5:roll<.995?6:7) as 1|2|3|4|5|6|7;
+  const id=`contract-${state.year}-${Object.keys(state.contracts).length+1}`;
+  const threatKind=inferThreatKind(title); const visuals=monsterVisuals[threatKind];
+  let artifactRewardId:string|undefined;
+  if(difficulty>=5&&rng.chance(difficulty>=6?.7:.32)){
+    const available=Object.values(state.artifacts).filter(a=>!a.holderId&&!a.contractId);
+    if(available.length){const artifact=rng.pick(available);artifactRewardId=artifact.id;artifact.contractId=id;}
+  }
+  state.contracts[id]={id,title:`${title} ${rng.int(2,999)}`,kingdomId:rng.pick(Object.keys(state.kingdoms)),alignmentRequirement,difficulty,threatPower:58+difficulty*7+rng.int(-2,5),rewardGold:1200*difficulty*difficulty+rng.int(300,2500),rewardFame:difficulty*8,openedYear:state.year,status:'open',attemptHistory:[],description,threatKind,visualKey:rng.pick(visuals),artifactRewardId};
+}
+function fighterArtifactBonus(state:WorldState,f:Fighter){return (f.artifactIds??[]).reduce((sum,id)=>sum+(state.artifacts[id]?.powerBonus??0),0);}
+function partyPower(state:WorldState,party:Fighter[]){ const w=[1,.72,.52,.38,.26]; return party.reduce((s,f,i)=>s+(f.currentPower+fighterArtifactBonus(state,f))*w[i],0)/(party.reduce((s,_f,i)=>s+w[i],0)||1)+Math.min(8,party.length*1.2); }
+function attemptContracts(state:WorldState,rng:SeededRng,maxAttempts:number){
+  const open=Object.values(state.contracts).filter(c=>c.status==='open').sort((a,b)=>b.difficulty-a.difficulty || a.openedYear-b.openedYear);
+  let attempts=0;
+  for(const c of open){
+    if(attempts>=maxAttempts)break;
+    const attemptsThisYear=c.attemptHistory.filter(a=>a.year===state.year).length;
+    if(c.difficulty>=6&&attemptsThisYear>=1)continue;
+    if(c.difficulty===5&&attemptsThisYear>=2)continue;
+    const guildOptions=Object.values(state.guilds).filter(g=>c.alignmentRequirement==='neutral'||g.alignment===c.alignmentRequirement).map(g=>{
+      const roster=g.fighterIds.map(id=>state.fighters[id]).filter(Boolean).filter(f=>f.status==='guild'&&f.health>50).sort((a,b)=>b.currentPower-a.currentPower);
+      const party=roster.slice(0,Math.min(5,Math.max(1,Math.ceil(c.difficulty*.75))));
+      const pwr=partyPower(state,party); const knowledgeBonus=Math.min(12,(state.year-c.openedYear)*.35+c.attemptHistory.length*.8); const adjustedThreat=c.threatPower-knowledgeBonus; const utility=(pwr-adjustedThreat)+c.rewardGold/6000+c.rewardFame/8-c.difficulty*1.35+rng.float(-8,8);
+      return {g,party,pwr,utility,adjustedThreat};
+    }).filter(x=>x.party.length>0).sort((a,b)=>b.utility-a.utility);
+    const pick=guildOptions[0]; if(!pick||pick.utility<-10)continue;
+    const probability=Math.max(.04,Math.min(.95,1/(1+Math.exp(-(pick.pwr-pick.adjustedThreat)/6))));
+    const success=rng.chance(probability); const casualties:string[]=[]; const injuries:string[]=[];
+    if(success){
+      c.status='completed'; c.completedYear=state.year;c.completedByGuildId=pick.g.id; pick.g.gold+=c.rewardGold;pick.g.fame+=c.rewardFame;
+      pick.party.forEach(f=>{f.fame+=Math.max(2,Math.round(c.rewardFame*.5));f.achievements.push({year:state.year,title:c.title,category:'contract',magnitude:c.difficulty}); state.families[f.familyId].reputation=clamp(state.families[f.familyId].reputation+Math.max(1,c.difficulty-2));});
+      if(c.artifactRewardId&&state.artifacts[c.artifactRewardId]){const artifact=state.artifacts[c.artifactRewardId];const bearer=[...pick.party].sort((a,b)=>b.currentPower-a.currentPower)[0];artifact.holderId=bearer.id;artifact.foundYear=state.year;bearer.artifactIds??=[];bearer.artifactIds.push(artifact.id);bearer.fame+=15;bearer.achievements.push({year:state.year,title:`Recovered ${artifact.name}`,category:'contract',magnitude:4});event(state,{importance:5,type:'contract',title:`${artifact.name} is recovered`,description:`${fullName(state,bearer)} claims ${artifact.name} after ${pick.g.name} completes ${c.title}.`,entityIds:[c.id,bearer.id,artifact.id],historical:true});}
+      event(state,{importance:c.difficulty>=6?5:c.difficulty>=4?4:2,type:'contract',title:`${pick.g.name} completes ${c.title}`,description:`After ${state.year-c.openedYear+1} year${state.year-c.openedYear===0?'':'s'} on the board, ${pick.g.name} completes the ${c.difficulty}★ contract.`,entityIds:[c.id,pick.g.id,...pick.party.map(f=>f.id)],historical:c.difficulty>=5});
+    }else{
+      for(const f of pick.party){
+        const danger=Math.max(0,c.difficulty-3)*.025+Math.max(0,c.threatPower-f.currentPower)*.002;
+        if(rng.chance(danger*.28) && f.rarity!=='generational'){
+          f.status='dead'; casualties.push(f.id);considerHallOfLegends(state,f); if(!state.seasonJournal.deathIds.includes(f.id))state.seasonJournal.deathIds.push(f.id); if(f.guildId){const g=state.guilds[f.guildId];g.fighterIds=g.fighterIds.filter(id=>id!==f.id);} event(state,{importance:f.rarity==='legend'||f.rarity==='epic'?5:4,type:'fighter',title:`${fullName(state,f)} falls on contract`,description:`${fullName(state,f)} is killed during the failed attempt on ${c.title}.`,entityIds:[f.id,c.id,f.familyId],historical:true});
+        }else if(rng.chance(Math.min(.65,danger*3+.08))){ injuries.push(f.id); f.health=clamp(f.health-rng.int(12,30)); f.injuries.push({id:`inj-${state.year}-${f.id}-${f.injuries.length}`,name:rng.pick(['Broken ribs','Deep wound','Burn trauma','Crushed shoulder','Poison sickness']),severity:c.difficulty>=6?3:2,powerPenalty:rng.int(1,4),recoveryYears:1}); }
+      }
+      event(state,{importance:c.difficulty>=5?4:2,type:'contract',title:`${pick.g.name} fails ${c.title}`,description:`The ${pick.g.name} expedition retreats. ${casualties.length?`${casualties.length} fighter${casualties.length>1?'s':''} lost. `:''}${injuries.length?`${injuries.length} injured.`:'The party survives.'}`,entityIds:[c.id,pick.g.id,...pick.party.map(f=>f.id)],historical:c.difficulty>=5});
+    }
+    const combatLog=contractBattleLog(state,pick.party,c.title,c.threatPower,success,rng); c.attemptHistory.push({year:state.year,guildId:pick.g.id,fighterIds:pick.party.map(f=>f.id),success,casualties,injuries,combatLog}); state.lastShowcase={kind:'contract',primaryId:c.id,secondaryId:String(c.attemptHistory.length-1)}; attempts++;
+  }
+}
+
+function targetRarity(state:WorldState,rng:SeededRng):Rarity{
+  const active=Object.values(state.fighters).filter(f=>['student','guild','wanderer'].includes(f.status));
+  const count=(r:Rarity)=>active.filter(f=>f.rarity===r).length;
+  if(count('generational')===0&&rng.chance(.04))return 'generational';
+  if(count('legend')<7&&rng.chance(.045))return 'legend';
+  if(count('epic')<12&&rng.chance(.065))return 'epic';
+  if(count('rare')<20&&rng.chance(.12))return 'rare';
+  return rng.chance(.27)?'uncommon':'common';
+}
+function createStudent(state:WorldState,schoolId:string,rng:SeededRng,entryYear=state.year):Fighter{
+  const school=state.schools[schoolId];const ks=kingdomSeeds.find(k=>k.id===school.kingdomId)!;const fams=Object.values(state.families).filter(f=>f.kingdomId===school.kingdomId);const family=rng.pick(fams);
+  const rarity=targetRarity(state,rng);const [lo,hi]=rarityRange[rarity];const peakPower=rng.int(lo,hi);const developmentPath=chooseDevelopmentPath(rng);const developmentVariance=rng.int(-1,1);const currentPower=powerForDevelopmentAge(peakPower,17,developmentPath,developmentVariance);
+  const id=`fighter-${entryYear}-${Object.keys(state.fighters).length+1}-${rng.int(100,999)}`; const favored:Record<string,string[]>={sword:['technique','strength'],martial:['speed','spirit','endurance'],wizard:['mind','spirit'],poison:['technique','mind'],ranger:['speed','technique'],war:['strength','endurance'],shadow:['speed','mind'],mystic:['spirit','mind']};
+  const stats:any={}; for(const k of ['strength','speed','technique','mind','spirit','endurance'])stats[k]=clamp(currentPower+rng.int(favored[school.discipline].includes(k)?-2:-9,favored[school.discipline].includes(k)?7:4),35,100);
+  const pool=rng.chance(.5)?ks.femaleNames:ks.maleNames;
+  const portraitSeed=rng.int(1,2_000_000_000);
+  const f:Fighter={id,firstName:rng.pick(pool),familyId:family.id,kingdomId:ks.id,schoolId,discipline:school.discipline,age:17,schoolYear:1,rarity,peakPower,currentPower,developmentPath,developmentVariance,powerHistory:[{year:entryYear,age:17,power:currentPower}],stats,fame:0,health:100,fatigue:0,injuries:[],status:'student',portraitSeed,portraitKey:portraitFor(ks.id,rarity,portraitSeed),retirementAge:retirementAgeFor(developmentPath,rng),careerWins:0,careerLosses:0,achievements:[],artifactIds:[]};
+  state.fighters[id]=f;school.studentIds.push(id);family.fighterIds.push(id);return f;
+}
+function fighterLegacyScore(state:WorldState,f:Fighter){
+  const worldTitles=f.achievements.filter(a=>a.category==='tournament'&&a.magnitude>=5).length;
+  const majorContracts=f.achievements.filter(a=>a.category==='contract'&&a.magnitude>=5).length;
+  const warHonors=f.achievements.filter(a=>a.category==='war').length;
+  return Math.round(f.fame+worldTitles*55+majorContracts*24+warHonors*14+(f.artifactIds?.length??0)*18+Math.max(0,f.careerWins-25)*.8);
+}
+function considerHallOfLegends(state:WorldState,f:Fighter){
+  if(f.hallOfLegendsYear)return;
+  const score=fighterLegacyScore(state,f);
+  if(score<260)return;
+  f.hallOfLegendsYear=state.year;
+  f.achievements.push({year:state.year,title:'Inducted into the Hall of Legends',category:'record',magnitude:5});
+  event(state,{importance:5,type:'fighter',title:`${fullName(state,f)} enters the Hall of Legends`,description:`A career worth ${score} legacy points earns ${fullName(state,f)} a permanent place among the greats.`,entityIds:[f.id,f.familyId,f.guildId??''].filter(Boolean),historical:true});
+}
+function announceFarewellSeasons(state:WorldState,rng:SeededRng){
+  for(const f of Object.values(state.fighters).filter(x=>(x.status==='guild'||x.status==='wanderer')&&!x.farewellSeason)){
+    if(f.age < f.retirementAge-1)continue;
+    const elite=f.rarity==='legend'||f.rarity==='generational'||f.rarity==='epic';
+    const chance=Math.min(.9,.22+Math.max(0,f.age-f.retirementAge+1)*.18+(elite?.10:0));
+    if(!rng.chance(chance))continue;
+    f.farewellSeason=state.year;
+    event(state,{importance:elite?4:2,type:'fighter',title:`${fullName(state,f)} announces a farewell season`,description:`At age ${f.age}, ${fullName(state,f)} confirms Year ${state.year} will be the final campaign of a ${developmentPathMeta[f.developmentPath].label}.`,entityIds:[f.id,f.guildId??'',f.familyId].filter(Boolean),historical:elite});
+  }
+}
+
+function ageAndGraduate(state:WorldState,rng:SeededRng,draftYear=state.year){
+  const graduates:Fighter[]=[];const retirements:string[]=[];const newStudentIds:string[]=[];
+  for(const f of Object.values(state.fighters)){
+    if(f.status==='dead'||f.status==='retired')continue;
+    f.age++;
+    if (f.status==='inactive') continue;
+    f.fatigue=Math.max(0,f.fatigue-rng.int(20,40));f.health=clamp(f.health+rng.int(15,30));
+    f.injuries=f.injuries.filter(i=>{ if(i.permanent)return true;i.recoveryYears--;return i.recoveryYears>0; });
+    updateFighterPower(f,f.age);recordPowerHistory(f,draftYear);
+    if(f.status==='student'){
+      if(f.schoolYear===5){ graduates.push(f); f.status='wanderer';f.schoolYear=undefined;state.schools[f.schoolId].studentIds=state.schools[f.schoolId].studentIds.filter(id=>id!==f.id);state.schools[f.schoolId].alumniIds.push(f.id); }
+      else { f.schoolYear=((f.schoolYear??1)+1) as 1|2|3|4|5; }
+    } else {
+      const announced=f.farewellSeason===state.year;
+      const natural=f.age>=f.retirementAge && rng.chance(.34+Math.max(0,f.age-f.retirementAge)*.17);
+      if(announced||natural){
+        f.status='retired';retirements.push(f.id);if(f.guildId){state.guilds[f.guildId].fighterIds=state.guilds[f.guildId].fighterIds.filter(id=>id!==f.id);}
+        if(!f.farewellSeason)f.farewellSeason=state.year;
+        event(state,{importance:f.rarity==='legend'||f.rarity==='generational'?4:2,type:'fighter',title:`${fullName(state,f)} retires`,description:`At the close of Year ${state.year}, ${fullName(state,f)} retires from active combat at age ${f.age}.`,entityIds:[f.id,f.familyId,f.guildId??''].filter(Boolean),historical:f.rarity==='legend'||f.rarity==='generational'});
+        considerHallOfLegends(state,f);
+      }
+    }
+  }
+  for(const school of Object.values(state.schools)) while(school.studentIds.filter(id=>state.fighters[id]?.schoolYear===1).length<2){const student=createStudent(state,school.id,rng,draftYear);newStudentIds.push(student.id);}
+  state.seasonJournal.retirementIds.push(...retirements.filter(id=>!state.seasonJournal.retirementIds.includes(id)));
+  recalcRankings(state);
+  const draft=draftGraduates(state,graduates,rng,draftYear); if(draft)state.seasonJournal.draftYear=draftYear;
+  return {retirements,newStudentIds,graduates:graduates.map(f=>f.id),draft};
+}
+
+function draftGraduates(state:WorldState,graduates:Fighter[],rng:SeededRng,recordYear=state.year):DraftClassRecord|undefined{
+  if(!graduates.length)return undefined;
+  graduates.sort((a,b)=>b.peakPower-a.peakPower||b.currentPower-a.currentPower);
+  const guildOrder=Object.values(state.guilds).sort((a,b)=>a.powerRating-b.powerRating);
+  const drafted=new Set<string>();const picks:DraftClassRecord['picks']=[];let pickNo=1;
+  for(let round=0;round<2;round++){
+    for(const g of guildOrder){
+      if(!graduates.some(f=>!drafted.has(f.id)))break;
+      const roster=g.fighterIds.map(id=>state.fighters[id]).filter(Boolean).filter(f=>f.status==='guild');
+      const candidate=graduates.filter(f=>!drafted.has(f.id)).sort((a,b)=>(b.peakPower+b.currentPower*.4)-(a.peakPower+a.currentPower*.4))[0];if(!candidate)continue;
+      const weakest=[...roster].sort((a,b)=>a.currentPower-b.currentPower||b.age-a.age)[0];
+      const shouldTake=roster.length<8 || (roster.length<10 && (round===0||candidate.rarity!=='common')) || (roster.length>=10 && weakest && candidate.peakPower>weakest.currentPower+5);
+      if(!shouldTake)continue;
+      let releasedFighterId:string|undefined;
+      if(roster.length>=10&&weakest){releasedFighterId=weakest.id;weakest.status='wanderer';weakest.guildId=undefined;weakest.alignment=undefined;weakest.element=undefined;g.fighterIds=g.fighterIds.filter(id=>id!==weakest.id);event(state,{importance:1,type:'guild',title:`${g.name} releases ${fullName(state,weakest)}`,description:`The guild makes room before the annual selection.`,entityIds:[g.id,weakest.id],historical:false});}
+      candidate.status='guild';candidate.guildId=g.id;candidate.alignment=g.alignment;candidate.element=g.element;candidate.joinedGuildYear=recordYear;g.fighterIds.push(candidate.id);drafted.add(candidate.id);
+      picks.push({pick:pickNo++,guildId:g.id,fighterId:candidate.id,releasedFighterId});
+      const imp=candidate.rarity==='legend'||candidate.rarity==='generational'?5:candidate.rarity==='epic'?4:2;
+      event(state,{importance:imp,type:'guild',title:`${g.name} recruits ${fullName(state,candidate)}`,description:`The ${candidate.rarity.toUpperCase()} ${candidate.discipline} joins ${g.name} from ${state.schools[candidate.schoolId].name}.`,entityIds:[g.id,candidate.id,candidate.familyId,candidate.schoolId],historical:imp>=4});
+    }
+  }
+  for (const graduate of graduates) {
+    if (drafted.has(graduate.id)) continue;
+    const remainsVisible = graduate.currentPower >= 76 && rng.chance(.18);
+    graduate.status = remainsVisible ? 'wanderer' : 'inactive';
+  }
+  const record:DraftClassRecord={year:recordYear,graduateIds:graduates.map(f=>f.id),picks,undraftedIds:graduates.filter(f=>!drafted.has(f.id)).map(f=>f.id)};
+  state.draftHistory.unshift(record);
+  const top=graduates[0];event(state,{importance:top.rarity==='legend'||top.rarity==='generational'?5:3,type:'guild',title:`Year ${recordYear} Guild Selection`,description:`${graduates.length} school seniors graduate. ${picks.length} are selected by major guilds${top?`, led by ${fullName(state,top)} (${top.rarity})`:''}.`,entityIds:[...picks.slice(0,4).map(p=>p.fighterId)],historical:true});
+  return record;
+}
+function reviewFamilies(state:WorldState,rng:SeededRng){
+  let rise:string|undefined,fall:string|undefined;
+  for(const kingdom of Object.values(state.kingdoms)){
+    const fs=kingdom.familyIds.map(id=>state.families[id]);
+    for(const f of fs){ f.yearsInCurrentStatus++;if(f.leaderFighterId&&state.fighters[f.leaderFighterId]){f.leaderAge=state.fighters[f.leaderFighterId].age;f.leaderSkill=state.fighters[f.leaderFighterId].currentPower;}else f.leaderAge++; const drift=f.type==='commercial'?rng.int(-5,7):rng.int(-3,5);f.capacity=clamp(f.capacity+drift);f.reputation=clamp(f.reputation+rng.int(-2,3)); if(f.leaderAge>78&&rng.chance(.18)){const hero=f.fighterIds.map(id=>state.fighters[id]).filter(Boolean).filter(x=>(x.status==='guild'||x.status==='wanderer'||x.status==='retired')&&x.age>=25).sort((a,b)=>b.currentPower-a.currentPower)[0];if(hero&&rng.chance(.6)){f.leaderFighterId=hero.id;f.leaderName=fullName(state,hero);f.leaderAge=hero.age;f.leaderSkill=hero.currentPower;}else{f.leaderFighterId=undefined;f.leaderName=f.heirName??f.leaderName;f.leaderAge=rng.int(32,55);f.leaderSkill=rng.int(45,92);}f.heirName=undefined;} }
+    const swap=(type:Family['type'],chance:number,margin:number)=>{
+      const holders=fs.filter(f=>f.type===type);const candidates=fs.filter(f=>f.type==='common'||(type==='noble'&&['military','commercial'].includes(f.type))).sort((a,b)=>familyScore(state,b)-familyScore(state,a));
+      if(!holders.length||!candidates.length||!rng.chance(chance))return;
+      const weak=[...holders].sort((a,b)=>familyScore(state,a)-familyScore(state,b))[0],strong=candidates[0];
+      if(familyScore(state,strong)>familyScore(state,weak)+margin){ const old=strong.type;strong.type=type;weak.type='common';strong.yearsInCurrentStatus=0;weak.yearsInCurrentStatus=0;strong.history.push({year:state.year,text:`House ${strong.name} rose from ${old} to ${type}.`,type:'status'});weak.history.push({year:state.year,text:`House ${weak.name} lost ${type} status and returned to common rank.`,type:'status'});rise=`House ${strong.name} rose to ${type}`;fall=`House ${weak.name} lost ${type} status`;state.seasonJournal.familyRise=rise;state.seasonJournal.familyFall=fall;event(state,{importance:type==='noble'?4:3,type:'family',title:`House ${strong.name} rises`,description:`In ${kingdom.name}, House ${strong.name} displaces House ${weak.name} among the ${type} families.`,entityIds:[strong.id,weak.id,kingdom.id],historical:true}); }
+    };
+    swap('commercial',.28,10);swap('military',.20,12);swap('scholarly',.18,12);swap('noble',.18,13);
+  }
+  return {rise,fall};
+}
+function successionAndPolitics(state:WorldState,rng:SeededRng,annualPass=false){
+  let majorPoliticalEvent:string|undefined;
+  for(const k of Object.values(state.kingdoms)){
+    if(annualPass){
+      k.kingAge++;
+      k.stability=clamp(k.stability+rng.int(-3,3)+(k.kingStats.stability-k.stability)*.06,20,95);
+      const deathChance=k.kingAge<60?.005:k.kingAge<70?.025:k.kingAge<80?.07:.16;
+      if(rng.chance(deathChance)){
+        const old=k.kingName; const previousReign=k.rulerHistory?.at(-1); if(previousReign&&!previousReign.endYear){previousReign.endYear=state.year-1;previousReign.endReason=`${old} died; succession passed within House ${state.families[k.rulerFamilyId].name}.`;}
+        k.kingName=k.heirName;k.kingAge=k.heirAge;k.heirAge=rng.int(16,30);const royal=state.families[k.rulerFamilyId];const seed=kingdomSeeds.find(x=>x.id===k.id)!;const pool=rng.chance(.5)?seed.maleNames:seed.femaleNames;k.heirName=`${rng.pick(pool)} ${royal.name}`;k.kingStats={martial:rng.int(42,92),diplomacy:rng.int(42,92),ambition:rng.int(30,92),stability:rng.int(40,92)};k.stability=clamp((k.stability+k.kingStats.stability)/2+rng.int(-10,5));royal.leaderName=k.kingName;royal.leaderAge=k.kingAge;royal.leaderSkill=Math.round((k.kingStats.martial+k.kingStats.diplomacy+k.kingStats.stability)/3);k.rulerHistory??=[];k.rulerHistory.push({startYear:state.year,rulerName:k.kingName,familyId:k.rulerFamilyId,accession:'succession',note:`Inherited the crown after the death of ${old}.`});
+        majorPoliticalEvent=`${old} died; ${k.kingName} inherited ${k.name}`;state.seasonJournal.politicalEvents.push(majorPoliticalEvent);event(state,{importance:5,type:'kingdom',title:`Succession in ${k.name}`,description:`${old} dies. ${k.kingName} inherits the throne with royal stability now at ${k.stability}.`,entityIds:[k.id,k.rulerFamilyId],historical:true});
+      }
+    } else {
+      k.stability=clamp(k.stability+rng.int(-1,1),20,95);
+    }
+    const activeCivil=Object.values(state.wars).find(w=>w.type==='civil'&&w.kingdomId===k.id&&w.status==='active');
+    if(activeCivil){ advanceCivilWar(state,activeCivil,rng);continue; }
+    if(k.activeWarIds.length) continue;
+    const nobles=k.familyIds.map(id=>state.families[id]).filter(f=>f.type==='noble').sort((a,b)=>familyScore(state,b)-familyScore(state,a));const challenger=nobles[0];if(!challenger)continue;
+    const royal=state.families[k.rulerFamilyId];const royalScore=familyScore(state,royal)*.80+k.stability*.20;const challenge=familyScore(state,challenger)+Math.max(0,70-k.stability)*.8+Math.max(0,68-k.kingStats.stability)*.5;
+    const recentCivil=Object.values(state.wars).some(w=>w.type==='civil'&&w.kingdomId===k.id&&state.year-w.yearStarted<12);
+    const crisisChance=.018+Math.max(0,58-k.stability)/190+Math.max(0,54-k.kingStats.stability)/260;
+    if(!recentCivil&&k.stability<60&&challenge>royalScore-1&&rng.chance(crisisChance)){
+      const war=createCivilWar(state,k.id,challenger.id,rng);state.wars[war.id]=war;k.activeWarIds.push(war.id);majorPoliticalEvent=`House ${challenger.name} challenged House ${royal.name} in ${k.name}`;state.seasonJournal.politicalEvents.push(majorPoliticalEvent);state.lastShowcase={kind:'war',primaryId:war.id};event(state,{importance:5,type:'war',title:`Civil war begins in ${k.name}`,description:`House ${challenger.name} challenges the rule of House ${royal.name}. Every family must choose Crown, Challenger or neutrality.`,entityIds:[war.id,k.id,challenger.id,royal.id],historical:true});
+    }
+  }
+  return majorPoliticalEvent;
+}
+function createCivilWar(state:WorldState,kingdomId:string,challengerId:string,rng:SeededRng):War{
+  const k=state.kingdoms[kingdomId],royal=state.families[k.rulerFamilyId],challenger=state.families[challengerId];const crownFamilies=[royal.id],challengerFamilies=[challenger.id];
+  for(const fid of k.familyIds){if(fid===royal.id||fid===challenger.id)continue;const f=state.families[fid];const stability=state.kingdoms[kingdomId].stability;const crownRelation=f.relationScores?.[royal.id]??0;const challengerRelation=f.relationScores?.[challenger.id]??0;const crownU=f.crownLoyalty+royal.reputation*.25+stability*.20+(f.type==='religious'?12:0)+crownRelation*.38+rng.int(-24,24);const challengeU=(100-f.crownLoyalty)+challenger.reputation*.35+challenger.capacity*.35+Math.max(0,70-stability)*.6+(f.type==='noble'?8:0)+challengerRelation*.38+rng.int(-26,26);if(Math.max(crownU,challengeU)<55)continue;(crownU>=challengeU?crownFamilies:challengerFamilies).push(fid);}
+  const faction=(familyIds:string[])=>{const fighterIds=familyIds.flatMap(fid=>state.families[fid].fighterIds).filter(id=>{const f=state.fighters[id];return f&&f.kingdomId===kingdomId&&(f.status==='guild'||f.status==='wanderer');});const famStrength=familyIds.reduce((s,id)=>s+state.families[id].capacity*.35+state.families[id].reputation*.15,0);const heroStrength=fighterIds.map(id=>state.fighters[id].currentPower).sort((a,b)=>b-a).slice(0,8).reduce((s,v)=>s+v*.3,0);return {familyIds,fighterIds,strength:Math.round(famStrength+heroStrength)};};
+  return {id:`civil-${kingdomId}-${state.year}`,type:'civil',yearStarted:state.year,kingdomId,challengerFamilyId:challengerId,stage:'factions',crown:faction(crownFamilies),challenger:faction(challengerFamilies),events:[],status:'active'};
+}
+
+function kingdomWarFaction(state:WorldState, kingdomId:string): { familyIds:string[]; fighterIds:string[]; strength:number } {
+  const k=state.kingdoms[kingdomId];
+  const familyIds=[...k.familyIds];
+  const fighterIds=Object.values(state.fighters)
+    .filter(f=>f.kingdomId===kingdomId&&(f.status==='guild'||f.status==='wanderer'))
+    .sort((a,b)=>b.currentPower-a.currentPower).slice(0,12).map(f=>f.id);
+  const heroStrength=fighterIds.slice(0,8).reduce((sum,id)=>sum+state.fighters[id].currentPower*.28,0);
+  const nobleStrength=familyIds.map(id=>state.families[id]).reduce((sum,f)=>sum+(f.type==='noble'||f.type==='military'?f.capacity*.12:0)+(f.type==='commercial'?f.capacity*.05:0),0);
+  return {familyIds,fighterIds,strength:Math.round(k.militaryStrength*2+heroStrength+nobleStrength)};
+}
+function humanProvinceName(id:string){ return id.split('-').slice(1).join(' ').replace(/\b\w/g,c=>c.toUpperCase()); }
+function advanceForeignWars(state:WorldState,rng:SeededRng){
+  for(const war of Object.values(state.wars).filter(w=>w.type==='foreign'&&w.status==='active')){
+    if(!war.attacker||!war.defender||!war.opponentKingdomId)continue;
+    if(war.stage==='campaign'){
+      war.stage='major_battle'; war.events.push('The armies maneuver toward the contested frontier.');
+      event(state,{importance:3,type:'war',title:`Frontier campaign intensifies`,description:`${state.kingdoms[war.kingdomId].shortName} and ${state.kingdoms[war.opponentKingdomId].shortName} prepare for a major battle over ${war.provinceName}.`,entityIds:[war.id,war.kingdomId,war.opponentKingdomId],historical:true});
+      continue;
+    }
+    if(war.stage==='major_battle'){
+      const atk=war.attacker.strength+rng.int(-35,35),def=war.defender.strength+rng.int(-35,35);
+      const attackerWins=atk>def; war.status='resolved'; war.stage='resolved'; war.winner=attackerWins?war.kingdomId:war.opponentKingdomId;
+      const winnerId=attackerWins?war.kingdomId:war.opponentKingdomId, loserId=attackerWins?war.opponentKingdomId:war.kingdomId;
+      const winnerFaction=attackerWins?war.attacker:war.defender;
+      const heroId=winnerFaction.fighterIds.map(id=>state.fighters[id]).filter(Boolean).sort((a,b)=>b.currentPower-a.currentPower)[0]?.id;
+      if(heroId){const hero=state.fighters[heroId];hero.fame+=20;hero.achievements.push({year:state.year,title:`Hero of ${war.provinceName}`,category:'war',magnitude:4});state.families[hero.familyId].reputation=clamp(state.families[hero.familyId].reputation+4);}
+      if(attackerWins&&war.provinceId){const attacker=state.kingdoms[war.kingdomId],defender=state.kingdoms[war.opponentKingdomId];defender.provinceIds=defender.provinceIds.filter(id=>id!==war.provinceId);defender.frontierProvinceIds=defender.frontierProvinceIds.filter(id=>id!==war.provinceId);if(!attacker.provinceIds.includes(war.provinceId))attacker.provinceIds.push(war.provinceId);if(!attacker.frontierProvinceIds.includes(war.provinceId))attacker.frontierProvinceIds.push(war.provinceId);}
+      state.kingdoms[war.kingdomId].activeWarIds=state.kingdoms[war.kingdomId].activeWarIds.filter(id=>id!==war.id);state.kingdoms[war.opponentKingdomId].activeWarIds=state.kingdoms[war.opponentKingdomId].activeWarIds.filter(id=>id!==war.id);
+      war.events.push(`${state.kingdoms[winnerId].shortName} wins the decisive frontier battle.`);state.seasonJournal.politicalEvents.push(`${state.kingdoms[winnerId].shortName} won the war for ${war.provinceName}`);state.lastShowcase={kind:'war',primaryId:war.id};
+      event(state,{importance:4,type:'war',title:`${state.kingdoms[winnerId].shortName} wins the war for ${war.provinceName}`,description:`${state.kingdoms[winnerId].name} defeats ${state.kingdoms[loserId].name}${attackerWins?' and takes the contested frontier province':' and preserves the frontier'}.`,entityIds:[war.id,winnerId,loserId,...(heroId?[heroId]:[])],historical:true});
+    }
+  }
+}
+function maybeStartForeignWar(state:WorldState,rng:SeededRng){
+  advanceForeignWars(state,rng);
+  const active=Object.values(state.wars).filter(w=>w.status==='active'); if(active.length>=3)return;
+  const order=kingdomSeeds.map(k=>k.id); const candidates=Object.values(state.kingdoms).filter(k=>!k.activeWarIds.length&&k.kingStats.ambition>=58&&k.frontierProvinceIds.length>0);
+  if(!candidates.length||!rng.chance(.10))return;
+  const attacker=rng.pick(candidates); const idx=order.indexOf(attacker.id); const neighborIds=[order[(idx+1)%order.length],order[(idx-1+order.length)%order.length]]; const defenderOptions=neighborIds.map(id=>state.kingdoms[id]).filter(k=>k&&!k.activeWarIds.length&&k.frontierProvinceIds.length>0); if(!defenderOptions.length)return;
+  const defender=rng.pick(defenderOptions); const provinceId=rng.pick(defender.frontierProvinceIds); const provinceName=humanProvinceName(provinceId);
+  const war:War={id:`foreign-${attacker.id}-${defender.id}-${state.year}-${Object.keys(state.wars).length+1}`,type:'foreign',yearStarted:state.year,kingdomId:attacker.id,opponentKingdomId:defender.id,provinceId,provinceName,stage:'campaign',attacker:kingdomWarFaction(state,attacker.id),defender:kingdomWarFaction(state,defender.id),events:[`${attacker.kingName} declared war for ${provinceName}.`],status:'active'};
+  state.wars[war.id]=war;attacker.activeWarIds.push(war.id);defender.activeWarIds.push(war.id);state.seasonJournal.politicalEvents.push(`${attacker.shortName} declared war on ${defender.shortName} for ${provinceName}`);state.lastShowcase={kind:'war',primaryId:war.id};
+  event(state,{importance:4,type:'war',title:`${attacker.shortName} declares frontier war`,description:`${attacker.kingName} declares war on ${defender.name} for ${provinceName}. Only heroes of the two kingdoms may fight in the campaign.`,entityIds:[war.id,attacker.id,defender.id],historical:true});
+}
+function updateCivilWarRelations(state:WorldState,war:War){
+  if(!war.crown||!war.challenger)return;
+  const crown=new Set(war.crown.familyIds),challenger=new Set(war.challenger.familyIds);const all=state.kingdoms[war.kingdomId].familyIds;
+  for(let i=0;i<all.length;i++)for(let j=i+1;j<all.length;j++){
+    const a=state.families[all[i]],b=state.families[all[j]];a.relationScores??={};b.relationScores??={};
+    const same=(crown.has(a.id)&&crown.has(b.id))||(challenger.has(a.id)&&challenger.has(b.id));
+    const opposed=(crown.has(a.id)&&challenger.has(b.id))||(challenger.has(a.id)&&crown.has(b.id));
+    const delta=same?6:opposed?-14:0;if(!delta)continue;
+    a.relationScores[b.id]=clamp((a.relationScores[b.id]??0)+delta,-100,100);b.relationScores[a.id]=a.relationScores[b.id];
+  }
+}
+function advanceCivilWar(state:WorldState,war:War,rng:SeededRng){
+  if(!war.crown||!war.challenger)return;
+  if(war.stage==='factions'){state.lastShowcase={kind:'war',primaryId:war.id};war.stage='major_battle';war.events.push('The rival coalitions mobilize for a decisive field battle.');event(state,{importance:4,type:'war',title:'Civil-war factions mobilize',description:`The war in ${state.kingdoms[war.kingdomId].name} moves toward a major battle.`,entityIds:[war.id],historical:true});return;}
+  if(war.stage==='major_battle'){state.lastShowcase={kind:'war',primaryId:war.id};const c=war.crown.strength+rng.int(-25,25),ch=war.challenger.strength+rng.int(-25,25);war.events.push(`Major battle: Crown ${c} vs Challenger ${ch}.`);war.stage='final';event(state,{importance:5,type:'war',title:`Major battle in ${state.kingdoms[war.kingdomId].name}`,description:`The Crown and Challenger armies clash. The war now moves toward its final decision.`,entityIds:[war.id,...war.crown.fighterIds.slice(0,3),...war.challenger.fighterIds.slice(0,3)],historical:true});return;}
+  const crownPower=war.crown.strength+rng.int(-35,35),challengerPower=war.challenger.strength+rng.int(-35,35);const challengerWins=challengerPower>crownPower;war.status='resolved';war.winner=challengerWins?'challenger':'crown';state.lastShowcase={kind:'war',primaryId:war.id};war.stage='resolved';const k=state.kingdoms[war.kingdomId],oldRoyal=state.families[k.rulerFamilyId],chall=state.families[war.challengerFamilyId!];
+  if(challengerWins){const oldRoyalId=k.rulerFamilyId;const previousRuler=k.kingName;const previousReign=k.rulerHistory?.at(-1);if(previousReign&&!previousReign.endYear){previousReign.endYear=state.year-1;previousReign.endReason=`House ${oldRoyal.name} lost the civil war to House ${chall.name}.`;}
+    oldRoyal.type='common';chall.type='ruling';k.rulerFamilyId=chall.id;k.kingName=chall.leaderName;k.kingAge=chall.leaderAge;k.rulerHistory??=[];k.rulerHistory.push({startYear:state.year,rulerName:k.kingName,familyId:chall.id,accession:'civil_war',note:`House ${chall.name} defeated House ${oldRoyal.name}; ${previousRuler} lost the throne.`});k.heirName=chall.heirName??`${chall.name} Heir`;k.heirAge=rng.int(17,31);k.stability=rng.int(48,72);chall.reputation=clamp(chall.reputation+12);chall.capacity=clamp(chall.capacity+10);oldRoyal.capacity=clamp(oldRoyal.capacity-18);oldRoyal.reputation=clamp(oldRoyal.reputation-10);
+    const oldNobles=k.familyIds.map(id=>state.families[id]).filter(f=>f.type==='noble');for(const n of oldNobles)n.type='common';
+    const supporterCandidates=war.challenger.familyIds.filter(id=>id!==chall.id).map(id=>state.families[id]).sort((a,b)=>familyScore(state,b)-familyScore(state,a)).slice(0,3);for(const s of supporterCandidates){s.type='noble';s.capacity=clamp(s.capacity+6);s.reputation=clamp(s.reputation+5);s.history.push({year:state.year,text:`House ${s.name} was elevated to nobility for supporting House ${chall.name}.`,type:'war'});}
+    chall.history.push({year:state.year,text:`House ${chall.name} won the civil war and became the ruling dynasty of ${k.name}.`,type:'war'});oldRoyal.history.push({year:state.year,text:`House ${oldRoyal.name} lost the throne to House ${chall.name} and fell to common rank.`,type:'war'});
+    state.seasonJournal.politicalEvents.push(`House ${chall.name} seized the throne of ${k.shortName}`);event(state,{importance:5,type:'war',title:`House ${chall.name} seizes the throne`,description:`The challenger wins the civil war. House ${chall.name} becomes the ruling dynasty of ${k.name}; the victorious coalition selects a new nobility while House ${oldRoyal.name} falls from power.`,entityIds:[war.id,chall.id,oldRoyal.id,k.id],historical:true});
+  }else{oldRoyal.capacity=clamp(oldRoyal.capacity+8);oldRoyal.reputation=clamp(oldRoyal.reputation+5);chall.capacity=clamp(chall.capacity-20);chall.reputation=clamp(chall.reputation-12);if(chall.capacity<45)chall.type='common';k.stability=clamp(k.stability+10);state.seasonJournal.politicalEvents.push(`The Crown defeated House ${chall.name} in ${k.shortName}`);event(state,{importance:5,type:'war',title:`The Crown defeats House ${chall.name}`,description:`The ruling dynasty survives the civil war. House ${chall.name} is broken politically after its failed challenge.`,entityIds:[war.id,chall.id,oldRoyal.id,k.id],historical:true});}
+  updateCivilWarRelations(state,war);
+  k.activeWarIds=k.activeWarIds.filter(id=>id!==war.id);
+}
+
+function runKingdomTournaments(state:WorldState,rng:SeededRng){
+  for(const k of Object.values(state.kingdoms)){const eligible=Object.values(state.fighters).filter(f=>f.kingdomId===k.id&&(f.status==='guild'||f.status==='wanderer'));runTournament(state,`${k.shortName} Championship`,'kingdom',eligible,rng,k.id);}
+}
+function runJunior(state:WorldState,rng:SeededRng){const students=Object.values(state.fighters).filter(f=>f.status==='student').sort((a,b)=>b.currentPower-a.currentPower).slice(0,48);return runTournament(state,'World Junior Championship','junior_world',students,rng);}
+function runConvergence(state:WorldState,rng:SeededRng){const active=Object.values(state.fighters).filter(f=>f.status==='guild'||f.status==='wanderer').sort((a,b)=>(b.currentPower*.55+b.fame*.45)-(a.currentPower*.55+a.fame*.45)).slice(0,40);return runTournament(state,'Grand Convergence','grand_convergence',active,rng);}
+
+const grandContractFormats = [
+  {key:'wyrm-hunt',name:'The Crown of Wyrms',subtitle:'Three guilds enter the elder-dragon hunting grounds.',description:'A seasonal hunt across volcanic passes ends beneath the wings of an elder wyrm.',threatKind:'dragon' as ThreatKind,stats:['speed','technique','endurance'] as const,stages:['The Ashen Trail','The Broken Eyrie','The Elder Wyrm']},
+  {key:'seven-seals',name:'The Labyrinth of Seven Seals',subtitle:'A shifting ruin rewards preparation, nerve and intelligence.',description:'The three qualified guilds descend through a ruin that rearranges itself around every expedition.',threatKind:'ruin' as ThreatKind,stats:['mind','endurance','technique'] as const,stages:['The Shifting Gates','The Hall of Mirrors','The Seventh Seal']},
+  {key:'black-citadel',name:'The Siege of the Black Citadel',subtitle:'A fortress contract decided by assault, survival and command.',description:'Guilds race through an occupied fortress before the final assault on its hidden warlord.',threatKind:'bandit' as ThreatKind,stats:['strength','endurance','mind'] as const,stages:['Breach the Outer Wall','The Iron Courtyard','The Warlord Keep']},
+  {key:'moon-beast',name:'The Hunt of the Moon Beast',subtitle:'Tracking first. Survival second. The final kill belongs to one guild.',description:'A legendary beast crosses three kingdoms under the winter moon, leaving only one trail.',threatKind:'beast' as ThreatKind,stats:['speed','mind','strength'] as const,stages:['Find the Trail','Survive the White Wood','The Moonlit Hunt']},
+  {key:'fallen-star',name:'The Trial of the Fallen Star',subtitle:'Arcane hazards test the finest guilds of the year.',description:'A fallen star opens an unstable magical crater. Three guilds are invited; only one claims the core.',threatKind:'arcane' as ThreatKind,stats:['spirit','mind','endurance'] as const,stages:['The Outer Distortion','The Star Chamber','The Living Core']},
+  {key:'demon-gate',name:'The Gate of Cinders',subtitle:'The year ends where the world is thinnest.',description:'A demonic breach must be crossed, sealed and finally destroyed from within.',threatKind:'demon' as ThreatKind,stats:['spirit','strength','technique'] as const,stages:['Cross the Gate','The Burning March','Seal the Rift']},
+  {key:'stormspire',name:'The Stormspire Ascent',subtitle:'Three guilds climb. Weather, guardians and altitude remove the weak.',description:'A tower above the cloud line opens once each generation of storms, exposing an ancient prize at its summit.',threatKind:'arcane' as ThreatKind,stats:['speed','spirit','mind'] as const,stages:['The Lightning Stairs','Above the Cloudline','The Storm Crown']},
+  {key:'worldroot',name:'The Trial of the Worldroot',subtitle:'An ancient living maze tests force, restraint and survival.',description:'The roots beneath Eryndor awaken and form a living underworld around a legendary heartwood chamber.',threatKind:'beast' as ThreatKind,stats:['endurance','technique','spirit'] as const,stages:['The Tangled Descent','The Living Maze','Heart of the Root']},
+];
+
+function guildParty(state:WorldState,guildId:string,count=5){return state.guilds[guildId].fighterIds.map(id=>state.fighters[id]).filter(Boolean).filter(f=>f.status==='guild'&&f.health>30).sort((a,b)=>b.currentPower-a.currentPower||b.fame-a.fame).slice(0,count);}
+function guildSeasonScore(state:WorldState,guildId:string,year=state.year){
+  let score=0;
+  for(const c of Object.values(state.contracts)){
+    const attempts=c.attemptHistory.filter(a=>a.year===year&&a.guildId===guildId); score+=attempts.length*2;
+    if(c.completedYear===year&&c.completedByGuildId===guildId)score+=10+c.difficulty*5;
+  }
+  for(const t of Object.values(state.tournaments).filter(t=>t.year===year&&t.completed)){
+    const champ=t.championId?state.fighters[t.championId]:undefined;
+    if(champ?.guildId===guildId)score+=t.type==='grand_convergence'?32:t.type==='kingdom'?9:0;
+    const final=t.matches.at(-1); if(final){const loserId=final.fighterAId===final.winnerId?final.fighterBId:final.fighterAId;const loser=state.fighters[loserId];if(loser?.guildId===guildId)score+=t.type==='grand_convergence'?15:t.type==='kingdom'?4:0;}
+    if(t.type==='grand_convergence'){const maxRound=Math.max(0,...t.matches.map(m=>m.round));for(const m of t.matches.filter(m=>m.round===maxRound-1)){for(const id of [m.fighterAId,m.fighterBId])if(state.fighters[id]?.guildId===guildId)score+=4;}}
+  }
+  const g=state.guilds[guildId]; return Math.round(score+g.powerRating*.08+g.prestige*.04);
+}
+function stageGuildScore(state:WorldState,guildId:string,stat:keyof Fighter['stats'],rng:SeededRng,pressure=0){
+  const party=guildParty(state,guildId); if(!party.length)return 0;
+  const statAvg=party.reduce((s,f)=>s+f.stats[stat],0)/party.length;
+  return Math.round(partyPower(state,party)*.78+statAvg*.22+state.guilds[guildId].prestige*.04+rng.float(-7-pressure,7));
+}
+function grandStageLog(state:WorldState,guildIds:string[],stageName:string,scores:Record<string,number>,winnerId:string,rng:SeededRng):CombatBeat[]{
+  const log:CombatBeat[]=[];let sec=0; const verbs=['presses deeper into the objective','breaks through a dangerous obstacle','takes the lead','loses time under pressure','regroups and advances','finds a decisive opening'];
+  log.push({second:0,text:`${stageName} begins. ${guildIds.map(id=>state.guilds[id].name).join(' · ')}`,tone:'system'});
+  for(let r=0;r<8;r++){sec+=rng.int(12,28);const gid=guildIds[r%guildIds.length];const party=guildParty(state,gid,4);const actor=party.length?rng.pick(party):undefined;log.push({second:sec,actorId:actor?.id,text:`${state.guilds[gid].name} ${rng.pick(verbs)}${actor?` behind ${fullName(state,actor)}`:''}.`,tone:r%3===0?'critical':r%2===0?'advantage':'neutral'});}
+  sec+=rng.int(18,35);const hero=guildParty(state,winnerId,1)[0];log.push({second:sec,actorId:hero?.id,text:`${state.guilds[winnerId].name} finishes ${stageName} in front with a stage score of ${scores[winnerId]}.`,tone:'finish'});return log;
+}
+function runGrandContract(state:WorldState,rng:SeededRng):GrandContract{
+  recalcRankings(state);const ranked=Object.values(state.guilds).map(g=>({g,score:guildSeasonScore(state,g.id)})).sort((a,b)=>b.score-a.score||b.g.prestige-a.g.prestige);const qualified=ranked.slice(0,3).map(x=>x.g.id);
+  const format=grandContractFormats[(state.year-1)%grandContractFormats.length];const id=`grand-contract-${state.year}`;const stages:GrandContractStage[]=[];
+  const s1scores=Object.fromEntries(qualified.map(gid=>[gid,stageGuildScore(state,gid,format.stats[0],rng)]));const s1order=[...qualified].sort((a,b)=>s1scores[b]-s1scores[a]);const third=s1order[2];stages.push({index:1,name:format.stages[0],description:'All three guilds compete. The lowest score is eliminated.',guildIds:[...qualified],scores:s1scores,eliminatedGuildId:third,leaderGuildId:s1order[0],combatLog:grandStageLog(state,qualified,format.stages[0],s1scores,s1order[0],rng)});
+  const finalists=s1order.slice(0,2);const s2scores=Object.fromEntries(finalists.map(gid=>[gid,stageGuildScore(state,gid,format.stats[1],rng,1)]));const s2leader=[...finalists].sort((a,b)=>s2scores[b]-s2scores[a])[0];stages.push({index:2,name:format.stages[1],description:'The two surviving guilds push deeper. No elimination; this stage creates momentum for the final.',guildIds:[...finalists],scores:s2scores,leaderGuildId:s2leader,combatLog:grandStageLog(state,finalists,format.stages[1],s2scores,s2leader,rng)});
+  const rawFinal=Object.fromEntries(finalists.map(gid=>[gid,stageGuildScore(state,gid,format.stats[2],rng,2)]));const finalScores=Object.fromEntries(finalists.map(gid=>[gid,Math.round(rawFinal[gid]+s2scores[gid]*.22)]));const winner=[...finalists].sort((a,b)=>finalScores[b]-finalScores[a])[0],runner=finalists.find(x=>x!==winner)!;stages.push({index:3,name:format.stages[2],description:'The final objective decides the Grand Contract.',guildIds:[...finalists],scores:finalScores,leaderGuildId:winner,combatLog:grandStageLog(state,finalists,format.stages[2],finalScores,winner,rng)});
+  const grand:GrandContract={id,year:state.year,name:format.name,formatKey:format.key,subtitle:format.subtitle,description:format.description,threatKind:format.threatKind,visualKey:rng.pick(monsterVisuals[format.threatKind]),qualifiedGuildIds:qualified,stages,thirdGuildId:third,runnerUpGuildId:runner,winnerGuildId:winner,completed:true};state.grandContracts[id]=grand;
+  const rewards:[[string,number,number],[string,number,number],[string,number,number]]=[[winner,12,36000],[runner,6,18000],[third,3,9000]];for(const [gid,fame,gold] of rewards){const g=state.guilds[gid];g.fame+=fame;g.gold+=gold;for(const f of guildParty(state,gid,4)){f.fame+=gid===winner?10:gid===runner?5:2;if(gid===winner)f.achievements.push({year:state.year,title:format.name,category:'contract',magnitude:5});}}
+  state.lastShowcase={kind:'grand_contract',primaryId:id};event(state,{importance:5,type:'guild',title:`${state.guilds[winner].name} wins ${format.name}`,description:`The year-end Grand Contract ends with ${state.guilds[winner].name} defeating ${state.guilds[runner].name}; ${state.guilds[third].name} was eliminated in the opening stage.`,entityIds:[id,winner,runner,third],historical:true});return grand;
+}
+function finalizeGuildSeasons(state:WorldState){
+  const grand=Object.values(state.grandContracts).find(g=>g.year===state.year);const scores=Object.values(state.guilds).map(g=>({g,score:guildSeasonScore(state,g.id)})).sort((a,b)=>b.score-a.score);const rankDelta=[3,2,1,0,0,-1,-2,-3];
+  for(const [rank,item] of scores.entries()){
+    const g=item.g;if(g.seasonHistory.some(h=>h.year===state.year))continue;
+    const attempts=new Set<string>(),wins=new Set<string>();for(const c of Object.values(state.contracts)){if(c.attemptHistory.some(a=>a.year===state.year&&a.guildId===g.id))attempts.add(c.id);if(c.completedYear===state.year&&c.completedByGuildId===g.id)wins.add(c.id);}
+    let placement:GuildSeasonRecord['grandContractPlacement']='dnq';if(grand?.winnerGuildId===g.id)placement='winner';else if(grand?.runnerUpGuildId===g.id)placement=2;else if(grand?.thirdGuildId===g.id)placement=3;
+    let delta=rankDelta[rank]??0;delta+=placement==='winner'?4:placement===2?2:placement===3?0:-1;if(wins.size===0)delta-=1;else if(wins.size>=3)delta+=1;if(g.prestige>78)delta-=1;if(g.prestige<34)delta+=1;
+    const old=g.prestige;g.prestige=clamp(g.prestige+delta,15,95);const best=guildParty(state,g.id,10).sort((a,b)=>(b.currentPower+b.fame*.08)-(a.currentPower+a.fame*.08))[0];g.seasonHistory.unshift({year:state.year,guildId:g.id,prestige:g.prestige,prestigeChange:g.prestige-old,seasonScore:item.score,contractsAwarded:attempts.size,contractsResolved:wins.size,bestFighterId:best?.id,grandContractPlacement:placement,grandContractId:grand?.id});
+  }recalcRankings(state);
+}
+function finalizeSchoolSeasons(state:WorldState,year:number,graduates:string[],draft?:DraftClassRecord){
+  const junior=Object.values(state.tournaments).find(t=>t.year===year&&t.type==='junior_world');
+  const convergence=Object.values(state.tournaments).find(t=>t.year===year&&t.type==='grand_convergence');
+  for(const school of Object.values(state.schools)){
+    if(school.seasonHistory?.some(h=>h.year===year))continue;
+    school.seasonHistory??=[];
+    const old=school.prestige;
+    const juniorChampionId=junior?.championId&&state.fighters[junior.championId]?.schoolId===school.id?junior.championId:undefined;
+    const worldChampionId=convergence?.championId&&state.fighters[convergence.championId]?.schoolId===school.id?convergence.championId:undefined;
+    const graduateIds=graduates.filter(id=>state.fighters[id]?.schoolId===school.id);
+    const draftPicks=(draft?.picks??[]).filter(p=>state.fighters[p.fighterId]?.schoolId===school.id).length;
+    let delta=(juniorChampionId?3:0)+(worldChampionId?5:0)+Math.min(3,draftPicks)-(draftPicks===0?1:0);
+    if(school.prestige>90)delta-=1;if(school.prestige<45)delta+=1;
+    school.prestige=clamp(school.prestige+delta,30,99);
+    const bestStudent=school.studentIds.map(id=>state.fighters[id]).filter(Boolean).sort((a,b)=>b.currentPower-a.currentPower)[0];
+    school.seasonHistory.unshift({year,prestige:school.prestige,prestigeChange:school.prestige-old,bestStudentId:bestStudent?.id,juniorChampionId,worldChampionId,graduates:graduateIds.length,guildDraftPicks:draftPicks});
+  }
+}
+function chronicle(state:WorldState){
+  const yearEvents=state.events.filter(e=>e.year===state.year);
+  recalcRankings(state);
+  const power=Object.values(state.fighters).filter(f=>f.powerRank).sort((a,b)=>(a.powerRank??999)-(b.powerRank??999))[0];
+  const fame=Object.values(state.fighters).filter(f=>f.fameRank).sort((a,b)=>(a.fameRank??999)-(b.fameRank??999))[0];
+  const conv=Object.values(state.tournaments).find(t=>t.year===state.year&&t.type==='grand_convergence');
+  const junior=Object.values(state.tournaments).find(t=>t.year===state.year&&t.type==='junior_world');
+  const guild=Object.values(state.guilds).sort((a,b)=>(b.seasonHistory.find(h=>h.year===state.year)?.seasonScore??0)-(a.seasonHistory.find(h=>h.year===state.year)?.seasonScore??0))[0];
+  const grandContract=Object.values(state.grandContracts).find(g=>g.year===state.year);
+  const greatestContract=Object.values(state.contracts).filter(c=>c.completedYear===state.year).sort((a,b)=>b.difficulty-a.difficulty)[0];
+  const breakthrough=Object.values(state.fighters).filter(f=>f.status==='guild'&&f.age<=24).sort((a,b)=>b.fame-a.fame||b.currentPower-a.currentPower)[0];
+  const greatestWar=Object.values(state.wars).filter(w=>w.yearStarted===state.year||w.events.some(e=>e.includes('wins the decisive')||e.includes('Major battle'))).sort((a,b)=>(b.type==='civil'?2:1)-(a.type==='civil'?2:1))[0];
+  const deaths=state.seasonJournal.deathIds;const deathOfYear=deaths.map(id=>state.fighters[id]).filter(Boolean).sort((a,b)=>b.fame-a.fame||b.currentPower-a.currentPower)[0];
+  const artifactFound=Object.values(state.artifacts).filter(a=>a.foundYear===state.year).sort((a,b)=>b.powerBonus-a.powerBonus)[0];
+  const political=state.seasonJournal.politicalEvents.at(-1)??yearEvents.find(e=>e.type==='war'||(e.type==='kingdom'&&e.importance>=4))?.title;
+  state.chronicles.unshift({year:state.year,championId:conv?.championId,juniorChampionId:junior?.championId,powerOneId:power?.id,fameOneId:fame?.id,guildOfYearId:guild?.id,greatestContractId:greatestContract?.id,majorPoliticalEvent:political,breakthroughFighterId:breakthrough?.id,retirements:[...state.seasonJournal.retirementIds],deaths:[...deaths],familyRise:state.seasonJournal.familyRise,familyFall:state.seasonJournal.familyFall,greatestWarId:greatestWar?.id,deathOfYearId:deathOfYear?.id,artifactFoundId:artifactFound?.id,grandContractId:grandContract?.id});
+  event(state,{importance:4,type:'system',title:`The Chronicle of Year ${state.year}`,description:`The annals close on Year ${state.year}. ${conv?.championId?`${fullName(state,state.fighters[conv.championId])} stands as World Champion.`:'The Grand Convergence leaves no recorded champion.'}`,entityIds:[conv?.championId??'',guild?.id??''].filter(Boolean),historical:true});
+}
+
+export function simulateNextPhase(input:WorldState):WorldState{
+  const state=structuredClone(input);const rng=new SeededRng(hashSeed(state.seed,state.year,state.phase,state.events.length));
+  if(!state.seasonJournal||state.seasonJournal.year!==state.year)state.seasonJournal={year:state.year,retirementIds:[],deathIds:[],politicalEvents:[]};
+  switch(state.phase){
+    case 'opening':
+      if(state.year>1){reviewFamilies(state,rng);successionAndPolitics(state,rng,true);}announceFarewellSeasons(state,rng);
+      for(let i=0;i<rng.int(3,5);i++)generateContract(state,rng);recalcRankings(state);event(state,{importance:2,type:'system',title:`Year ${state.year} opens`,description:`Rankings are published, contracts appear on the board and the guilds prepare for a new campaign.`,entityIds:[],historical:false});state.phase='spring';break;
+    case 'spring':attemptContracts(state,rng,4);successionAndPolitics(state,rng,false);maybeStartForeignWar(state,rng);state.phase='summer';break;
+    case 'summer':runKingdomTournaments(state,rng);attemptContracts(state,rng,3);state.phase='junior';break;
+    case 'junior':runJunior(state,rng);state.phase='autumn';break;
+    case 'autumn':for(let i=0;i<rng.int(2,4);i++)generateContract(state,rng);attemptContracts(state,rng,4);successionAndPolitics(state,rng,false);maybeStartForeignWar(state,rng);state.phase='convergence';break;
+    case 'convergence':runConvergence(state,rng);state.phase='grand_contract';break;
+    case 'grand_contract':runGrandContract(state,rng);finalizeGuildSeasons(state);state.phase='year_end';break;
+    case 'year_end':{
+      finalizeGuildSeasons(state);chronicle(state);const endingYear=state.year;const conv=Object.values(state.tournaments).find(t=>t.year===endingYear&&t.type==='grand_convergence');const grand=Object.values(state.grandContracts).find(g=>g.year===endingYear);const guildOfYear=Object.values(state.guilds).sort((a,b)=>(b.seasonHistory.find(h=>h.year===endingYear)?.seasonScore??0)-(a.seasonHistory.find(h=>h.year===endingYear)?.seasonScore??0))[0];
+      const offseason=ageAndGraduate(state,rng,endingYear+1);finalizeSchoolSeasons(state,endingYear,offseason.graduates,offseason.draft);const chron=state.chronicles.find(c=>c.year===endingYear);if(chron)chron.retirements=[...offseason.retirements];
+      const record:YearEndRecord={year:endingYear,nextYear:endingYear+1,championId:conv?.championId,grandContractId:grand?.id,guildOfYearId:guildOfYear?.id,retirementIds:[...offseason.retirements],deathIds:[...state.seasonJournal.deathIds],newStudentIds:[...offseason.newStudentIds],graduateIds:[...offseason.graduates],draftYear:offseason.draft?.year,familyRise:state.seasonJournal.familyRise,familyFall:state.seasonJournal.familyFall,politicalEvents:[...state.seasonJournal.politicalEvents]};state.yearEndHistory.unshift(record);state.lastShowcase={kind:'year_end',primaryId:String(endingYear)};
+      event(state,{importance:4,type:'system',title:`Year ${endingYear} closes`,description:`The Chronicle is sealed. ${offseason.retirements.length} fighters retire, ${offseason.newStudentIds.length} new students enter the schools, and the guilds prepare for Year ${endingYear+1}.`,entityIds:[...(grand?.winnerGuildId?[grand.winnerGuildId]:[])],historical:true});state.year=endingYear+1;state.phase='opening';state.seasonJournal={year:state.year,retirementIds:[],deathIds:[],politicalEvents:[]};break;
+    }
+  }
+  recalcRankings(state);return state;
+}
+
+export function simulateToYearEnd(input:WorldState):WorldState{
+  let state=structuredClone(input);const start=state.year;let guard=0;
+  while(state.year===start&&guard++<10)state=simulateNextPhase(state);
+  return state;
+}
