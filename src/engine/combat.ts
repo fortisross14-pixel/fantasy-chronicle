@@ -1,4 +1,4 @@
-import type { CombatBeat, Fighter, WorldState } from '../data/types';
+import type { CombatBeat, CombatTurn, ContractObjectiveType, ContractRun, ContractTurn, Fighter, TurnAction, WorldState } from '../data/types';
 import { SeededRng } from './rng';
 
 export interface DuelResult {
@@ -9,17 +9,18 @@ export interface DuelResult {
   effectiveB: number;
   upset: boolean;
   log: CombatBeat[];
+  turns: CombatTurn[];
 }
 
-const beats: Record<string, string[]> = {
-  sword: ['presses with a measured blade combination','feints high and cuts low','steps inside with a precise counter','drives forward behind a guarded slash'],
-  martial: ['closes distance with a rapid combination','redirects the attack and answers with a palm strike','changes stance and attacks the body','uses footwork to force a bad angle'],
-  wizard: ['shapes a focused arcane bolt','raises a ward and answers with a spell','casts a binding sigil across the arena','channels a heavy burst of magic'],
-  poison: ['scores a glancing poisoned cut','uses smoke to disguise a fast strike','works patiently toward an exposed opening','coats the next attack with a weakening toxin'],
-  ranger: ['creates space and fires','rolls away and answers from range','threads a shot through the guard','uses terrain to gain a clean angle'],
-  war: ['absorbs the impact and advances','swings with crushing force','locks the center of the arena down','forces the opponent backward with raw pressure'],
-  shadow: ['vanishes from the direct line of attack','appears on the blind side with a fast strike','uses a decoy step to create an opening','breaks rhythm with an unexpected angle'],
-  mystic: ['centers their spirit and redirects the attack','answers with a controlled pulse of energy','uses a protective seal to blunt the blow','turns defense into a sudden spiritual strike'],
+const attackNames: Record<Fighter['discipline'], string[]> = {
+  sword: ['Cross Cut','Guard Break','Rising Slash','Counter Edge'],
+  martial: ['Palm Rush','Sweep Kick','Body Combination','Redirect Strike'],
+  wizard: ['Arcane Bolt','Binding Sigil','Star Lance','Force Wave'],
+  poison: ['Venom Cut','Smoke Fang','Toxic Needle','Withering Slash'],
+  ranger: ['Piercing Shot','Twin Arrow','Marked Shot','Quick Volley'],
+  war: ['Crushing Blow','Shield Ram','Iron Swing','Warhammer Arc'],
+  shadow: ['Blindside Strike','Phantom Cut','Shadow Step','Silent Fang'],
+  mystic: ['Spirit Palm','Seal Break','Astral Pulse','Soul Spear'],
 };
 
 function clamp(v:number,min=0,max=100){return Math.max(min,Math.min(max,v));}
@@ -36,81 +37,135 @@ export function disciplineModifier(a:Fighter,b:Fighter){
   return beats[a.discipline]===b.discipline?2:beats[b.discipline]===a.discipline?-2:0;
 }
 
-function statEdge(a:Fighter,b:Fighter){
-  const keyByDiscipline:Record<string,Array<keyof Fighter['stats']>>={
-    sword:['technique','strength'], martial:['speed','endurance'], wizard:['mind','spirit'], poison:['technique','mind'],
-    ranger:['speed','technique'], war:['strength','endurance'], shadow:['speed','mind'], mystic:['spirit','mind'],
-  };
-  const keys=keyByDiscipline[a.discipline];
-  const aAvg=keys.reduce((s,k)=>s+a.stats[k],0)/keys.length;
-  const bAvg=keys.reduce((s,k)=>s+b.stats[k],0)/keys.length;
-  return clamp((aAvg-bAvg)*.08,-3,3);
+function relicStatBonus(state:WorldState,f:Fighter,stat:keyof Fighter['stats']|'all'|'hp'|'healing'|'contract'){
+  if(!f.guildId)return 0; const g=state.guilds[f.guildId]; if(!g)return 0;
+  let total=0;
+  for(const id of g.relicIds??[]){const r=state.guildRelics?.[id]; if(!r)continue; if(r.bonusStat===stat||r.bonusStat==='all')total+=r.bonusValue;}
+  if(g.soulGuild){ if(stat==='hp')total+=35; else if(stat==='healing')total+=12; else if(stat==='contract')total+=10; else total+=10; }
+  return total;
 }
 
-function effectivePower(state:WorldState,a:Fighter,b:Fighter,rng:SeededRng){
-  const injury=a.injuries.reduce((s,i)=>s+i.powerPenalty,0);
-  const artifact=(a.artifactIds??[]).reduce((sum,id)=>sum+(state.artifacts[id]?.powerBonus??0),0);
-  const health=(a.health-80)*.025;
-  const fatigue=-a.fatigue*.035;
-  const form=rng.float(-2.25,2.25);
-  return a.currentPower+artifact+elementalModifier(a,b)+disciplineModifier(a,b)+statEdge(a,b)+health+fatigue-injury+form;
+function artifactBonus(state:WorldState,f:Fighter){return (f.artifactIds??[]).reduce((sum,id)=>sum+(state.artifacts[id]?.powerBonus??0),0);}
+function injuryPenalty(f:Fighter){return f.injuries.reduce((s,i)=>s+i.powerPenalty,0);}
+
+export function fighterMaxHp(state:WorldState,f:Fighter){
+  const endurance=effectiveStat(state,f,'endurance');
+  const soulHp=relicStatBonus(state,f,'hp');
+  return Math.round((72+endurance*1.18+f.currentPower*.43+artifactBonus(state,f)*2)*(1+soulHp/100));
 }
 
-function addBeat(log:CombatBeat[], second:number, text:string, actorId?:string, tone:CombatBeat['tone']='neutral'){
-  log.push({second,text,actorId,tone});
+function effectiveStat(state:WorldState,f:Fighter,key:keyof Fighter['stats']){const raw=f.stats[key]+relicStatBonus(state,f,key);return state.guilds[f.guildId??'']?.soulGuild?100:raw;}
+function effectivePower(state:WorldState,a:Fighter,b:Fighter){
+  return a.currentPower+artifactBonus(state,a)+elementalModifier(a,b)+disciplineModifier(a,b)-injuryPenalty(a)-a.fatigue*.025+(state.guilds[a.guildId??'']?.soulGuild?12:0);
+}
+
+function preFightChance(state:WorldState,a:Fighter,b:Fighter){
+  const ae=effectivePower(state,a,b)+(effectiveStat(state,a,'speed')-effectiveStat(state,b,'speed'))*.08;
+  const be=effectivePower(state,b,a)+(effectiveStat(state,b,'speed')-effectiveStat(state,a,'speed'))*.08;
+  return {ae,be,p:Math.max(.02,Math.min(.98,1/(1+Math.exp(-(ae-be)/7))))};
+}
+
+function isHealer(f:Fighter){return f.discipline==='wizard'||f.discipline==='mystic'||f.element==='plant';}
+function actionsForTurn(state:WorldState,a:Fighter,b:Fighter,turn:number){
+  const edge=effectiveStat(state,a,'speed')-effectiveStat(state,b,'speed');
+  if(edge>=20)return 2;
+  if(edge>=12&&turn%2===0)return 2;
+  return 1;
+}
+
+function damageFor(state:WorldState,a:Fighter,b:Fighter,rng:SeededRng,heavy=false){
+  const physical=['sword','martial','war'].includes(a.discipline);
+  const arcane=['wizard','mystic'].includes(a.discipline);
+  const offense=physical?(effectiveStat(state,a,'strength')*.55+effectiveStat(state,a,'technique')*.45):arcane?(effectiveStat(state,a,'mind')*.55+effectiveStat(state,a,'spirit')*.45):(effectiveStat(state,a,'speed')*.35+effectiveStat(state,a,'technique')*.4+effectiveStat(state,a,'mind')*.25);
+  const defense=(effectiveStat(state,b,'endurance')*.65+effectiveStat(state,b,'spirit')*.15+effectiveStat(state,b,'speed')*.2);
+  const powerDiff=effectivePower(state,a,b)-effectivePower(state,b,a);
+  let dmg=13+offense*.31-defense*.075+a.currentPower*.105+powerDiff*.24+rng.float(-5,5);
+  if(heavy)dmg*=1.25;
+  if(a.element==='fire')dmg*=1.07;
+  if(state.guilds[a.guildId??'']?.soulGuild)dmg*=1.18;
+  return Math.max(8,Math.round(dmg));
+}
+
+function healFor(state:WorldState,f:Fighter,rng:SeededRng){
+  const base=15+effectiveStat(state,f,'spirit')*.17+effectiveStat(state,f,'mind')*.10+(f.element==='plant'?8:0)+relicStatBonus(state,f,'healing');
+  return Math.round(base+rng.float(-3,5));
+}
+
+function duelAction(state:WorldState,actor:Fighter,target:Fighter,hp:Record<string,number>,maxHp:Record<string,number>,rng:SeededRng,turn:number):TurnAction{
+  const hpPct=hp[actor.id]/maxHp[actor.id];
+  if(isHealer(actor)&&hpPct<.52&&rng.chance(actor.element==='plant'?.62:.45)){
+    const amount=Math.min(maxHp[actor.id]-hp[actor.id],healFor(state,actor,rng)); hp[actor.id]+=amount;
+    return {actorId:actor.id,targetId:actor.id,kind:'heal',label:actor.element==='plant'?'Verdant Renewal':'Restoration',text:`${fullName(state,actor)} restores ${amount} HP.`,healing:amount};
+  }
+  const heavy=rng.chance(.22+Math.max(0,effectiveStat(state,actor,'strength')-85)*.008);
+  let dmg=damageFor(state,actor,target,rng,heavy);
+  const critical=rng.chance(Math.max(.05,(effectiveStat(state,actor,'technique')-70)/180)); if(critical)dmg=Math.round(dmg*1.28);
+  dmg=Math.min(hp[target.id],dmg); if(turn===1&&dmg>=hp[target.id])dmg=Math.max(0,hp[target.id]-1); hp[target.id]-=dmg;
+  const label=heavy?`Heavy ${rng.pick(attackNames[actor.discipline])}`:rng.pick(attackNames[actor.discipline]);
+  return {actorId:actor.id,targetId:target.id,kind:hp[target.id]<=0?'finisher':actor.discipline==='poison'?'poison':actor.discipline==='wizard'?'spell':heavy?'heavy':'attack',label,text:`${fullName(state,actor)} uses ${label} for ${dmg} damage${critical?' (critical)':''}.`,damage:dmg,critical};
+}
+
+function turnsToBeatLog(state:WorldState,turns:CombatTurn[]):CombatBeat[]{
+  const out:CombatBeat[]=[];let second=0;
+  for(const t of turns){out.push({second,text:`TURN ${t.turn}`,tone:'system'});second+=4;for(const a of t.actions){out.push({second,actorId:a.actorId,text:a.text,tone:a.kind==='heal'?'advantage':a.kind==='finisher'?'finish':a.critical?'critical':'neutral'});second+=5;}out.push({second,text:t.summary,tone:'system'});second+=5;}
+  return out;
 }
 
 export function simulateDuel(state:WorldState,a:Fighter,b:Fighter,rng:SeededRng):DuelResult{
-  const aEff=effectivePower(state,a,b,rng);
-  const bEff=effectivePower(state,b,a,rng);
-  const pA=Math.max(.02,Math.min(.98,1/(1+Math.exp(-(aEff-bEff)/7))));
-  const winner=rng.chance(pA)?a:b;
-  const loser=winner.id===a.id?b:a;
-  const favorite=pA>=.5?a:b;
-  const upset=winner.id!==favorite.id && Math.abs(pA-.5)>.08;
-  const log:CombatBeat[]=[];
-  const duration=rng.int(78,176);
-  const names=new Map([[a.id,fullName(state,a)],[b.id,fullName(state,b)]]);
-  addBeat(log,0,`${names.get(a.id)} and ${names.get(b.id)} enter the circle.`,undefined,'system');
-  if(a.element&&b.element&&a.element!==b.element){
-    const mod=elementalModifier(a,b);
-    if(mod>0)addBeat(log,8,`${a.element.toUpperCase()} carries an elemental edge over ${b.element}.`,a.id,'advantage');
-    else if(mod<0)addBeat(log,8,`${b.element!.toUpperCase()} carries an elemental edge over ${a.element}.`,b.id,'advantage');
+  const {ae,be,p}=preFightChance(state,a,b); const maxHp={[a.id]:fighterMaxHp(state,a),[b.id]:fighterMaxHp(state,b)}; const hp={[a.id]:maxHp[a.id],[b.id]:maxHp[b.id]}; const turns:CombatTurn[]=[];
+  let winner:Fighter|undefined;
+  for(let turn=1;turn<=10&&!winner;turn++){
+    const actions:TurnAction[]=[]; const order=[a,b].sort((x,y)=>effectiveStat(state,y,'speed')-effectiveStat(state,x,'speed')||rng.float(-1,1));
+    for(const actor of order){const target=actor.id===a.id?b:a;if(hp[actor.id]<=0||hp[target.id]<=0)continue;const count=actionsForTurn(state,actor,target,turn);for(let n=0;n<count&&hp[target.id]>0;n++)actions.push(duelAction(state,actor,target,hp,maxHp,rng,turn));if(hp[target.id]<=0){winner=actor;break;}}
+    if(turn===10&&!winner){winner=(hp[a.id]/maxHp[a.id])>=(hp[b.id]/maxHp[b.id])?a:b;hp[winner.id===a.id?b.id:a.id]=0;actions.push({actorId:winner.id,targetId:winner.id===a.id?b.id:a.id,kind:'finisher',label:'Decision Finish',text:`${fullName(state,winner)} takes the final exchange and closes the fight.`});}
+    turns.push({turn,actions,combatants:[a,b].map(f=>({fighterId:f.id,hp:Math.max(0,hp[f.id]),maxHp:maxHp[f.id],defeated:hp[f.id]<=0})),summary:`${fullName(state,a)} ${Math.max(0,hp[a.id])}/${maxHp[a.id]} HP · ${fullName(state,b)} ${Math.max(0,hp[b.id])}/${maxHp[b.id]} HP`});
   }
-  let second=18;
-  const exchanges=rng.int(5,8);
-  for(let i=0;i<exchanges;i++){
-    const actor=rng.chance(.5)?a:b;
-    const target=actor.id===a.id?b:a;
-    const actorWinning=actor.id===winner.id;
-    const roll=rng.next();
-    let text=`${names.get(actor.id)} ${rng.pick(beats[actor.discipline])}.`;
-    let tone:CombatBeat['tone']='neutral';
-    if(roll<.14){text=`${names.get(actor.id)} lands a critical sequence on ${names.get(target.id)}.`;tone='critical';}
-    else if(roll<.28){text=`${names.get(target.id)} reads the attack and counters cleanly.`;tone=target.id===winner.id?'advantage':'neutral';}
-    else if(actorWinning&&roll>.72){text=`${names.get(actor.id)} takes control of the tempo.`;tone='advantage';}
-    addBeat(log,second,text,actor.id,tone);
-    second+=rng.int(11,22);
-  }
-  if(upset)addBeat(log,Math.max(second,duration-18),`${names.get(winner.id)} is threatening a major upset.`,winner.id,'critical');
-  addBeat(log,duration,`${names.get(winner.id)} finds the decisive opening. ${names.get(loser.id)} cannot recover.`,winner.id,'finish');
-  addBeat(log,duration+4,`${names.get(winner.id)} wins.`,winner.id,'system');
-  return {winner,loser,winProbabilityA:pA,effectiveA:aEff,effectiveB:bEff,upset,log};
+  winner??=a; const loser=winner.id===a.id?b:a; const favorite=p>=.5?a:b; return {winner,loser,winProbabilityA:p,effectiveA:ae,effectiveB:be,upset:winner.id!==favorite.id&&Math.abs(p-.5)>.08,turns,log:turnsToBeatLog(state,turns)};
 }
 
-export function contractBattleLog(state:WorldState, party:Fighter[], title:string, threatPower:number, success:boolean, rng:SeededRng):CombatBeat[]{
-  const log:CombatBeat[]=[];
-  const names=party.map(f=>fullName(state,f));
-  addBeat(log,0,`${names.join(', ')} begin the expedition: ${title}.`,undefined,'system');
-  let second=15;
-  for(let i=0;i<Math.min(7,party.length+4);i++){
-    const actor=party[i%party.length];
-    const risky=threatPower>actor.currentPower+rng.int(0,7);
-    if(risky)addBeat(log,second,`${fullName(state,actor)} is driven back by the threat.`,actor.id,'danger');
-    else addBeat(log,second,`${fullName(state,actor)} ${rng.pick(beats[actor.discipline])}.`,actor.id,'advantage');
-    second+=rng.int(12,24);
+function partyFrames(state:WorldState,party:Fighter[],hp:Record<string,number>,maxHp:Record<string,number>){return party.map(f=>({fighterId:f.id,hp:Math.max(0,hp[f.id]),maxHp:maxHp[f.id],defeated:hp[f.id]<=0}));}
+function contributorFor(state:WorldState,party:Fighter[],keys:Array<keyof Fighter['stats']>){return [...party].filter(f=>f.status!=='dead').sort((a,b)=>keys.reduce((s,k)=>s+effectiveStat(state,b,k),0)-keys.reduce((s,k)=>s+effectiveStat(state,a,k),0))[0];}
+
+export function simulateContractRun(state:WorldState,party:Fighter[],objectiveType:ContractObjectiveType,title:string,threatPower:number,rng:SeededRng):ContractRun{
+  const maxHp=Object.fromEntries(party.map(f=>[f.id,fighterMaxHp(state,f)])); const hp={...maxHp}; const turns:ContractTurn[]=[]; let progress=0,enemyMaxHp=Math.round(115+threatPower*4.1),enemyHp=enemyMaxHp,alert=0; let success=false;
+  const maxTurns=9;
+  for(let turn=1;turn<=maxTurns&&!success;turn++){
+    const actions:TurnAction[]=[]; const living=party.filter(f=>hp[f.id]>0); if(!living.length)break;
+    if(objectiveType==='combat'){
+      for(const actor of [...living].sort((a,b)=>effectiveStat(state,b,'speed')-effectiveStat(state,a,'speed'))){
+        if(enemyHp<=0)break;
+        if(isHealer(actor)&&hp[actor.id]/maxHp[actor.id]<.45&&rng.chance(.45)){const amt=Math.min(maxHp[actor.id]-hp[actor.id],healFor(state,actor,rng));hp[actor.id]+=amt;actions.push({actorId:actor.id,targetId:actor.id,kind:'heal',label:'Restore',text:`${fullName(state,actor)} heals ${amt} HP.`,healing:amt});continue;}
+        const offense=(actor.currentPower+effectiveStat(state,actor,'strength')*.16+effectiveStat(state,actor,'mind')*.1+artifactBonus(state,actor)+relicStatBonus(state,actor,'contract'));
+        let dmg=Math.max(12,Math.round(12+offense*.31-threatPower*.11+rng.float(-5,6))); if(actor.element==='fire')dmg=Math.round(dmg*1.06); if(state.guilds[actor.guildId??'']?.soulGuild)dmg=Math.round(dmg*1.18);dmg=Math.min(enemyHp,dmg);enemyHp-=dmg;actions.push({actorId:actor.id,kind:actor.discipline==='wizard'?'spell':'attack',label:rng.pick(attackNames[actor.discipline]),text:`${fullName(state,actor)} deals ${dmg} to the target.`,damage:dmg});
+      }
+      progress=Math.round(100*(1-enemyHp/enemyMaxHp));
+      if(enemyHp>0){const target=rng.pick(living);const dmg=Math.max(8,Math.round(15+threatPower*.32-effectiveStat(state,target,'endurance')*.12+rng.float(-4,7)));hp[target.id]=Math.max(0,hp[target.id]-dmg);actions.push({actorId:target.id,targetId:target.id,kind:'objective',label:'Enemy counter',text:`The threat hits ${fullName(state,target)} for ${dmg}.`,damage:dmg});}
+      success=enemyHp<=0;
+    } else if(objectiveType==='exploration'){
+      const hero=contributorFor(state,living,['mind','speed']); const avg=living.reduce((s,f)=>s+effectiveStat(state,f,'mind')+effectiveStat(state,f,'speed'),0)/(living.length*2);const gain=Math.round(8+avg*.105+relicStatBonus(state,hero,'contract')*.5+rng.float(-3,5));progress=Math.min(100,progress+gain);actions.push({actorId:hero.id,kind:'objective',label:'Discovery',text:`${fullName(state,hero)} maps a new route: +${gain}% explored.`,progress:gain});if(rng.chance(.32)){const target=rng.pick(living);const dmg=Math.max(4,Math.round(10+threatPower*.18-effectiveStat(state,target,'endurance')*.08+rng.float(-3,4)));hp[target.id]=Math.max(0,hp[target.id]-dmg);actions.push({actorId:target.id,kind:'objective',label:'Hazard',text:`A hazard costs ${fullName(state,target)} ${dmg} HP.`,damage:dmg});}success=progress>=100;
+    } else if(objectiveType==='heist'){
+      const hero=contributorFor(state,living,['speed','mind','technique']);const skill=(effectiveStat(state,hero,'speed')+effectiveStat(state,hero,'mind')+effectiveStat(state,hero,'technique'))/3;const gain=Math.round(7+skill*.11+relicStatBonus(state,hero,'contract')*.6+rng.float(-3,5));progress=Math.min(100,progress+gain);const alarmGain=Math.max(2,Math.round(17+threatPower*.12-skill*.12+rng.float(-4,6)));alert=Math.min(100,alert+alarmGain);actions.push({actorId:hero.id,kind:'objective',label:'Infiltration',text:`${fullName(state,hero)} advances the theft by ${gain}% · alert +${alarmGain}.`,progress:gain});if(alert>=100){actions.push({actorId:hero.id,kind:'objective',label:'Alarm',text:'The alarm is fully raised. The guild must withdraw.'});break;}success=progress>=100;
+    } else {
+      const hero=contributorFor(state,living,progress<50?['speed','mind']:['strength','technique']);const keys=progress<50?['speed','mind'] as const:['strength','technique'] as const;const skill=keys.reduce((s,k)=>s+effectiveStat(state,hero,k),0)/2;const gain=Math.round(8+skill*.10+rng.float(-2,5));progress=Math.min(100,progress+gain);actions.push({actorId:hero.id,kind:'objective',label:progress<55?'Locate':'Extract',text:`${fullName(state,hero)} drives the rescue forward by ${gain}%.`,progress:gain});if(progress>45&&rng.chance(.45)){const target=rng.pick(living);const dmg=Math.max(5,Math.round(11+threatPower*.22-effectiveStat(state,target,'endurance')*.09+rng.float(-3,5)));hp[target.id]=Math.max(0,hp[target.id]-dmg);actions.push({actorId:target.id,kind:'objective',label:'Guard attack',text:`Enemy guards hit ${fullName(state,target)} for ${dmg}.`,damage:dmg});}success=progress>=100;
+    }
+    turns.push({turn,progress,actions,party:partyFrames(state,party,hp,maxHp),enemyHp:objectiveType==='combat'?Math.max(0,enemyHp):undefined,enemyMaxHp:objectiveType==='combat'?enemyMaxHp:undefined,alert:objectiveType==='heist'?alert:undefined,summary:`Objective ${progress}%${objectiveType==='combat'?` · Enemy ${Math.max(0,enemyHp)}/${enemyMaxHp} HP`:objectiveType==='heist'?` · Alert ${alert}%`:''}`});
   }
-  if(success)addBeat(log,second,`The guild breaks the final resistance. ${title} is completed.`,party[0]?.id,'finish');
-  else addBeat(log,second,`The expedition loses momentum and orders a retreat.`,undefined,'danger');
-  return log;
+  const remaining=party.reduce((s,f)=>s+Math.max(0,hp[f.id])/maxHp[f.id],0)/Math.max(1,party.length);const finishTurn=turns.length;const score=Math.round((success?120:progress)+remaining*25+Math.max(0,10-finishTurn)*3);return {objectiveType,success,turns,finalProgress:progress,finishTurn,score};
+}
+
+export function simulateTeamBattle(state:WorldState,teamA:Fighter[],teamB:Fighter[],rng:SeededRng):{winner:'a'|'b';turns:CombatTurn[]} {
+  const all=[...teamA,...teamB];const maxHp=Object.fromEntries(all.map(f=>[f.id,fighterMaxHp(state,f)]));const hp={...maxHp};const turns:CombatTurn[]=[];let winner:'a'|'b'|undefined;
+  const side=(f:Fighter)=>teamA.some(x=>x.id===f.id)?'a':'b';
+  for(let turn=1;turn<=9&&!winner;turn++){
+    const actions:TurnAction[]=[];const active=all.filter(f=>hp[f.id]>0).sort((a,b)=>effectiveStat(state,b,'speed')-effectiveStat(state,a,'speed'));
+    for(const actor of active){const enemies=(side(actor)==='a'?teamB:teamA).filter(f=>hp[f.id]>0);if(!enemies.length){winner=side(actor);break;}const allies=(side(actor)==='a'?teamA:teamB).filter(f=>hp[f.id]>0);const hurt=allies.sort((x,y)=>hp[x.id]/maxHp[x.id]-hp[y.id]/maxHp[y.id])[0];if(isHealer(actor)&&hurt&&hp[hurt.id]/maxHp[hurt.id]<.42&&rng.chance(.42)){const amt=Math.min(maxHp[hurt.id]-hp[hurt.id],healFor(state,actor,rng));hp[hurt.id]+=amt;actions.push({actorId:actor.id,targetId:hurt.id,kind:'heal',label:'Team Heal',text:`${fullName(state,actor)} heals ${fullName(state,hurt)} for ${amt}.`,healing:amt});continue;}const target=enemies.sort((x,y)=>hp[x.id]-hp[y.id])[0];let dmg=damageFor(state,actor,target,rng,rng.chance(.18));dmg=Math.min(hp[target.id],Math.round(dmg*.82));hp[target.id]-=dmg;actions.push({actorId:actor.id,targetId:target.id,kind:hp[target.id]<=0?'finisher':'attack',label:rng.pick(attackNames[actor.discipline]),text:`${fullName(state,actor)} hits ${fullName(state,target)} for ${dmg}.`,damage:dmg});}
+    if(!winner){const aAlive=teamA.some(f=>hp[f.id]>0),bAlive=teamB.some(f=>hp[f.id]>0);if(!aAlive)winner='b';else if(!bAlive)winner='a';}
+    if(turn===9&&!winner){const aRatio=teamA.reduce((s,f)=>s+hp[f.id]/maxHp[f.id],0);const bRatio=teamB.reduce((s,f)=>s+hp[f.id]/maxHp[f.id],0);winner=aRatio>=bRatio?'a':'b';}
+    turns.push({turn,actions,combatants:all.map(f=>({fighterId:f.id,hp:Math.max(0,hp[f.id]),maxHp:maxHp[f.id],defeated:hp[f.id]<=0})),summary:`Team A ${Math.round(teamA.reduce((s,f)=>s+Math.max(0,hp[f.id])/maxHp[f.id],0)*100/teamA.length)}% · Team B ${Math.round(teamB.reduce((s,f)=>s+Math.max(0,hp[f.id])/maxHp[f.id],0)*100/teamB.length)}%`});
+  }
+  return {winner:winner??'a',turns};
+}
+
+export function contractBattleLog(state:WorldState,party:Fighter[],title:string,threatPower:number,success:boolean,rng:SeededRng){
+  const run=simulateContractRun(state,party,'combat',title,threatPower,rng);return turnsToBeatLog(state,run.turns.map(t=>({turn:t.turn,actions:t.actions,combatants:t.party,summary:t.summary})));
 }

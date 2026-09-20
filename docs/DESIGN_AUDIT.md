@@ -1,6 +1,6 @@
-# Fantasy Chronicle — Design Audit (v0.6)
+# Fantasy Chronicle — Design Audit (through v0.7)
 
-This audit compares the original game design with the implementation carried forward from v0.5.
+This audit compares the original game design with the implementation carried through v0.7.
 
 ## Previously implemented core systems
 
@@ -77,3 +77,22 @@ If a simulation result cannot later be discovered in an entity history, record t
 
 ### 8. Institution-level all-time records — BUILT v0.6
 The original design also called for history beyond individual fighters. Rankings & Records now includes a dedicated Houses / Schools / Kingdoms view covering family Reputation and royal years, Legend production, school Prestige and champion production, kingdom dynasties, wars and native World Champions.
+
+---
+
+## v0.7 combat / contract / world-power audit
+
+### 9. Turn-based combat — BUILT v0.7
+The prior showcase engine explained outcomes but did not make fighter attributes tangible enough. Combat now has real turns, HP, healing, speed-based extra actions, heavy attacks, criticals and stat/discipline/element modifiers. Every tournament fight stores its full turn history so the result remains reviewable after the event.
+
+### 10. Objective-specific contracts — BUILT v0.7
+Contracts now resolve through four distinct objective engines: Combat, Exploration, Heist and Rescue. Each stores per-turn objective percentage, contributing heroes, party HP and relevant threat state. The same underlying objective language is used by the Grand Contract, keeping ordinary guild adventures and the year-end finale mechanically coherent.
+
+### 11. Guild relic economy — BUILT v0.7
+The design now includes twenty Minor and three Major guild-owned relics. A Relic Challenge season allows a guild to challenge another in a four-versus-four battle. Relic ownership is historical and transferable. A guild holding all three Major Relics becomes the Soul Guild and receives maximum effective combat attributes plus strong HP, damage and contract bonuses until it loses a Major Relic.
+
+### 12. Disputed-province international wars — BUILT v0.7
+Foreign wars now have a persistent territorial consequence without allowing kingdoms to disappear. Core provinces are permanent; the world has sixteen land and sixteen sea disputed provinces, initially split two-and-two per kingdom. Wars transfer only disputed provinces. Kingdoms holding 8+ become High Kingdoms and those holding 17+ become Empires, with title changes permanently recorded.
+
+### 13. Combat information rule — BUILT v0.7
+A showcase should not rely on flavor prose to explain an outcome. The user can now answer concrete questions from the replay itself: who attacked, how much damage was dealt, who healed, who acted twice, what each fighter's HP became, which hero advanced a contract objective, how much progress remained, and which turn decided the event.

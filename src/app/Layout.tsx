@@ -1,11 +1,11 @@
-import { BarChart3, BookOpen, Castle, ChevronDown, ChevronLeft, ClipboardList, Home, Menu, Shield, Sparkles, Swords, Trophy, UsersRound } from 'lucide-react';
+import { BarChart3, BookOpen, Castle, ChevronDown, ChevronLeft, ClipboardList, Gem, Home, Menu, Shield, Sparkles, Swords, Trophy, UsersRound } from 'lucide-react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useMemo, useState } from 'react';
 import { useGame } from '../store/GameContext';
 import { fighterName } from '../engine/selectors';
 
-const nav=[['/','World',Home],['/guilds','Guilds',Shield],['/fighters','Fighters',Swords],['/families','Families',UsersRound],['/schools','Schools',BookOpen],['/contracts','Contracts',ClipboardList],['/tournaments','Tournaments',Trophy],['/kingdoms','Kingdoms',Castle],['/wars','Wars',Swords],['/rankings','Rankings',BarChart3],['/history','History',Sparkles]] as const;
-const phaseAction={opening:'Open Year',spring:'Spring Contracts',summer:'Kingdom Championships',junior:'World Juniors',autumn:'Autumn Campaign',convergence:'Grand Convergence',grand_contract:'Grand Contract',year_end:'Year-End / Off-season'} as const;
+const nav=[['/','World',Home],['/guilds','Guilds',Shield],['/fighters','Fighters',Swords],['/families','Families',UsersRound],['/schools','Schools',BookOpen],['/contracts','Contracts',ClipboardList],['/relics','Relics',Gem],['/tournaments','Tournaments',Trophy],['/kingdoms','Kingdoms',Castle],['/wars','Wars',Swords],['/rankings','Rankings',BarChart3],['/history','History',Sparkles]] as const;
+const phaseAction={opening:'Open Year',spring:'Spring Contracts',summer:'Kingdom Championships',junior:'World Juniors',autumn:'Autumn Campaign',relic_challenge:'Relic Challenges',convergence:'Grand Convergence',grand_contract:'Grand Contract',year_end:'Year-End / Off-season'} as const;
 
 function entityLabel(world:NonNullable<ReturnType<typeof useGame>['world']>,segments:string[]){
   const [root,id]=segments;

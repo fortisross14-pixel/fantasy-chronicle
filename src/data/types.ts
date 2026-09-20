@@ -4,7 +4,7 @@ export type Discipline = 'sword' | 'martial' | 'wizard' | 'poison' | 'ranger' | 
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legend' | 'generational';
 export type FamilyType = 'ruling' | 'noble' | 'commercial' | 'religious' | 'military' | 'scholarly' | 'common';
 export type FighterStatus = 'student' | 'guild' | 'wanderer' | 'inactive' | 'retired' | 'dead';
-export type SeasonPhase = 'opening' | 'spring' | 'summer' | 'junior' | 'autumn' | 'convergence' | 'grand_contract' | 'year_end';
+export type SeasonPhase = 'opening' | 'spring' | 'summer' | 'junior' | 'autumn' | 'relic_challenge' | 'convergence' | 'grand_contract' | 'year_end';
 export type DevelopmentPath = 'young_warrior' | 'wise_learner' | 'steady_hand' | 'late_bloomer' | 'long_prime';
 
 export interface Stats {
@@ -30,6 +30,56 @@ export interface CombatBeat {
   text: string;
   actorId?: string;
   tone: 'neutral' | 'advantage' | 'critical' | 'danger' | 'finish' | 'system';
+}
+
+
+
+export interface CombatantFrame {
+  fighterId: string;
+  hp: number;
+  maxHp: number;
+  defeated?: boolean;
+}
+
+export interface TurnAction {
+  actorId: string;
+  targetId?: string;
+  kind: 'attack' | 'heavy' | 'spell' | 'heal' | 'poison' | 'guard' | 'finisher' | 'objective';
+  label: string;
+  text: string;
+  damage?: number;
+  healing?: number;
+  progress?: number;
+  critical?: boolean;
+}
+
+export interface CombatTurn {
+  turn: number;
+  actions: TurnAction[];
+  combatants: CombatantFrame[];
+  summary: string;
+}
+
+export type ContractObjectiveType = 'combat' | 'exploration' | 'heist' | 'rescue';
+
+export interface ContractTurn {
+  turn: number;
+  progress: number;
+  actions: TurnAction[];
+  party: CombatantFrame[];
+  enemyHp?: number;
+  enemyMaxHp?: number;
+  alert?: number;
+  summary: string;
+}
+
+export interface ContractRun {
+  objectiveType: ContractObjectiveType;
+  success: boolean;
+  turns: ContractTurn[];
+  finalProgress: number;
+  finishTurn: number;
+  score: number;
 }
 
 export interface FighterAchievement {
@@ -151,13 +201,28 @@ export interface Guild {
   accent: string;
   titles: number;
   seasonHistory: GuildSeasonRecord[];
+  relicIds: string[];
+  soulGuild: boolean;
 }
+
+export type ProvinceType = 'core' | 'land' | 'sea';
+export type RealmTitle = 'kingdom' | 'high_kingdom' | 'empire';
 
 export interface Province {
   id: string;
   kingdomId: string;
   name: string;
   frontierWith?: string;
+  type?: ProvinceType;
+}
+
+export interface DisputedProvince {
+  id: string;
+  name: string;
+  type: 'land' | 'sea';
+  ownerKingdomId: string;
+  originalOwnerKingdomId: string;
+  history: Array<{year:number;fromKingdomId:string;toKingdomId:string;warId?:string}>;
 }
 
 export interface RulerReign {
@@ -198,6 +263,10 @@ export interface Kingdom {
   activeWarIds: string[];
   flagKey: string;
   rulerHistory: RulerReign[];
+  coreProvinceIds: string[];
+  disputedProvinceIds: string[];
+  realmTitle: RealmTitle;
+  titleHistory: Array<{year:number;title:RealmTitle;disputedCount:number}>;
 }
 
 export interface ContractAttempt {
@@ -208,7 +277,11 @@ export interface ContractAttempt {
   casualties: string[];
   injuries: string[];
   combatLog?: CombatBeat[];
+  objectiveType?: ContractObjectiveType;
+  turns?: ContractTurn[];
+  finalProgress?: number;
 }
+
 
 export type ThreatKind = 'dragon' | 'beast' | 'undead' | 'arcane' | 'bandit' | 'assassin' | 'demon' | 'ruin';
 
@@ -238,6 +311,7 @@ export interface Contract {
   status: 'open' | 'active' | 'completed';
   attemptHistory: ContractAttempt[];
   description: string;
+  objectiveType: ContractObjectiveType;
   threatKind?: ThreatKind;
   visualKey?: string;
   artifactRewardId?: string;
@@ -253,6 +327,7 @@ export interface TournamentMatch {
   winnerId: string;
   scoreText: string;
   combatLog?: CombatBeat[];
+  turns?: CombatTurn[];
   winProbabilityA?: number;
   upset?: boolean;
 }
@@ -284,6 +359,7 @@ export interface War {
   challengerFamilyId?: string;
   provinceId?: string;
   provinceName?: string;
+  provinceType?: 'land' | 'sea';
   stage: string;
   attacker?: WarFaction;
   defender?: WarFaction;
@@ -319,6 +395,7 @@ export interface GrandContractStage {
   eliminatedGuildId?: string;
   leaderGuildId?: string;
   combatLog: CombatBeat[];
+  runs?: Record<string, ContractRun>;
 }
 
 export interface GrandContract {
@@ -336,6 +413,31 @@ export interface GrandContract {
   runnerUpGuildId?: string;
   winnerGuildId?: string;
   completed: boolean;
+}
+
+
+export interface GuildRelic {
+  id: string;
+  name: string;
+  tier: 'minor' | 'major';
+  description: string;
+  bonusStat: keyof Stats | 'all' | 'healing' | 'hp' | 'contract';
+  bonusValue: number;
+  prestigeValue: number;
+  ownerGuildId: string;
+  iconKey: string;
+}
+
+export interface RelicChallenge {
+  id: string;
+  year: number;
+  relicId: string;
+  challengerGuildId: string;
+  defenderGuildId: string;
+  challengerFighterIds: string[];
+  defenderFighterIds: string[];
+  winnerGuildId: string;
+  turns: CombatTurn[];
 }
 
 export interface YearEndRecord {
@@ -422,6 +524,9 @@ export interface WorldState {
   fighters: Record<string, Fighter>;
   contracts: Record<string, Contract>;
   artifacts: Record<string, Artifact>;
+  guildRelics: Record<string, GuildRelic>;
+  relicChallenges: Record<string, RelicChallenge>;
+  disputedProvinces: Record<string, DisputedProvince>;
   tournaments: Record<string, Tournament>;
   grandContracts: Record<string, GrandContract>;
   wars: Record<string, War>;
@@ -431,7 +536,7 @@ export interface WorldState {
   yearEndHistory: YearEndRecord[];
   seasonJournal: SeasonJournal;
   lastEventId?: string;
-  lastShowcase?: { kind: 'tournament' | 'contract' | 'war' | 'draft' | 'grand_contract' | 'year_end'; primaryId: string; secondaryId?: string };
+  lastShowcase?: { kind: 'tournament' | 'contract' | 'war' | 'draft' | 'relic_challenge' | 'grand_contract' | 'year_end'; primaryId: string; secondaryId?: string };
 }
 
 export interface SaveSlotMeta {

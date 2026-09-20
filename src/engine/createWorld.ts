@@ -1,6 +1,7 @@
 import { guildSeeds, kingdomSeeds, legacyContractSeeds } from '../data/seedData';
 import { artifactSeeds, monsterVisuals } from '../data/artifacts';
-import type { Artifact, Contract, Family, Fighter, Guild, Kingdom, Rarity, School, Stats, ThreatKind, WorldState } from '../data/types';
+import { disputedProvinceSeeds, guildRelicSeeds } from '../data/relics';
+import type { Artifact, Contract, DisputedProvince, Family, Fighter, Guild, GuildRelic, Kingdom, Rarity, School, Stats, ThreatKind, WorldState } from '../data/types';
 import { hashSeed, SeededRng } from './rng';
 import { portraitFor } from '../data/portraits';
 import { chooseDevelopmentPath, powerForDevelopmentAge, recordPowerHistory, retirementAgeFor } from './development';
@@ -94,7 +95,7 @@ export function createWorld(seed = Math.floor(Date.now() % 2_000_000_000)): Worl
   for (const gs of guildSeeds) {
     guilds[gs.id] = {
       ...gs, fighterIds: [], maxRoster: 10, powerRating: 0, fame: rng.int(45, 75), prestige: rng.int(42, 68), gold: rng.int(12000, 40000),
-      powerRank: 0, fameRank: 0, prestigeRank: 0, goldRank: 0, titles: rng.int(0, 4), seasonHistory: [],
+      powerRank: 0, fameRank: 0, prestigeRank: 0, goldRank: 0, titles: rng.int(0, 4), seasonHistory: [], relicIds: [], soulGuild: false,
     };
   }
 
@@ -133,10 +134,11 @@ export function createWorld(seed = Math.floor(Date.now() % 2_000_000_000)): Worl
       rulerFamilyId: ruling, kingName: ks.king, kingAge: kingFamily.leaderAge,
       kingStats: { martial: rng.int(50, 90), diplomacy: rng.int(50, 90), ambition: rng.int(35, 88), stability: rng.int(55, 92) },
       heirName: ks.heir, heirAge: rng.int(18, 34), familyIds, schoolIds,
-      provinceIds: [`${ks.id}-heartland`,`${ks.id}-north-march`,`${ks.id}-south-march`,`${ks.id}-riverlands`],
-      frontierProvinceIds: [`${ks.id}-north-march`,`${ks.id}-south-march`],
+      provinceIds: [`${ks.id}-heartland`,`${ks.id}-highlands`,`${ks.id}-riverlands`,`${ks.id}-capital-district`],
+      frontierProvinceIds: [],
       stability: rng.int(58, 88), militaryStrength: rng.int(58, 88), activeWarIds: [], flagKey: `/assets/flags/${ks.id}.svg`,
       rulerHistory: [{ startYear: 1, rulerName: ks.king, familyId: ruling, accession: 'founding', note: 'Ruler at the opening of the recorded Chronicle.' }],
+      coreProvinceIds: [`${ks.id}-heartland`,`${ks.id}-highlands`,`${ks.id}-riverlands`,`${ks.id}-capital-district`], disputedProvinceIds: [], realmTitle: 'kingdom', titleHistory: [{year:1,title:'kingdom',disputedCount:4}],
     };
   }
 
@@ -250,13 +252,22 @@ export function createWorld(seed = Math.floor(Date.now() % 2_000_000_000)): Worl
     contracts[id] = {
       id, title: cs.title, alignmentRequirement: cs.alignmentRequirement, difficulty: cs.difficulty, threatPower: cs.threatPower,
       rewardGold: 5000 * cs.difficulty + rng.int(1000, 9000), rewardFame: cs.difficulty * 8,
-      openedYear: 1 - cs.openedYearsAgo, status: 'open', attemptHistory: [], description: cs.description,
+      openedYear: 1 - cs.openedYearsAgo, status: 'open', attemptHistory: [], description: cs.description, objectiveType: threatKind==='ruin'||threatKind==='arcane'?'exploration':'combat',
       kingdomId: rng.pick(kingdomSeeds).id, threatKind, visualKey: artList[i%artList.length], artifactRewardId,
     };
   });
 
+  const disputedProvinces:Record<string,DisputedProvince>={};
+  const kingdomIds=kingdomSeeds.map(k=>k.id);
+  disputedProvinceSeeds.forEach((seed,i)=>{const [id,name,type]=seed;const ownerKingdomId=kingdomIds[Math.floor(i/2)%kingdomIds.length];disputedProvinces[id]={id,name,type,ownerKingdomId,originalOwnerKingdomId:ownerKingdomId,history:[]};kingdoms[ownerKingdomId].disputedProvinceIds.push(id);});
+
+  const guildRelics:Record<string,GuildRelic>={};
+  const guildList=Object.values(guilds);
+  guildRelicSeeds.forEach((seed,i)=>{const owner=i<3?guildList[i%guildList.length]:guildList[i%guildList.length];const relic={...seed,ownerGuildId:owner.id};guildRelics[relic.id]=relic;owner.relicIds.push(relic.id);});
+  const refreshSoul=()=>{for(const g of guildList){const majors=g.relicIds.filter(id=>guildRelics[id]?.tier==='major').length;g.soulGuild=majors===3;if(g.soulGuild)g.prestige=Math.max(g.prestige,95);}};refreshSoul();
+
   const state: WorldState = {
-    version: 6, seed, year: 1, phase: 'opening', kingdoms, families, schools, guilds, fighters, contracts, artifacts,
+    version: 7, seed, year: 1, phase: 'opening', kingdoms, families, schools, guilds, fighters, contracts, artifacts, guildRelics, relicChallenges: {}, disputedProvinces,
     tournaments: {}, grandContracts: {}, wars: {}, events: [], chronicles: [], draftHistory: [], yearEndHistory: [],
     seasonJournal: {year:1,retirementIds:[],deathIds:[],politicalEvents:[]},
   };
@@ -272,7 +283,7 @@ export function recalcRankings(state: WorldState) {
   active.sort((a,b) => b.fame - a.fame || b.currentPower - a.currentPower).forEach((f,i) => { f.fameRank = i + 1; });
   for (const guild of Object.values(state.guilds)) {
     const roster = guild.fighterIds.map(id => state.fighters[id]).filter(Boolean).filter(f => f.status === 'guild').sort((a,b) => b.currentPower - a.currentPower);
-    guild.powerRating = Math.round(roster.slice(0,5).reduce((sum,f,idx) => sum + f.currentPower * [1,.85,.7,.55,.4][idx], 0) / 3.5 || 0);
+    guild.powerRating = guild.soulGuild ? 100 : Math.round(roster.slice(0,5).reduce((sum,f,idx) => sum + f.currentPower * [1,.85,.7,.55,.4][idx], 0) / 3.5 || 0);
   }
   Object.values(state.guilds).sort((a,b) => b.powerRating - a.powerRating).forEach((g,i) => g.powerRank = i + 1);
   Object.values(state.guilds).sort((a,b) => b.fame - a.fame).forEach((g,i) => g.fameRank = i + 1);

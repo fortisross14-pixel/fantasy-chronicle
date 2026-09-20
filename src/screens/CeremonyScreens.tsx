@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Award, Crown, Eye, Shield, Sparkles, Swords, Trophy } from 'lucide-react';
 import { useGame } from '../store/GameContext';
 import { fighterName } from '../engine/selectors';
-import { CombatSimulator, FighterAvatar, GuildMark, PageHeader, Pill, Section, Stat } from '../components/UI';
+import { FighterAvatar, GuildMark, PageHeader, Pill, Section, Stat, TurnCombatSimulator } from '../components/UI';
 
 export function DraftCeremonyScreen(){
   const {year}=useParams();const {world}=useGame();if(!world)return null;
@@ -29,7 +29,7 @@ export function ConvergenceFinaleScreen(){
     {champion&&<div className="finale-stage"><div className="finale-glow"/><div className="finale-runner">{finalist&&<><FighterAvatar fighter={finalist} size="lg"/><span>Runner-up</span><h3>{fighterName(world,finalist)}</h3><b>{finalist.currentPower}</b></>}</div><div className="finale-champion"><Crown/><FighterAvatar fighter={champion} size="lg"/><span className="eyebrow">World Champion</span><h1>{fighterName(world,champion)}</h1><div><Pill tone={champion.rarity}>{champion.rarity}</Pill><Pill>{world.guilds[champion.guildId??'']?.name??'Independent'}</Pill></div><strong>{champion.currentPower}</strong></div><div className="finale-trophy"><Trophy/></div></div>}
     <div className="stats-grid"><Stat label="Entrants" value={t.participantIds.length}/><Stat label="Upsets" value={upsetMatches.length}/><Stat label="Champion power" value={champion?.currentPower??'—'}/><Stat label="Champion fame" value={champion?.fame??'—'}/></div>
     <Section title="Final four"><div className="final-four">{semis.map(m=>[world.fighters[m.fighterAId],world.fighters[m.fighterBId]]).flat().filter(Boolean).map(f=><Link to={`/fighters/${f.id}`} className={`final-four-card ${f.id===champion?.id?'champion':''}`} key={f.id}><FighterAvatar fighter={f}/><h3>{fighterName(world,f)}</h3><span>{world.guilds[f.guildId??'']?.name??'Independent'}</span><b>{f.currentPower}</b></Link>)}</div></Section>
-    {final&&<Section title="Simulate the Grand Convergence Final"><CombatSimulator world={world} log={final.combatLog} title="Grand Convergence Final"/></Section>}
+    {final&&<Section title="Simulate the Grand Convergence Final"><TurnCombatSimulator world={world} turns={final.turns} title="Grand Convergence Final"/></Section>}
     <Section title="Featured fights"><div className="stack">{[...upsetMatches.slice(-3),...(final?[final]:[])].filter((m,i,a)=>a.findIndex(x=>x.id===m.id)===i).map(m=>{const a=world.fighters[m.fighterAId],b=world.fighters[m.fighterBId],w=world.fighters[m.winnerId];return <Link className="showcase-callout compact-showcase" to={`/showcase/tournament/${t.id}/${m.id}`} key={m.id}><div className="showcase-icon"><Eye/></div><div><span className="eyebrow">{m.round===maxRound?'Final':m.upset?'Tournament upset':'Featured fight'}</span><h3>{fighterName(world,a)} vs {fighterName(world,b)}</h3><p>{fighterName(world,w)} wins{m.upset?' in an upset':''}.</p></div><span className="showcase-cta">WATCH</span></Link>})}</div></Section>
     <Section title="The field"><div className="entrant-strip">{entrants.slice(0,16).map((f,i)=><Link to={`/fighters/${f.id}`} key={f.id}><span>#{i+1}</span><FighterAvatar fighter={f} size="sm"/><b>{fighterName(world,f)}</b><small>{f.currentPower}</small></Link>)}</div></Section>
   </>;

@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Flame, Shield, Sparkles, Swords, Trophy } from 'lucide-react';
 import { useGame } from '../store/GameContext';
 import { fighterName } from '../engine/selectors';
-import { CombatSimulator, FighterAvatar, PageHeader, Pill, Section, Stat } from '../components/UI';
+import { ContractTurnSimulator, FighterAvatar, PageHeader, Pill, Section, Stat, TurnCombatSimulator } from '../components/UI';
 
 export function TournamentMatchShowcase(){
   const {tournamentId,matchId}=useParams(); const {world}=useGame(); if(!world)return null;
@@ -17,7 +17,7 @@ export function TournamentMatchShowcase(){
       <Link to={`/fighters/${b.id}`} className={`versus-fighter ${winner.id===b.id?'winner':''}`}><FighterAvatar fighter={b} size="lg"/><span className="eyebrow">{world.guilds[b.guildId??'']?.name??'Independent'}</span><h2>{fighterName(world,b)}</h2><div><Pill tone={b.rarity}>{b.rarity}</Pill><Pill>{b.element??b.discipline}</Pill></div><strong>{b.currentPower}</strong><small>Pre-fight chance {chanceB}%</small></Link>
     </div>
     <div className="stats-grid"><Stat label="Winner" value={fighterName(world,winner)}/><Stat label="Round" value={match.round}/><Stat label="Power comparison" value={`${a.currentPower}–${b.currentPower}`}/><Stat label="Result" value={match.upset?'Major upset':'Expected range'}/></div>
-    <Section title="Combat simulation"><CombatSimulator world={world} log={match.combatLog} title="Fight simulation"/></Section>
+    <Section title="Turn-by-turn combat"><TurnCombatSimulator world={world} turns={match.turns} title="Fight simulation"/></Section>
   </>;
 }
 
@@ -29,6 +29,6 @@ export function ContractAttemptShowcase(){
     <PageHeader eyebrow={`${'★'.repeat(c.difficulty)} · Year ${attempt.year}`} title={c.title} subtitle={`${guild?.name??'Unknown guild'} expedition replay.`} actions={<Link className="secondary" to={`/contracts/${c.id}`}><Shield size={16}/>Contract history</Link>}/>
     <div className={`quest-showcase ${attempt.success?'success':'failure'}`}><div><span className="eyebrow">{attempt.success?'Contract completed':'Expedition failed'}</span><h2>{guild?.name}</h2><p>{c.description}</p></div><div className="quest-result-icon">{attempt.success?<Flame/>:<Swords/>}</div></div>
     <Section title="Expedition party"><div className="fighter-grid">{fighters.map(f=><Link className="fighter-card compact" to={`/fighters/${f.id}`} key={f.id}><FighterAvatar fighter={f}/><h3>{fighterName(world,f)}</h3><p>{f.discipline} · {f.element??'unbound'} · Power {f.currentPower}</p></Link>)}</div></Section>
-    <Section title="Battle simulation"><CombatSimulator world={world} log={attempt.combatLog} title="Contract simulation"/></Section>
+    <Section title="Turn-by-turn contract"><ContractTurnSimulator world={world} turns={attempt.turns} title={`${attempt.objectiveType??c.objectiveType} contract`}/></Section>
   </>;
 }
