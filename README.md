@@ -1,3 +1,14 @@
+# Fantasy Chronicle v0.10
+
+## Narrative campaign staging
+
+- Spring, Summer and Autumn now open with a **pre-results campaign briefing** instead of immediately dumping outcomes.
+- The game spotlights 2–3 contracts automatically: the hardest assignment, the longest-open contract, and a major hero-vs-threat matchup.
+- Every other seasonal contract can be selected for follow-up or skipped; all contracts still resolve in the world simulation.
+- After resolution, the campaign page summarizes the meaningful outcomes and exposes direct turn-by-turn replay links.
+- The **Grand Convergence is incremental**: reveal the 32-fighter field and favorites, simulate only to the semifinals, resolve Semifinal 1 and Semifinal 2 separately, then simulate/watch the final.
+- Tournament narration updates after each stage, calling out favorite eliminations, upsets, remaining contenders, and whether the champion is new, back-to-back, or returning after multiple years.
+
 # Fantasy Chronicle v0.8
 
 A deterministic persistent-world fantasy Chronicle built with **Vite + React + TypeScript**. It follows eight kingdoms, 192 houses, 32 schools, eight guilds and hundreds of fighters across decades, with local IndexedDB saves and permanent historical records.

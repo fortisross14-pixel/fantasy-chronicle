@@ -7,6 +7,56 @@ export type FighterStatus = 'student' | 'guild' | 'wanderer' | 'inactive' | 'ret
 export type SeasonPhase = 'opening' | 'spring' | 'summer' | 'junior' | 'autumn' | 'relic_challenge' | 'convergence' | 'grand_contract' | 'year_end';
 export type ContractSeason = 'spring' | 'summer' | 'autumn';
 export type DevelopmentPath = 'young_warrior' | 'wise_learner' | 'steady_hand' | 'late_bloomer' | 'long_prime';
+export type PersonalityTrait = 'ambitious'|'loyal'|'proud'|'cautious'|'reckless'|'compassionate'|'ruthless'|'patient'|'disciplined'|'showman'|'stoic'|'curious';
+export type FighterAmbition = 'become_world_champion'|'complete_mythic_contract'|'win_relic_glory'|'honor_family'|'protect_kingdom'|'surpass_rival'|'become_legend'|'seek_knowledge';
+export type Temperament = 'calm'|'fiery'|'calculating'|'fearless'|'reserved'|'mercurial';
+export type StorylineType = 'rising_star'|'farewell'|'rivalry'|'relic_hunt'|'impossible_contract'|'crown_crisis'|'guild_crisis'|'revenge'|'dynasty_rise';
+
+
+export interface SignatureMove {
+  name: string;
+  kind: 'attack'|'heavy'|'spell'|'heal'|'poison'|'guard'|'finisher';
+  description: string;
+  potency: number;
+}
+
+export interface FighterRelationship {
+  fighterId: string;
+  score: number;
+  kind: 'ally'|'friend'|'respect'|'rival'|'enemy';
+  sinceYear: number;
+  lastEvent?: string;
+}
+
+export interface StorylineUpdate {
+  phase: SeasonPhase;
+  headline: string;
+  text: string;
+  importance: 1|2|3|4|5;
+}
+
+export interface Storyline {
+  id: string;
+  year: number;
+  type: StorylineType;
+  title: string;
+  summary: string;
+  entityIds: string[];
+  priority: number;
+  status: 'active'|'resolved';
+  updates: StorylineUpdate[];
+}
+
+export interface IconicMoment {
+  id: string;
+  year: number;
+  phase: SeasonPhase;
+  category: 'fighter'|'contract'|'tournament'|'guild'|'family'|'kingdom'|'relic'|'war';
+  title: string;
+  summary: string;
+  entityIds: string[];
+  importance: 1|2|3|4|5;
+}
 
 export interface Stats {
   strength: number;
@@ -110,6 +160,12 @@ export interface Fighter {
   developmentPath: DevelopmentPath;
   developmentVariance: number;
   powerHistory: PowerHistoryEntry[];
+  personalityTraits: PersonalityTrait[];
+  ambition: FighterAmbition;
+  temperament: Temperament;
+  signatureMove: SignatureMove;
+  epithet?: string;
+  relationshipScores: Record<string, FighterRelationship>;
   stats: Stats;
   fame: number;
   powerRank?: number;
@@ -153,6 +209,8 @@ export interface Family {
   yearsInCurrentStatus: number;
   history: FamilyHistoryEntry[];
   relationScores: Record<string, number>;
+  houseTrait: string;
+  houseMotto: string;
   crestKey: string;
   color: string;
 }
@@ -179,6 +237,8 @@ export interface School {
   juniorTitles: number;
   worldChampionsProduced: number;
   badgeKey: string;
+  philosophy: string;
+  trainingFocus: string;
   seasonHistory: SchoolSeasonRecord[];
 }
 
@@ -188,6 +248,10 @@ export interface Guild {
   alignment: Alignment;
   element: Element;
   motto: string;
+  doctrine: string;
+  riskTolerance: number;
+  casualtyTolerance: number;
+  preferredObjectives: ContractObjectiveType[];
   fighterIds: string[];
   maxRoster: number;
   powerRating: number;
@@ -480,6 +544,38 @@ export interface DraftClassRecord {
   undraftedIds: string[];
 }
 
+
+export interface SeasonContractAssignment {
+  contractId: string;
+  guildId: string;
+  fighterIds: string[];
+}
+
+export interface SeasonPhasePlan {
+  year: number;
+  phase: ContractSeason;
+  status: 'preview' | 'resolved';
+  assignments: SeasonContractAssignment[];
+  featuredContractIds: string[];
+  featuredReasons: Record<string, string>;
+  intro: string;
+  resultSummary?: string;
+}
+
+export interface ConvergenceCampaign {
+  year: number;
+  tournamentId: string;
+  status: 'preview' | 'semifinals' | 'final' | 'completed';
+  participantIds: string[];
+  favoriteIds: string[];
+  contenderId?: string;
+  semifinalistIds: string[];
+  finalistIds: string[];
+  preNarrative: string;
+  stageNarrative?: string;
+  finalNarrative?: string;
+}
+
 export interface SeasonJournal {
   year: number;
   retirementIds: string[];
@@ -488,6 +584,8 @@ export interface SeasonJournal {
   familyFall?: string;
   politicalEvents: string[];
   draftYear?: number;
+  phasePlans?: Partial<Record<ContractSeason, SeasonPhasePlan>>;
+  convergenceCampaign?: ConvergenceCampaign;
 }
 
 export interface WorldEvent {
@@ -541,6 +639,8 @@ export interface WorldState {
   grandContracts: Record<string, GrandContract>;
   wars: Record<string, War>;
   events: WorldEvent[];
+  storylines: Storyline[];
+  iconicMoments: IconicMoment[];
   chronicles: ChronicleEntry[];
   draftHistory: DraftClassRecord[];
   yearEndHistory: YearEndRecord[];

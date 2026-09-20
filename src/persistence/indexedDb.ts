@@ -5,6 +5,9 @@ import { portraitFor } from '../data/portraits';
 import { powerForDevelopmentAge } from '../engine/development';
 import type { DevelopmentPath } from '../data/types';
 import { fighterLegacyScore } from '../engine/selectors';
+import { generatePersonality, guildDoctrineById, houseFlavor, schoolPhilosophy } from '../data/personality';
+import { hashSeed, SeededRng } from '../engine/rng';
+import { refreshNarrativeLayer, initializeStorylines } from '../engine/story';
 
 const DB_NAME = 'fantasy-chronicle-db';
 const DB_VERSION = 1;
@@ -24,18 +27,21 @@ function threatKindFor(title:string):ThreatKind {
 
 function migrateState(state:WorldState):WorldState {
   const next=structuredClone(state) as WorldState;
-  next.version=8;
+  next.version=10;
   if((next.phase as string)==='chronicle') next.phase='year_end';
   next.artifacts ??= Object.fromEntries(artifactSeeds.map(a=>[a.id,{...a}]));
   next.draftHistory ??= [];
   next.grandContracts ??= {};
   next.yearEndHistory ??= [];
+  next.storylines ??= []; next.iconicMoments ??= [];
   for(const g of Object.values(next.guilds)){
     g.prestige ??= Math.max(20,Math.min(85,50 + (g.fameRank ? (9-g.fameRank)*3 : 0)));
     g.prestigeRank ??= 0;
     g.seasonHistory ??= [];
     g.relicIds ??= [];
     g.soulGuild ??= false;
+    const doctrine=guildDoctrineById[g.id]??{doctrine:'A pragmatic guild that adapts to circumstance.',riskTolerance:55,casualtyTolerance:45,preferredObjectives:['combat'] as any};
+    g.doctrine ??= doctrine.doctrine; g.riskTolerance ??= doctrine.riskTolerance; g.casualtyTolerance ??= doctrine.casualtyTolerance; g.preferredObjectives ??= doctrine.preferredObjectives;
   }
   next.seasonJournal ??= {year:next.year,retirementIds:[],deathIds:[],politicalEvents:[]};
   if(next.seasonJournal.year!==next.year)next.seasonJournal={year:next.year,retirementIds:[],deathIds:[],politicalEvents:[]};
@@ -44,6 +50,8 @@ function migrateState(state:WorldState):WorldState {
   for(const f of Object.values(next.fighters)) {
     f.artifactIds ??= [];
     f.portraitKey = portraitFor(f.kingdomId,f.rarity,f.portraitSeed);
+    if(!f.personalityTraits?.length||!f.ambition||!f.temperament||!f.signatureMove){const prng=new SeededRng(hashSeed(next.seed,f.id,'personality-v9'));const p=generatePersonality(prng,f.discipline,f.alignment);f.personalityTraits=p.traits;f.ambition=p.ambition;f.temperament=p.temperament;f.signatureMove=p.signatureMove;}
+    f.relationshipScores ??= {};
     if(!f.developmentPath){
       const ranked=paths.map(path=>({path,delta:Math.abs(powerForDevelopmentAge(f.peakPower,f.age,path,0)-f.currentPower)})).sort((a,b)=>a.delta-b.delta);
       f.developmentPath=ranked[0].path;
@@ -55,7 +63,7 @@ function migrateState(state:WorldState):WorldState {
   }
   for(const family of Object.values(next.families)){
     family.relationScores ??= {};
-    family.crestKey ??= `/assets/families/${family.kingdomId}/${family.id}.svg`;
+    family.crestKey ??= `/assets/families/${family.kingdomId}/${family.id}.svg`; const hf=houseFlavor(family.type); family.houseTrait ??= hf.trait; family.houseMotto ??= hf.motto;
   }
   for(const kingdom of Object.values(next.kingdoms)){
     const ids=kingdom.familyIds;
@@ -66,7 +74,7 @@ function migrateState(state:WorldState):WorldState {
   }
   for(const school of Object.values(next.schools)){
     school.badgeKey ??= `/assets/schools/${school.id}.svg`;
-    school.seasonHistory ??= [];
+    school.seasonHistory ??= []; const sf=schoolPhilosophy(school.discipline); school.philosophy ??= sf.philosophy; school.trainingFocus ??= sf.focus;
   }
   for(const k of Object.values(next.kingdoms)) {
     k.flagKey ??= `/assets/flags/${k.id}.svg`;
@@ -101,6 +109,7 @@ function migrateState(state:WorldState):WorldState {
   const rewardContracts=Object.values(next.contracts).filter(c=>c.status==='open'&&c.difficulty>=5&&!c.artifactRewardId).sort((a,b)=>b.difficulty-a.difficulty).slice(0,4);
   const freeArtifacts=Object.values(next.artifacts).filter(a=>!a.holderId&&!a.contractId);
   rewardContracts.forEach((c,i)=>{const a=freeArtifacts[i];if(a){c.artifactRewardId=a.id;a.contractId=c.id;}});
+  initializeStorylines(next);refreshNarrativeLayer(next);
   return next;
 }
 

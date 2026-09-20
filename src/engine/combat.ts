@@ -25,6 +25,7 @@ const attackNames: Record<Fighter['discipline'], string[]> = {
 
 function clamp(v:number,min=0,max=100){return Math.max(min,Math.min(max,v));}
 function fullName(state:WorldState,f:Fighter){return `${f.firstName} ${state.families[f.familyId]?.name ?? ''}`.trim();}
+function hasTrait(f:Fighter,t:string){return (f.personalityTraits??[]).includes(t as any);}
 
 export function elementalModifier(a:Fighter,b:Fighter){
   if(!a.element||!b.element||a.element==='air'||b.element==='air') return 0;
@@ -70,6 +71,7 @@ function actionsForTurn(state:WorldState,a:Fighter,b:Fighter,turn:number){
   const edge=effectiveStat(state,a,'speed')-effectiveStat(state,b,'speed');
   if(edge>=20)return 2;
   if(edge>=12&&turn%2===0)return 2;
+  if(hasTrait(a,'reckless')&&edge>=8&&turn%3===0)return 2;
   return 1;
 }
 
@@ -82,27 +84,42 @@ function damageFor(state:WorldState,a:Fighter,b:Fighter,rng:SeededRng,heavy=fals
   let dmg=13+offense*.31-defense*.075+a.currentPower*.105+powerDiff*.24+rng.float(-5,5);
   if(heavy)dmg*=1.25;
   if(a.element==='fire')dmg*=1.07;
+  if(hasTrait(a,'reckless'))dmg*=1.06; if(hasTrait(a,'ruthless')&&powerDiff>0)dmg*=1.04;
+  if(hasTrait(b,'disciplined'))dmg*=.96; if(hasTrait(b,'patient'))dmg*=.98;
   if(state.guilds[a.guildId??'']?.soulGuild)dmg*=1.18;
   return Math.max(8,Math.round(dmg));
 }
 
 function healFor(state:WorldState,f:Fighter,rng:SeededRng){
-  const base=15+effectiveStat(state,f,'spirit')*.17+effectiveStat(state,f,'mind')*.10+(f.element==='plant'?8:0)+relicStatBonus(state,f,'healing');
+  const base=15+effectiveStat(state,f,'spirit')*.17+effectiveStat(state,f,'mind')*.10+(f.element==='plant'?8:0)+relicStatBonus(state,f,'healing')+(hasTrait(f,'compassionate')?5:0);
   return Math.round(base+rng.float(-3,5));
 }
 
 function duelAction(state:WorldState,actor:Fighter,target:Fighter,hp:Record<string,number>,maxHp:Record<string,number>,rng:SeededRng,turn:number):TurnAction{
   const hpPct=hp[actor.id]/maxHp[actor.id];
-  if(isHealer(actor)&&hpPct<.52&&rng.chance(actor.element==='plant'?.62:.45)){
+  const signature=actor.signatureMove;
+  const sigChance=.12+(hasTrait(actor,'showman')?.10:0)+(hasTrait(actor,'proud')?.03:0);
+  if(signature?.kind==='heal'&&hpPct<.62&&rng.chance(.55)){
+    const amount=Math.min(maxHp[actor.id]-hp[actor.id],Math.round(healFor(state,actor,rng)*signature.potency));hp[actor.id]+=amount;
+    return {actorId:actor.id,targetId:actor.id,kind:'heal',label:signature.name,text:`${fullName(state,actor)} uses ${signature.name} and restores ${amount} HP.`,healing:amount};
+  }
+  if(signature?.kind==='guard'&&hpPct<.48&&rng.chance(.42)){
+    const amount=Math.min(maxHp[actor.id]-hp[actor.id],Math.round((8+effectiveStat(state,actor,'endurance')*.08)*signature.potency));hp[actor.id]+=amount;
+    return {actorId:actor.id,targetId:actor.id,kind:'guard',label:signature.name,text:`${fullName(state,actor)} uses ${signature.name}, steadies the fight and recovers ${amount} HP.`,healing:amount};
+  }
+  if(isHealer(actor)&&hpPct<.52&&rng.chance((actor.element==='plant'?.62:.45)+(hasTrait(actor,'cautious')?.08:0)+(hasTrait(actor,'compassionate')?.08:0))){
     const amount=Math.min(maxHp[actor.id]-hp[actor.id],healFor(state,actor,rng)); hp[actor.id]+=amount;
     return {actorId:actor.id,targetId:actor.id,kind:'heal',label:actor.element==='plant'?'Verdant Renewal':'Restoration',text:`${fullName(state,actor)} restores ${amount} HP.`,healing:amount};
   }
-  const heavy=rng.chance(.22+Math.max(0,effectiveStat(state,actor,'strength')-85)*.008);
+  const useSignature=!!signature&&['attack','heavy','spell','poison','finisher'].includes(signature.kind)&&rng.chance(sigChance);
+  const heavy=useSignature?signature.kind==='heavy'||signature.kind==='finisher':rng.chance(.22+Math.max(0,effectiveStat(state,actor,'strength')-85)*.008);
   let dmg=damageFor(state,actor,target,rng,heavy);
-  const critical=rng.chance(Math.max(.05,(effectiveStat(state,actor,'technique')-70)/180)); if(critical)dmg=Math.round(dmg*1.28);
+  if(useSignature)dmg=Math.round(dmg*(signature.potency||1.12));
+  const critical=rng.chance(Math.max(.05,(effectiveStat(state,actor,'technique')-70)/180)+(hasTrait(actor,'showman')?.03:0)); if(critical)dmg=Math.round(dmg*1.28);
   dmg=Math.min(hp[target.id],dmg); if(turn===1&&dmg>=hp[target.id])dmg=Math.max(0,hp[target.id]-1); hp[target.id]-=dmg;
-  const label=heavy?`Heavy ${rng.pick(attackNames[actor.discipline])}`:rng.pick(attackNames[actor.discipline]);
-  return {actorId:actor.id,targetId:target.id,kind:hp[target.id]<=0?'finisher':actor.discipline==='poison'?'poison':actor.discipline==='wizard'?'spell':heavy?'heavy':'attack',label,text:`${fullName(state,actor)} uses ${label} for ${dmg} damage${critical?' (critical)':''}.`,damage:dmg,critical};
+  const label=useSignature?signature.name:(heavy?`Heavy ${rng.pick(attackNames[actor.discipline])}`:rng.pick(attackNames[actor.discipline]));
+  const kind=hp[target.id]<=0?'finisher':useSignature?signature.kind:actor.discipline==='poison'?'poison':actor.discipline==='wizard'?'spell':heavy?'heavy':'attack';
+  return {actorId:actor.id,targetId:target.id,kind,label,text:`${fullName(state,actor)} uses ${label} for ${dmg} damage${critical?' (critical)':''}.`,damage:dmg,critical};
 }
 
 function turnsToBeatLog(state:WorldState,turns:CombatTurn[]):CombatBeat[]{
@@ -136,7 +153,8 @@ export function simulateContractRun(state:WorldState,party:Fighter[],objectiveTy
         if(enemyHp<=0)break;
         if(isHealer(actor)&&hp[actor.id]/maxHp[actor.id]<.45&&rng.chance(.45)){const amt=Math.min(maxHp[actor.id]-hp[actor.id],healFor(state,actor,rng));hp[actor.id]+=amt;actions.push({actorId:actor.id,targetId:actor.id,kind:'heal',label:'Restore',text:`${fullName(state,actor)} heals ${amt} HP.`,healing:amt});continue;}
         const offense=(actor.currentPower+effectiveStat(state,actor,'strength')*.16+effectiveStat(state,actor,'mind')*.1+artifactBonus(state,actor)+relicStatBonus(state,actor,'contract'));
-        let dmg=Math.max(12,Math.round(12+offense*.31-threatPower*.11+rng.float(-5,6))); if(actor.element==='fire')dmg=Math.round(dmg*1.06); if(state.guilds[actor.guildId??'']?.soulGuild)dmg=Math.round(dmg*1.18);dmg=Math.min(enemyHp,dmg);enemyHp-=dmg;actions.push({actorId:actor.id,kind:actor.discipline==='wizard'?'spell':'attack',label:rng.pick(attackNames[actor.discipline]),text:`${fullName(state,actor)} deals ${dmg} to the target.`,damage:dmg});
+        const useSignature=!!actor.signatureMove&&['attack','heavy','spell','poison','finisher'].includes(actor.signatureMove.kind)&&rng.chance(.11+(hasTrait(actor,'showman')?.08:0));
+        let dmg=Math.max(12,Math.round(12+offense*.31-threatPower*.11+rng.float(-5,6))); if(actor.element==='fire')dmg=Math.round(dmg*1.06); if(hasTrait(actor,'reckless'))dmg=Math.round(dmg*1.05); if(useSignature)dmg=Math.round(dmg*actor.signatureMove.potency); if(state.guilds[actor.guildId??'']?.soulGuild)dmg=Math.round(dmg*1.18);dmg=Math.min(enemyHp,dmg);enemyHp-=dmg;const label=useSignature?actor.signatureMove.name:rng.pick(attackNames[actor.discipline]);actions.push({actorId:actor.id,kind:useSignature?actor.signatureMove.kind:actor.discipline==='wizard'?'spell':'attack',label,text:`${fullName(state,actor)} uses ${label} for ${dmg} damage.`,damage:dmg});
       }
       progress=Math.round(100*(1-enemyHp/enemyMaxHp));
       if(enemyHp>0){const target=rng.pick(living);const dmg=Math.max(8,Math.round(15+threatPower*.32-effectiveStat(state,target,'endurance')*.12+rng.float(-4,7)));hp[target.id]=Math.max(0,hp[target.id]-dmg);actions.push({actorId:target.id,targetId:target.id,kind:'objective',label:'Enemy counter',text:`The threat hits ${fullName(state,target)} for ${dmg}.`,damage:dmg});}

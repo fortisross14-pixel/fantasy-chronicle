@@ -3,8 +3,10 @@ import { artifactSeeds, monsterVisuals } from '../data/artifacts';
 import { disputedProvinceSeeds, guildRelicSeeds } from '../data/relics';
 import type { Artifact, Contract, DisputedProvince, Family, Fighter, Guild, GuildRelic, Kingdom, Rarity, School, Stats, ThreatKind, WorldState } from '../data/types';
 import { hashSeed, SeededRng } from './rng';
-import { portraitFor } from '../data/portraits';
+import { assignUniqueActiveElitePortraits, portraitFor } from '../data/portraits';
 import { chooseDevelopmentPath, powerForDevelopmentAge, recordPowerHistory, retirementAgeFor } from './development';
+import { generatePersonality, guildDoctrineById, houseFlavor, schoolPhilosophy } from '../data/personality';
+import { refreshNarrativeLayer, initializeStorylines } from './story';
 
 const rarityRanges: Record<Rarity, [number, number]> = {
   common: [55, 69], uncommon: [70, 77], rare: [78, 84], epic: [85, 89], legend: [90, 95], generational: [96, 100],
@@ -47,6 +49,7 @@ function makeFighter(opts: {
   const developmentVariance = opts.rng.int(-1, 1);
   const currentPower = powerForDevelopmentAge(peakPower, opts.age, developmentPath, developmentVariance);
   const portraitSeed = opts.rng.int(1, 2_000_000_000);
+  const personality = generatePersonality(opts.rng, opts.school.discipline, opts.guild?.alignment);
   return {
     id: opts.id,
     firstName: nameFor(opts.rng, opts.kingdom, '').trim(),
@@ -65,6 +68,7 @@ function makeFighter(opts: {
     developmentPath,
     developmentVariance,
     powerHistory: [{ year: 1, age: opts.age, power: currentPower }],
+    personalityTraits: personality.traits, ambition: personality.ambition, temperament: personality.temperament, signatureMove: personality.signatureMove, relationshipScores: {},
     stats: generateStats(opts.rng, currentPower, opts.school.discipline),
     fame: opts.status === 'guild' ? Math.max(8, currentPower - 50 + opts.rng.int(0, 25)) : opts.status === 'wanderer' ? opts.rng.int(2, 18) : opts.rng.int(0, 6),
     health: 100,
@@ -93,8 +97,9 @@ export function createWorld(seed = Math.floor(Date.now() % 2_000_000_000)): Worl
   const artifacts: Record<string, Artifact> = Object.fromEntries(artifactSeeds.map(a => [a.id, {...a}]));
 
   for (const gs of guildSeeds) {
+    const doctrine=guildDoctrineById[gs.id];
     guilds[gs.id] = {
-      ...gs, fighterIds: [], maxRoster: 10, powerRating: 0, fame: rng.int(45, 75), prestige: rng.int(42, 68), gold: rng.int(12000, 40000),
+      ...gs, doctrine:doctrine.doctrine, riskTolerance:doctrine.riskTolerance, casualtyTolerance:doctrine.casualtyTolerance, preferredObjectives:doctrine.preferredObjectives, fighterIds: [], maxRoster: 10, powerRating: 0, fame: rng.int(45, 75), prestige: rng.int(42, 68), gold: rng.int(12000, 40000),
       powerRank: 0, fameRank: 0, prestigeRank: 0, goldRank: 0, titles: rng.int(0, 4), seasonHistory: [], relicIds: [], soulGuild: false,
     };
   }
@@ -117,6 +122,7 @@ export function createWorld(seed = Math.floor(Date.now() % 2_000_000_000)): Worl
         fighterIds: [], crownLoyalty: fs.type === 'noble' ? rng.int(40, 85) : rng.int(50, 95), yearsInCurrentStatus: rng.int(1, 65),
         history: [{ year: -rng.int(5, 30), text: `${fs.name} entered the recorded annals as a ${fs.type} family.`, type: 'status' }],
         relationScores: {},
+        houseTrait: houseFlavor(fs.type).trait, houseMotto: houseFlavor(fs.type).motto,
         crestKey: `/assets/families/${ks.id}/${id}.svg`,
         color: ks.colors[0],
       };
@@ -124,7 +130,7 @@ export function createWorld(seed = Math.floor(Date.now() % 2_000_000_000)): Worl
     }
     for (const ss of ks.schools) {
       const id = idify(ks.id, ss.name);
-      schools[id] = { id, kingdomId: ks.id, name: ss.name, discipline: ss.discipline, prestige: rng.int(55, 88), studentIds: [], alumniIds: [], juniorTitles: rng.int(0, 5), worldChampionsProduced: rng.int(0, 3), badgeKey: `/assets/schools/${id}.svg`, seasonHistory: [] };
+      const flavor=schoolPhilosophy(ss.discipline); schools[id] = { id, kingdomId: ks.id, name: ss.name, discipline: ss.discipline, prestige: rng.int(55, 88), studentIds: [], alumniIds: [], juniorTitles: rng.int(0, 5), worldChampionsProduced: rng.int(0, 3), badgeKey: `/assets/schools/${id}.svg`, philosophy:flavor.philosophy, trainingFocus:flavor.focus, seasonHistory: [] };
       schoolIds.push(id);
     }
     const ruling = familyIds.find(fid => families[fid].type === 'ruling')!;
@@ -267,17 +273,19 @@ export function createWorld(seed = Math.floor(Date.now() % 2_000_000_000)): Worl
   const refreshSoul=()=>{for(const g of guildList){const majors=g.relicIds.filter(id=>guildRelics[id]?.tier==='major').length;g.soulGuild=majors===3;if(g.soulGuild)g.prestige=Math.max(g.prestige,95);}};refreshSoul();
 
   const state: WorldState = {
-    version: 8, seed, year: 1, phase: 'opening', kingdoms, families, schools, guilds, fighters, contracts, artifacts, guildRelics, relicChallenges: {}, disputedProvinces,
-    tournaments: {}, grandContracts: {}, wars: {}, events: [], chronicles: [], draftHistory: [], yearEndHistory: [],
+    version: 10, seed, year: 1, phase: 'opening', kingdoms, families, schools, guilds, fighters, contracts, artifacts, guildRelics, relicChallenges: {}, disputedProvinces,
+    tournaments: {}, grandContracts: {}, wars: {}, events: [], storylines: [], iconicMoments: [], chronicles: [], draftHistory: [], yearEndHistory: [],
     seasonJournal: {year:1,retirementIds:[],deathIds:[],politicalEvents:[]},
   };
 
   recalcRankings(state);
   state.events.push({ id: 'event-world-founded', year: 1, phase: 'opening', importance: 3, type: 'system', title: 'Year 1 begins', description: 'Eight kingdoms enter a new recorded age. Old houses, schools and guilds already carry decades of history.', entityIds: [], historical: true });
+  initializeStorylines(state); refreshNarrativeLayer(state);
   return state;
 }
 
 export function recalcRankings(state: WorldState) {
+  assignUniqueActiveElitePortraits(state);
   const active = Object.values(state.fighters).filter(f => f.status === 'guild' || f.status === 'wanderer');
   active.sort((a,b) => b.currentPower - a.currentPower || b.fame - a.fame).forEach((f,i) => { f.powerRank = i + 1; });
   active.sort((a,b) => b.fame - a.fame || b.currentPower - a.currentPower).forEach((f,i) => { f.fameRank = i + 1; });

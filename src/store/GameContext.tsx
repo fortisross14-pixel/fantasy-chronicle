@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { PropsWithChildren } from 'react';
-import type { SaveSlotMeta, WorldState } from '../data/types';
+import type { ContractSeason, SaveSlotMeta, WorldState } from '../data/types';
 import { createWorld } from '../engine/createWorld';
-import { simulateNextPhase, simulateToYearEnd } from '../engine/simulation';
+import { prepareConvergence, prepareSeasonPhase, resolvePreparedSeasonPhase, simulateConvergenceFinal, simulateConvergenceSemifinal, simulateConvergenceToSemis, simulateNextPhase, simulateToYearEnd } from '../engine/simulation';
 import { deleteSave, listSaveSlots, loadGame, saveGame } from '../persistence/indexedDb';
 
 type Slot = 1 | 2 | 3;
@@ -16,6 +16,12 @@ interface GameContextValue {
   save: () => Promise<void>;
   removeSave: (slot: Slot) => Promise<void>;
   nextPhase: () => void;
+  prepareSeason: (phase: ContractSeason) => void;
+  resolveSeason: (phase: ContractSeason) => void;
+  prepareConvergence: () => void;
+  convergenceToSemis: () => void;
+  convergenceSemifinal: (index: 0 | 1) => void;
+  convergenceFinal: () => void;
   yearEnd: () => void;
   refreshSlots: () => Promise<void>;
   exitToTitle: () => void;
@@ -46,6 +52,12 @@ export function GameProvider({ children }: PropsWithChildren) {
   const removeSave = useCallback(async (target: Slot) => { await deleteSave(target); if (slot===target){setWorld(undefined);setSlot(undefined);} await refreshSlots(); }, [slot, refreshSlots]);
 
   const nextPhase = useCallback(() => setWorld(prev => prev ? simulateNextPhase(prev) : prev), []);
+  const prepareSeason = useCallback((phase: ContractSeason) => setWorld(prev => prev ? prepareSeasonPhase(prev, phase) : prev), []);
+  const resolveSeason = useCallback((phase: ContractSeason) => setWorld(prev => prev ? resolvePreparedSeasonPhase(prev, phase) : prev), []);
+  const prepareConvergenceAction = useCallback(() => setWorld(prev => prev ? prepareConvergence(prev) : prev), []);
+  const convergenceToSemis = useCallback(() => setWorld(prev => prev ? simulateConvergenceToSemis(prev) : prev), []);
+  const convergenceSemifinal = useCallback((index: 0 | 1) => setWorld(prev => prev ? simulateConvergenceSemifinal(prev, index) : prev), []);
+  const convergenceFinal = useCallback(() => setWorld(prev => prev ? simulateConvergenceFinal(prev) : prev), []);
   const yearEnd = useCallback(() => setWorld(prev => prev ? simulateToYearEnd(prev) : prev), []);
 
   useEffect(() => {
@@ -54,7 +66,7 @@ export function GameProvider({ children }: PropsWithChildren) {
     return () => window.clearTimeout(handle);
   }, [world, slot, refreshSlots]);
 
-  const value = useMemo<GameContextValue>(() => ({ world, slot, saves, loading, newGame, load, save, removeSave, nextPhase, yearEnd, refreshSlots, exitToTitle: () => { setWorld(undefined); setSlot(undefined); } }), [world, slot, saves, loading, newGame, load, save, removeSave, nextPhase, yearEnd, refreshSlots]);
+  const value = useMemo<GameContextValue>(() => ({ world, slot, saves, loading, newGame, load, save, removeSave, nextPhase, prepareSeason, resolveSeason, prepareConvergence: prepareConvergenceAction, convergenceToSemis, convergenceSemifinal, convergenceFinal, yearEnd, refreshSlots, exitToTitle: () => { setWorld(undefined); setSlot(undefined); } }), [world, slot, saves, loading, newGame, load, save, removeSave, nextPhase, prepareSeason, resolveSeason, prepareConvergenceAction, convergenceToSemis, convergenceSemifinal, convergenceFinal, yearEnd, refreshSlots]);
   return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
 }
 
