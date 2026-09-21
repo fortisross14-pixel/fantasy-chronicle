@@ -100,7 +100,7 @@ export function createWorld(seed = Math.floor(Date.now() % 2_000_000_000)): Worl
     const doctrine=guildDoctrineById[gs.id];
     guilds[gs.id] = {
       ...gs, doctrine:doctrine.doctrine, riskTolerance:doctrine.riskTolerance, casualtyTolerance:doctrine.casualtyTolerance, preferredObjectives:doctrine.preferredObjectives, fighterIds: [], maxRoster: 10, powerRating: 0, fame: rng.int(45, 75), prestige: rng.int(42, 68), gold: rng.int(12000, 40000),
-      powerRank: 0, fameRank: 0, prestigeRank: 0, goldRank: 0, titles: rng.int(0, 4), seasonHistory: [], relicIds: [], soulGuild: false,
+      powerRank: 0, fameRank: 0, prestigeRank: 0, goldRank: 0, titles: rng.int(0, 4), seasonHistory: [], relicIds: [], soulGuild: false, badgeKey: `/assets/guilds/${gs.id}.svg`,
     };
   }
 
@@ -273,7 +273,7 @@ export function createWorld(seed = Math.floor(Date.now() % 2_000_000_000)): Worl
   const refreshSoul=()=>{for(const g of guildList){const majors=g.relicIds.filter(id=>guildRelics[id]?.tier==='major').length;g.soulGuild=majors===3;if(g.soulGuild)g.prestige=Math.max(g.prestige,95);}};refreshSoul();
 
   const state: WorldState = {
-    version: 10, seed, year: 1, phase: 'opening', kingdoms, families, schools, guilds, fighters, contracts, artifacts, guildRelics, relicChallenges: {}, disputedProvinces,
+    version: 101, seed, year: 1, phase: 'opening', kingdoms, families, schools, guilds, fighters, contracts, artifacts, guildRelics, relicChallenges: {}, disputedProvinces,
     tournaments: {}, grandContracts: {}, wars: {}, events: [], storylines: [], iconicMoments: [], chronicles: [], draftHistory: [], yearEndHistory: [],
     seasonJournal: {year:1,retirementIds:[],deathIds:[],politicalEvents:[]},
   };

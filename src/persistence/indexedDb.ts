@@ -27,7 +27,7 @@ function threatKindFor(title:string):ThreatKind {
 
 function migrateState(state:WorldState):WorldState {
   const next=structuredClone(state) as WorldState;
-  next.version=10;
+  next.version=101;
   if((next.phase as string)==='chronicle') next.phase='year_end';
   next.artifacts ??= Object.fromEntries(artifactSeeds.map(a=>[a.id,{...a}]));
   next.draftHistory ??= [];
@@ -39,6 +39,7 @@ function migrateState(state:WorldState):WorldState {
     g.prestigeRank ??= 0;
     g.seasonHistory ??= [];
     g.relicIds ??= [];
+    g.badgeKey ??= `/assets/guilds/${g.id}.svg`;
     g.soulGuild ??= false;
     const doctrine=guildDoctrineById[g.id]??{doctrine:'A pragmatic guild that adapts to circumstance.',riskTolerance:55,casualtyTolerance:45,preferredObjectives:['combat'] as any};
     g.doctrine ??= doctrine.doctrine; g.riskTolerance ??= doctrine.riskTolerance; g.casualtyTolerance ??= doctrine.casualtyTolerance; g.preferredObjectives ??= doctrine.preferredObjectives;
@@ -78,7 +79,7 @@ function migrateState(state:WorldState):WorldState {
   }
   for(const k of Object.values(next.kingdoms)) {
     k.flagKey ??= `/assets/flags/${k.id}.svg`;
-    k.rulerHistory ??= [{ startYear: 1, rulerName: k.kingName, familyId: k.rulerFamilyId, accession: 'founding', note: 'Lineage reconstructed when this save was upgraded to Chronicle v0.4.' }];
+    k.rulerHistory ??= [{ startYear: 1, rulerName: k.kingName, familyId: k.rulerFamilyId, accession: 'founding', note: 'Lineage reconstructed when this save was upgraded to Chronicle v1.01.' }];
   }
   let visualIndex=0;
   for(const c of Object.values(next.contracts)){

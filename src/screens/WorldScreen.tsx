@@ -2,7 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Crown, Eye, Flame, Gem, Shield, Sparkles, Swords, Trophy } from 'lucide-react';
 import { useGame } from '../store/GameContext';
 import { fighterName, topFame, topPower } from '../engine/selectors';
-import { assetUrl, FighterAvatar, KingdomFlag, PageHeader, Pill, Section } from '../components/UI';
+import { assetUrl, FighterAvatar, GuildMark, KingdomFlag, PageHeader, Pill, Section } from '../components/UI';
 
 const phaseAction={opening:'Open the Year',spring:'Simulate Spring',summer:'Run Kingdom Championships',junior:'Run World Juniors',autumn:'Simulate Autumn',relic_challenge:'Run Relic Challenges',convergence:'Run Grand Convergence',grand_contract:'Run Grand Contract',year_end:'Close Year & Off-season'} as const;
 const seasonPhases=['opening','spring','summer','junior','autumn','relic_challenge','convergence','grand_contract','year_end'] as const;
@@ -14,7 +14,7 @@ export function WorldScreen(){
   const topGuild=Object.values(world.guilds).sort((a,b)=>a.prestigeRank-b.prestigeRank)[0];
   const power=topPower(world,1)[0],fame=topFame(world,1)[0];
   const openContracts=Object.values(world.contracts).filter(c=>c.status==='open').sort((a,b)=>b.difficulty-a.difficulty||a.openedYear-b.openedYear);
-  const recentMoments=world.iconicMoments.slice(0,5);
+  const recentMoments=world.iconicMoments.slice(0,4);
   const phaseMeta=(p:string)=>{
     if(['spring','summer','autumn'].includes(p)){const a=Object.values(world.contracts).flatMap(c=>c.attemptHistory).filter(x=>x.year===world.year&&x.phase===p);return `${a.length} contracts`;}
     if(p==='junior')return Object.values(world.tournaments).some(t=>t.year===world.year&&t.type==='junior_world')?'completed':'pending';
@@ -43,8 +43,8 @@ export function WorldScreen(){
     </div>
 
     <div className="world-dashboard-grid">
-      <Section title="Recent iconic moments" right={<Link to="/stories" className="text-link">Archive</Link>}><div className="iconic-list">{recentMoments.map(m=><div className={`iconic-row importance-${m.importance}`} key={m.id}><span>Y{m.year}</span><div><strong>{m.title}</strong><p>{m.summary}</p></div><b>{'★'.repeat(m.importance)}</b></div>)}{!recentMoments.length&&<div className="empty">The first iconic moment has not happened yet.</div>}</div></Section>
-      <Section title="The world right now"><div className="at-glance-cards">{power&&<Link to={`/fighters/${power.id}`}><FighterAvatar fighter={power}/><span>Power #1</span><b>{fighterName(world,power)}</b><small>{power.currentPower} Power</small></Link>}{fame&&<Link to={`/fighters/${fame.id}`}><FighterAvatar fighter={fame}/><span>Fame #1</span><b>{fighterName(world,fame)}</b><small>{fame.fame} lifetime Fame</small></Link>}{topGuild&&<Link to={`/guilds/${topGuild.id}`}><Shield/><span>Prestige #1</span><b>{topGuild.name}</b><small>{topGuild.prestige} Prestige</small></Link>}</div></Section>
+      <Section title="Recent iconic moments" right={<Link to="/stories" className="text-link">Archive</Link>}><div className="iconic-list">{recentMoments.map(m=><div className={`iconic-row importance-${m.importance}`} key={m.id}><span>Y{m.year}</span><div><strong>{m.title}</strong><p>{m.summary}</p></div><b>{'★'.repeat(m.importance)}</b></div>)}{!recentMoments.length&&<div className="empty">No event has met the iconic-moment threshold yet. Ordinary wins stay in the Chronicle; only rare, world-shaping moments appear here.</div>}</div></Section>
+      <Section title="The world right now"><div className="at-glance-cards">{power&&<Link to={`/fighters/${power.id}`}><FighterAvatar fighter={power}/><span>Power #1</span><b>{fighterName(world,power)}</b><small>{power.currentPower} Power</small></Link>}{fame&&<Link to={`/fighters/${fame.id}`}><FighterAvatar fighter={fame}/><span>Fame #1</span><b>{fighterName(world,fame)}</b><small>{fame.fame} lifetime Fame</small></Link>}{topGuild&&<Link to={`/guilds/${topGuild.id}`}><GuildMark guild={topGuild}/><span>Prestige #1</span><b>{topGuild.name}</b><small>{topGuild.prestige} Prestige</small></Link>}</div></Section>
     </div>
 
     <div className="world-dashboard-grid three">

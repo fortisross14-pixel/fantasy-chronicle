@@ -1,132 +1,127 @@
-# Fantasy Chronicle v0.10
+# Fantasy Chronicle v1.01
 
-## Narrative campaign staging
+A deterministic fantasy-world Chronicle simulator built with React, TypeScript and Vite. The game follows eight kingdoms, dynastic families, permanent schools, eight competing guilds and hundreds of fighters across tournaments, contracts, relic challenges, wars and political succession.
 
-- Spring, Summer and Autumn now open with a **pre-results campaign briefing** instead of immediately dumping outcomes.
-- The game spotlights 2–3 contracts automatically: the hardest assignment, the longest-open contract, and a major hero-vs-threat matchup.
-- Every other seasonal contract can be selected for follow-up or skipped; all contracts still resolve in the world simulation.
-- After resolution, the campaign page summarizes the meaningful outcomes and exposes direct turn-by-turn replay links.
-- The **Grand Convergence is incremental**: reveal the 32-fighter field and favorites, simulate only to the semifinals, resolve Semifinal 1 and Semifinal 2 separately, then simulate/watch the final.
-- Tournament narration updates after each stage, calling out favorite eliminations, upsets, remaining contenders, and whether the champion is new, back-to-back, or returning after multiple years.
+The core design principle is **history you can inspect**: fighters accumulate uncapped lifetime Fame, guild Prestige rises and falls by season, tournaments preserve champions and records, kingdoms preserve ruler lineage and territory history, and rare Iconic Moments become the permanent mythology of the save.
 
-# Fantasy Chronicle v0.8
+## v1.01 — Suspense, Heraldry & World-Pacing Polish
 
-A deterministic persistent-world fantasy Chronicle built with **Vite + React + TypeScript**. It follows eight kingdoms, 192 houses, 32 schools, eight guilds and hundreds of fighters across decades, with local IndexedDB saves and permanent historical records.
+### Spoiler-free Grand Convergence
+The Grand Convergence no longer reveals the semifinals or final before the player chooses what to do.
 
-## Quick start
+- Early rounds can be resolved to the Final Four.
+- Both semifinal results remain hidden.
+- Each semifinal offers **Simulate fight** or **Skip combat**.
+- Simulate jumps directly into the turn-based combat replay.
+- Skip resolves the match without interrupting the bracket flow.
+- The final remains hidden until both semifinalists are known, then uses the same Simulate / Skip choice.
+- The live bracket fills only when a result has actually been revealed.
+
+### New heraldry
+The eight kingdoms now use distinct medieval vertical banners and the eight guilds use dedicated heraldic badges. These assets are reused across profiles, rankings, identity cards and navigation so organizations are recognizable at a glance.
+
+### Iconic Moments are rare again
+The Iconic Moments feed is intentionally selective. A normal year can have none; a remarkable year can have a few. The engine prioritizes events such as:
+
+- a long-unsolved or repeatedly failed legendary contract finally being completed;
+- a young first-time champion defeating a Legend or Generational fighter;
+- a major late-round tournament upset;
+- a legendary farewell-season final;
+- the end of a three-year championship reign;
+- a true three-peat;
+- a new Soul Guild;
+- a civil-war dynasty takeover;
+- a kingdom becoming an Empire.
+
+The current year is capped at four Iconic Moments so ordinary results remain in the Chronicle without diluting the mythology feed.
+
+### War cadence rebalance
+International and civil wars were tuned so the world is not routinely silent for six-plus years but also does not stay in permanent war.
+
+- at most two simultaneous active wars;
+- low chance of overlap when one war is already active;
+- rising international-war pressure after two or more quiet years;
+- a prolonged drought eventually forces a new territorial conflict;
+- civil-war cooldown reduced and weak-successor crises are slightly more likely.
+
+Wars still transfer only disputed territory. Core provinces never change hands.
+
+### Quality-of-life pass
+- school prospects are ranked by current Power, then Fame;
+- student lists can sort by Power, Fame or Peak Power;
+- guild badges replace generic guild icons in identity surfaces;
+- deeper breadcrumbs cover year phases, combat replays, contract replays and special event screens;
+- the persistent **Back** control remains available on all non-World pages;
+- entity links remain cross-connected throughout fighter, guild, family, school, kingdom, contract and tournament pages;
+- empty Iconic Moments now explicitly explain that no event met the rarity threshold instead of looking broken.
+
+## Current major systems
+
+### Chronicle entities
+- 8 kingdoms with permanent core provinces and disputed land/sea territory
+- 192 persistent families with changing social roles and royal dynasties
+- 32 permanent schools with student cohorts, alumni and annual histories
+- 8 permanent guilds with Power, annual Prestige, relic ownership and season records
+- persistent fighters with family, school, guild, discipline, element, personality and career history
+
+### Fighter careers
+- Common / Uncommon / Rare / Epic / Legend / Generational rarity
+- five fixed development paths: Young Warrior, Wise Learner, Steady Hand, Late Bloomer and Long Prime
+- uncapped lifetime Fame
+- rivalries and relationships
+- signature techniques and personality traits
+- farewell seasons, retirements, injuries, death and Hall of Legends
+- fixed 128×128 portrait pools; no runtime procedural avatars
+
+### Combat and adventure
+- turn-based fights with HP shown every turn
+- stat-driven damage, healing and Speed-based extra actions
+- Combat / Exploration / Heist / Rescue contracts
+- seasonal guild contract assignments
+- three-stage year-end Grand Contract
+- 20 Minor + 3 Major guild relics
+- 4v4 Relic Challenges
+- Soul Guild state when one guild owns all three Major Relics
+
+### Tournaments and annual flow
+**Opening → Spring Contracts → Summer Contracts + Kingdom Championships → World Juniors → Autumn Contracts → Relic Challenges → Grand Convergence → Grand Contract → Year-End / Off-season**
+
+Tournament editions preserve complete history, repeat champions, streaks, major upsets and fighter career records.
+
+### Politics and territory
+- ruler succession and permanent ruler lineage
+- civil wars driven by weak crowns and powerful noble challengers
+- family faction choices during civil wars
+- international wars over 16 disputed land + 16 disputed sea provinces
+- Kingdom → High Kingdom → Empire progression by disputed territory held
+
+## Persistence
+Three local save slots use IndexedDB. Current world/save schema: **v101**. Earlier saves are migrated forward with defaults for newer Chronicle fields and heraldry references.
+
+## Development
 
 ```bash
 npm install
 npm run dev
 ```
 
-Production:
+Production validation:
 
 ```bash
+npm run typecheck
 npm run build
-npm run preview
 ```
-
-## v0.8 — Seasonal Archive, Year Showcase, Relic History & Portrait Rebuild
-
-### Clickable Year Summary
-The World screen's annual phase strip is now navigation, not decoration.
-
-Every **SPR / SUM / AUT / REL / CON / GC / YR** tile opens the corresponding Year/Phase archive. Spring, Summer and Autumn pages show:
-
-- every contract awarded;
-- difficulty and objective type;
-- the guild that received it;
-- participating fighters;
-- success/failure;
-- direct links to the contract and turn-by-turn replay.
-
-Summer additionally exposes all eight Kingdom Championships. Juniors, Relic Challenges, Grand Convergence, Grand Contract and Year-End each have their own phase archive.
-
-### Guaranteed seasonal contracts
-Every major guild now receives **1–2 contract assignments in each of Spring, Summer and Autumn**. The engine creates additional compatible contracts when the board cannot supply enough work.
-
-This means every guild normally finishes a year with **3–6 standard contract expeditions**, before the Grand Contract. Guild annual history now counts actual assignments and actual resolved wins rather than only distinct contract IDs.
-
-### Year-End Showcase
-Each completed year now has a dedicated **Year Showcase** page containing the three end-of-year spectacle layers:
-
-1. **Grand Convergence final** — full turn-based championship replay with HP after every turn.
-2. **Grand Contract final objective** — both finalist guild runs can be simulated turn by turn.
-3. **Major Relic Challenges only** — the three Soul-Guild relics are the relic battles surfaced in the annual showcase.
-
-The Year-End screen and Chronicle history both link directly to this showcase.
-
-### Relics now have true history pages
-Every relic now has its own profile containing:
-
-- current owner;
-- exact combat/contract effect;
-- prestige value;
-- complete challenge archive;
-- chronological ownership history;
-- links to every challenge replay that caused ownership to change.
-
-Ownership history is stored permanently. Older v0.7 saves reconstruct as much history as possible from their existing Relic Challenge archive.
-
-### Filters
-**Families** now support simultaneous filters by:
-
-- Kingdom
-- Family type
-
-**Fighters** now support simultaneous filters by:
-
-- Kingdom
-- discipline/type (Sword, Martial, Wizard, Poison, Ranger, War, Shadow, Mystic)
-- career status
-- name
-- sort mode
-
-### Portrait pool rebuilt
-The old contact-sheet-derived portraits have been removed.
-
-v0.8 contains **136 fixed 128×128 portrait assets**:
-
-- **12 elite portraits per kingdom** for Epic / Legend / Generational fighters;
-- **5 clean reusable portraits per kingdom** for Common / Uncommon / Rare fighters.
-
-The pool is entirely static artwork: there is no runtime procedural avatar generation. Existing saves are remapped to the new pool on load.
-
-### Existing v0.7 systems retained
-- turn-based fighter combat with HP, speed-driven extra actions, healing and 2–10 turn fights;
-- Combat / Exploration / Heist / Rescue contracts;
-- three-stage Grand Contract;
-- 20 Minor + 3 Major guild relics;
-- Soul Guild state;
-- 4v4 Relic Challenges;
-- 16 disputed land + 16 disputed sea provinces;
-- Kingdom → High Kingdom → Empire progression;
-- ruler lineage, civil wars and dynastic turnover;
-- tournament history and records;
-- uncapped lifetime Fighter Fame;
-- annual Guild Prestige;
-- development paths, rivalries, Hall of Legends and farewell seasons.
-
-## Annual flow
-
-**Opening → Spring Contracts → Summer Contracts + Kingdom Championships → World Juniors → Autumn Contracts → Relic Challenges → Grand Convergence → Grand Contract → Year-End / Off-season**
-
-## Persistence
-The game uses three IndexedDB save slots. **Schema v8** migrates prior worlds and adds:
-
-- seasonal phase labels to every contract attempt;
-- permanent relic ownership history;
-- remapping to the rebuilt portrait pool.
 
 ## Deployment
 
 ### GitHub Pages
-`.github/workflows/deploy-pages.yml` is included.
+The repository includes `.github/workflows/deploy-pages.yml`.
 
 1. Push the repository to GitHub.
-2. In **Settings → Pages**, choose **GitHub Actions**.
-3. Push to `main` or trigger the workflow manually.
+2. In **Settings → Pages**, choose **GitHub Actions** as the source.
+3. Push to `main` or run the workflow manually.
+
+Vite base-path handling is included for `username.github.io/repository-name/` deployments.
 
 ### Vercel
 `vercel.json` is included.
@@ -140,15 +135,16 @@ The game uses three IndexedDB save slots. **Schema v8** migrates prior worlds an
 src/
   app/              routes and responsive navigation
   components/       shared Chronicle UI and simulators
-  data/             types, world seeds, relics and portrait registry
-  engine/           deterministic simulation and combat systems
+  data/             types, world seeds, personalities, relics, portrait registry
+  engine/           deterministic simulation, combat and story systems
   persistence/      IndexedDB saves and migrations
   screens/          world/entity/history/showcase screens
 public/assets/
-  flags/
-  families/
-  schools/
-  portraits/
+  flags/             8 kingdom medieval banners
+  guilds/            8 guild heraldic badges
+  families/          family crests
+  schools/           school badges
+  portraits/         fixed fighter portrait pools
   monsters/
   artifacts/
 ```

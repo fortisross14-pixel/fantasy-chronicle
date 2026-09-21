@@ -28,7 +28,35 @@ function entityLabel(world:NonNullable<ReturnType<typeof useGame>['world']>,segm
 
 export function Layout(){
   const {world,nextPhase,prepareSeason,prepareConvergence,yearEnd,exitToTitle}=useGame();const [open,setOpen]=useState(false);const location=useLocation();const navigate=useNavigate();
-  const crumbs=useMemo(()=>{if(!world)return[];const seg=location.pathname.split('/').filter(Boolean);if(!seg.length)return[];const root=seg[0];const rootNav=nav.find(([to])=>to===`/${root}`);const out:Array<{label:string;to?:string}>=[];if(rootNav)out.push({label:rootNav[1],to:`/${root}`});if(seg[1])out.push({label:entityLabel(world,[root,seg[1]])});return out;},[world,location.pathname]);
+  const crumbs=useMemo(()=>{
+    if(!world)return[];
+    const seg=location.pathname.split('/').filter(Boolean);
+    if(!seg.length)return[];
+    const out:Array<{label:string;to?:string}>=[];
+    const add=(label:string,to?:string)=>out.push({label,to});
+    const root=seg[0];
+    const rootNav=nav.find(([to])=>to===`/${root}`);
+    if(rootNav)add(rootNav[1],`/${root}`);
+
+    if(root==='year'&&seg[1]){
+      add(`Year ${seg[1]}`,`/`);
+      if(seg[2]==='phase'&&seg[3])add(phaseAction[seg[3] as keyof typeof phaseAction]??seg[3].replaceAll('_',' '));
+      return out;
+    }
+    if(root==='year-showcase'&&seg[1]){add(`Year ${seg[1]} Showcase`);return out;}
+    if(root==='year-end'&&seg[1]){add(`Year ${seg[1]} Review`);return out;}
+    if(root==='showcase'){
+      if(seg[1]==='tournament'&&seg[2]){const t=world.tournaments[seg[2]];add('Tournaments','/tournaments');if(t)add(t.name,`/tournaments/${t.id}`);add('Fight replay');}
+      else if(seg[1]==='contract'&&seg[2]){const c=world.contracts[seg[2]];add('Contracts','/contracts');if(c)add(c.title,`/contracts/${c.id}`);add('Expedition replay');}
+      else if(seg[1]==='convergence'&&seg[2]){const t=world.tournaments[seg[2]];add('Tournaments','/tournaments');if(t)add(t.name,`/tournaments/${t.id}`);add('Finale');}
+      return out;
+    }
+    if(root==='relics'&&seg[1]==='challenges'&&seg[2]){add('Relic Challenge');return out;}
+    if(root==='grand-contracts'&&seg[1]){const gc=world.grandContracts[seg[1]];add('Guilds','/guilds');add(gc?.name??'Grand Contract');return out;}
+    if(root==='ceremonies'&&seg[1]==='draft'){add('Guilds','/guilds');add(`Year ${seg[2]??world.year} Guild Selection`);return out;}
+    if(seg[1])add(entityLabel(world,[root,seg[1]]));
+    return out;
+  },[world,location.pathname]);
   if(!world)return null;
   const runPrimary=()=>{if(world.phase==='spring'||world.phase==='summer'||world.phase==='autumn'){prepareSeason(world.phase);navigate(`/year/${world.year}/phase/${world.phase}`);return;}if(world.phase==='convergence'){prepareConvergence();navigate(`/year/${world.year}/phase/convergence`);return;}nextPhase();};
   const primaryLabel=(world.phase==='spring'||world.phase==='summer'||world.phase==='autumn')?`Preview ${world.phase[0].toUpperCase()+world.phase.slice(1)}`:world.phase==='convergence'?'Open Grand Convergence':phaseAction[world.phase];

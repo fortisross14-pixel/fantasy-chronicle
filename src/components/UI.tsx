@@ -41,7 +41,7 @@ export function FighterRow({ state, fighter, rank }: { state:WorldState; fighter
 export function ProfileTabs({ tabs, active, onChange }: { tabs:Array<{id:string;label:string}>; active:string; onChange:(id:string)=>void }) {
   return <div className="profile-tabs" role="tablist">{tabs.map(tab=><button key={tab.id} className={active===tab.id?'active':''} onClick={()=>onChange(tab.id)} type="button">{tab.label}</button>)}</div>;
 }
-export function GuildMark({ guild }: { guild:Guild }) { return <div className="guild-mark" style={{background:`linear-gradient(145deg,${guild.color},${guild.accent})`}}>{guild.name.split(' ').map(w=>w[0]).join('').slice(0,2)}</div>; }
+export function GuildMark({ guild }: { guild:Guild }) { return <div className="guild-mark guild-mark-image" style={{background:`linear-gradient(145deg,${guild.color},${guild.accent})`}}><img src={assetUrl(guild.badgeKey||`/assets/guilds/${guild.id}.svg`)} alt={`${guild.name} badge`}/></div>; }
 export function Empty({ children }: PropsWithChildren) { return <div className="empty">{children}</div>; }
 
 export function CombatTimeline({ world, log }: { world:WorldState; log?:CombatBeat[] }) {

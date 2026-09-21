@@ -76,20 +76,49 @@ export function rebuildFighterRelationships(state:WorldState){
 
 export function captureIconicMoments(state:WorldState){
   state.iconicMoments??=[];
-  for(const t of Object.values(state.tournaments).filter(t=>t.year===state.year)){
+  const seriesSame=(a:any,b:any)=>a.type===b.type&&(a.type!=='kingdom'||a.kingdomId===b.kingdomId);
+  for(const t of Object.values(state.tournaments).filter(t=>t.year===state.year&&t.matches.length)){
     const maxRound=Math.max(0,...t.matches.map(m=>m.round));
     for(const m of t.matches){
-      const a=state.fighters[m.fighterAId],b=state.fighters[m.fighterBId],winner=state.fighters[m.winnerId],loser=winner.id===a.id?b:a;
-      if(m.upset&&winner.currentPower+5<=loser.currentPower)addMoment(state,{id:`moment-upset-${t.id}-${m.id}`,year:state.year,phase:state.phase,category:'tournament',title:`${fighterName(state,winner)} shocks ${fighterName(state,loser)}`,summary:`A ${winner.currentPower}-Power fighter defeats a ${loser.currentPower}-Power opponent in ${t.name}.`,entityIds:[winner.id,loser.id,t.id],importance:m.round===maxRound?5:4});
-      const last=m.turns?.at(-1);const wf=last?.combatants.find(x=>x.fighterId===winner.id);if(wf&&wf.hp<=Math.max(5,Math.round(wf.maxHp*.05)))addMoment(state,{id:`moment-survive-${t.id}-${m.id}`,year:state.year,phase:state.phase,category:'fighter',title:`${fighterName(state,winner)} survives at ${wf.hp} HP`,summary:`A fight in ${t.name} ends with almost nothing left in reserve.`,entityIds:[winner.id,loser.id,t.id],importance:4});
+      const a=state.fighters[m.fighterAId],b=state.fighters[m.fighterBId],winner=state.fighters[m.winnerId];
+      if(!a||!b||!winner)continue; const loser=winner.id===a.id?b:a;
+      const deep=m.round>=Math.max(1,maxRound-1);
+      const priorTitles=Object.values(state.tournaments).filter(x=>x.year<state.year&&x.completed&&x.championId===winner.id).length;
+      if(deep&&winner.age<=23&&(loser.rarity==='legend'||loser.rarity==='generational')&&priorTitles===0&&m.round===maxRound){
+        addMoment(state,{id:`moment-breakthrough-${t.id}-${winner.id}`,year:state.year,phase:state.phase,category:'tournament',title:`${fighterName(state,winner)} arrives on the world stage`,summary:`At age ${winner.age}, ${fighterName(state,winner)} wins a first major title by defeating ${fighterName(state,loser)}, a ${loser.rarity}.`,entityIds:[winner.id,loser.id,t.id],importance:5});
+      }
+      if(deep&&m.upset&&winner.currentPower+8<=loser.currentPower&&(loser.rarity==='legend'||loser.rarity==='generational'||m.round===maxRound)){
+        addMoment(state,{id:`moment-upset-${t.id}-${m.id}`,year:state.year,phase:state.phase,category:'tournament',title:`${fighterName(state,winner)} shocks ${fighterName(state,loser)}`,summary:`A ${winner.currentPower}-Power underdog eliminates a ${loser.currentPower}-Power ${loser.rarity} in the ${m.round===maxRound?'final':'late rounds'} of ${t.name}.`,entityIds:[winner.id,loser.id,t.id],importance:m.round===maxRound?5:4});
+      }
+      if(m.round===maxRound&&(winner.farewellSeason===state.year||loser.farewellSeason===state.year)){
+        const farewell=winner.farewellSeason===state.year?winner:loser; const won=winner.id===farewell.id;
+        if(farewell.rarity==='legend'||farewell.rarity==='generational'||farewell.fame>=300)addMoment(state,{id:`moment-farewell-${t.id}-${farewell.id}`,year:state.year,phase:state.phase,category:'fighter',title:won?`${fighterName(state,farewell)} wins in the final campaign`:`${fighterName(state,farewell)} falls in a final farewell`,summary:won?`${fighterName(state,farewell)} claims ${t.name} during a farewell season.`:`${fighterName(state,farewell)} reaches the ${t.name} final but leaves without the title in a farewell season.`,entityIds:[farewell.id,t.id],importance:5});
+      }
+      const previous=Object.values(state.tournaments).filter(x=>x.year<state.year&&x.completed&&seriesSame(x,t)).sort((x,y)=>y.year-x.year);
+      if(loser.id&&previous.length>=3&&previous[0].year===state.year-1&&previous[1].year===state.year-2&&previous[2].year===state.year-3&&previous.slice(0,3).every(x=>x.championId===loser.id)){
+        addMoment(state,{id:`moment-streak-end-${t.id}-${loser.id}`,year:state.year,phase:state.phase,category:'tournament',title:`${fighterName(state,loser)}'s reign ends`,summary:`After winning ${t.name} three years in a row, ${fighterName(state,loser)} is finally defeated by ${fighterName(state,winner)}.`,entityIds:[loser.id,winner.id,t.id],importance:5});
+      }
     }
-    if(t.championId){const editions=Object.values(state.tournaments).filter(x=>x.type===t.type&&x.kingdomId===t.kingdomId&&x.championId===t.championId&&x.year<=t.year).sort((a,b)=>b.year-a.year);if(editions.length>=3&&editions[0].year===t.year&&editions[1].year===t.year-1&&editions[2].year===t.year-2){const f=state.fighters[t.championId];addMoment(state,{id:`moment-threepeat-${t.type}-${t.kingdomId??'world'}-${t.year}`,year:state.year,phase:state.phase,category:'tournament',title:`${fighterName(state,f)} wins three in a row`,summary:`A three-year dynasty is established in ${t.name}.`,entityIds:[f.id,t.id],importance:5});}}
+    if(t.championId){
+      const editions=Object.values(state.tournaments).filter(x=>seriesSame(x,t)&&x.championId===t.championId&&x.year<=t.year).sort((a,b)=>b.year-a.year);
+      if(editions.length>=3&&editions[0].year===t.year&&editions[1].year===t.year-1&&editions[2].year===t.year-2&&(editions.length===3||editions[3].year!==t.year-3)){const f=state.fighters[t.championId];addMoment(state,{id:`moment-threepeat-${t.type}-${t.kingdomId??'world'}-${t.year}`,year:state.year,phase:state.phase,category:'tournament',title:`${fighterName(state,f)} wins three in a row`,summary:`A three-year dynasty is established in ${t.name}.`,entityIds:[f.id,t.id],importance:5});}
+    }
   }
   for(const c of Object.values(state.contracts).filter(c=>c.completedYear===state.year&&c.completedByGuildId)){
-    const years=(c.completedYear??state.year)-c.openedYear+1;if(years>=8)addMoment(state,{id:`moment-contract-${c.id}`,year:state.year,phase:state.phase,category:'contract',title:`${c.title} finally ends`,summary:`The contract remained open for ${years} years before ${state.guilds[c.completedByGuildId!].name} completed it.`,entityIds:[c.id,c.completedByGuildId!],importance:5});
+    const years=(c.completedYear??state.year)-c.openedYear+1, failedBefore=Math.max(0,c.attemptHistory.filter(a=>!a.success).length);
+    if(c.difficulty>=7||years>=8||(c.difficulty>=6&&failedBefore>=3))addMoment(state,{id:`moment-contract-${c.id}`,year:state.year,phase:state.phase,category:'contract',title:`${c.title} finally falls`,summary:`${state.guilds[c.completedByGuildId!].name} completes a ${c.difficulty}★ contract after ${years} year${years===1?'':'s'} and ${failedBefore} failed expedition${failedBefore===1?'':'s'}.`,entityIds:[c.id,c.completedByGuildId!],importance:5});
   }
-  for(const g of Object.values(state.guilds).filter(g=>g.soulGuild))addMoment(state,{id:`moment-soul-${state.year}-${g.id}`,year:state.year,phase:state.phase,category:'relic',title:`${g.name} becomes the Soul Guild`,summary:'All three Major Relics are held under one banner. The balance of the world changes immediately.',entityIds:[g.id,...g.relicIds],importance:5});
-  for(const k of Object.values(state.kingdoms)){const reign=k.rulerHistory.at(-1);if(reign?.startYear===state.year&&reign.accession==='civil_war')addMoment(state,{id:`moment-crown-${state.year}-${k.id}`,year:state.year,phase:state.phase,category:'kingdom',title:`House ${state.families[k.rulerFamilyId].name} takes the crown`,summary:`A civil war ends the previous dynasty in ${k.name}.`,entityIds:[k.id,k.rulerFamilyId],importance:5});}
+  for(const challenge of Object.values(state.relicChallenges).filter(c=>c.year===state.year)){
+    const relic=state.guildRelics[challenge.relicId],winner=state.guilds[challenge.winnerGuildId];
+    if(relic?.tier==='major'&&winner?.soulGuild&&challenge.winnerGuildId===challenge.challengerGuildId)addMoment(state,{id:`moment-soul-${state.year}-${winner.id}`,year:state.year,phase:'relic_challenge',category:'relic',title:`${winner.name} becomes the Soul Guild`,summary:`Victory for ${relic.name} unites all three Major Relics under one banner.`,entityIds:[winner.id,relic.id,challenge.id],importance:5});
+  }
+  for(const k of Object.values(state.kingdoms)){
+    const reign=k.rulerHistory.at(-1);if(reign?.startYear===state.year&&reign.accession==='civil_war')addMoment(state,{id:`moment-crown-${state.year}-${k.id}`,year:state.year,phase:state.phase,category:'kingdom',title:`House ${state.families[k.rulerFamilyId].name} takes the crown`,summary:`A civil war ends the previous dynasty in ${k.name}.`,entityIds:[k.id,k.rulerFamilyId],importance:5});
+    const title=k.titleHistory?.at(-1);if(title?.year===state.year&&title.title==='empire')addMoment(state,{id:`moment-empire-${state.year}-${k.id}`,year:state.year,phase:state.phase,category:'kingdom',title:`${k.shortName} becomes an Empire`,summary:`Control of ${title.disputedCount} disputed provinces elevates ${k.name} to imperial status.`,entityIds:[k.id],importance:5});
+  }
+  // Iconic means iconic: preserve at most four moments per year, favoring the rarest/highest-impact events.
+  const current=state.iconicMoments.filter(m=>m.year===state.year).sort((a,b)=>b.importance-a.importance||(['war','kingdom','relic','contract','tournament','fighter'].indexOf(a.category)-['war','kingdom','relic','contract','tournament','fighter'].indexOf(b.category))).slice(0,4);
+  state.iconicMoments=[...current,...state.iconicMoments.filter(m=>m.year!==state.year)].slice(0,240);
 }
 
 export function awardEpithets(state:WorldState){

@@ -372,9 +372,9 @@ function successionAndPolitics(state:WorldState,rng:SeededRng,annualPass=false){
     if(k.activeWarIds.length) continue;
     const nobles=k.familyIds.map(id=>state.families[id]).filter(f=>f.type==='noble').sort((a,b)=>familyScore(state,b)-familyScore(state,a));const challenger=nobles[0];if(!challenger)continue;
     const royal=state.families[k.rulerFamilyId];const royalScore=familyScore(state,royal)*.80+k.stability*.20;const challenge=familyScore(state,challenger)+Math.max(0,70-k.stability)*.8+Math.max(0,68-k.kingStats.stability)*.5;
-    const recentCivil=Object.values(state.wars).some(w=>w.type==='civil'&&w.kingdomId===k.id&&state.year-w.yearStarted<12);
-    const crisisChance=.018+Math.max(0,58-k.stability)/190+Math.max(0,54-k.kingStats.stability)/260;
-    if(!recentCivil&&k.stability<60&&challenge>royalScore-1&&rng.chance(crisisChance)){
+    const recentCivil=Object.values(state.wars).some(w=>w.type==='civil'&&w.kingdomId===k.id&&state.year-w.yearStarted<9);
+    const crisisChance=.028+Math.max(0,64-k.stability)/155+Math.max(0,58-k.kingStats.stability)/220;
+    if(!recentCivil&&k.stability<64&&challenge>royalScore-3&&rng.chance(crisisChance)){
       const war=createCivilWar(state,k.id,challenger.id,rng);state.wars[war.id]=war;k.activeWarIds.push(war.id);majorPoliticalEvent=`House ${challenger.name} challenged House ${royal.name} in ${k.name}`;state.seasonJournal.politicalEvents.push(majorPoliticalEvent);state.lastShowcase={kind:'war',primaryId:war.id};event(state,{importance:5,type:'war',title:`Civil war begins in ${k.name}`,description:`House ${challenger.name} challenges the rule of House ${royal.name}. Every family must choose Crown, Challenger or neutrality.`,entityIds:[war.id,k.id,challenger.id,royal.id],historical:true});
     }
   }
@@ -419,8 +419,10 @@ function advanceForeignWars(state:WorldState,rng:SeededRng){
   }
 }
 function maybeStartForeignWar(state:WorldState,rng:SeededRng){
-  advanceForeignWars(state,rng);const active=Object.values(state.wars).filter(w=>w.status==='active');if(active.length>=3)return;
-  const candidates=Object.values(state.kingdoms).filter(k=>!k.activeWarIds.length&&k.kingStats.ambition>=56);if(!candidates.length||!rng.chance(.12))return;
+  advanceForeignWars(state,rng);const active=Object.values(state.wars).filter(w=>w.status==='active');if(active.length>=2)return;
+  const lastStart=Math.max(0,...Object.values(state.wars).map(w=>w.yearStarted));const drought=lastStart?state.year-lastStart:state.year;
+  const startChance=active.length===1?Math.min(.10,.02+drought*.015):drought<=1?.05:drought===2?.16:drought===3?.40:drought===4?.85:1;
+  const candidates=Object.values(state.kingdoms).filter(k=>!k.activeWarIds.length&&k.kingStats.ambition>=50).sort((a,b)=>b.kingStats.ambition-a.kingStats.ambition||b.militaryStrength-a.militaryStrength).slice(0,5);if(!candidates.length||!rng.chance(startChance))return;
   const attacker=rng.pick(candidates);const defenders=Object.values(state.kingdoms).filter(k=>k.id!==attacker.id&&!k.activeWarIds.length&&(k.disputedProvinceIds?.length??0)>0);if(!defenders.length)return;const defender=rng.pick(defenders);
   let owned=defender.disputedProvinceIds.map(id=>state.disputedProvinces[id]).filter(Boolean);if(!owned.length)return;const preferredType=rng.chance(.62)?'land':'sea';const sameType=owned.filter(p=>p.type===preferredType);const province=rng.pick(sameType.length?sameType:owned);
   const war:War={id:`foreign-${attacker.id}-${defender.id}-${state.year}-${Object.keys(state.wars).length+1}`,type:'foreign',yearStarted:state.year,kingdomId:attacker.id,opponentKingdomId:defender.id,provinceId:province.id,provinceName:province.name,provinceType:province.type,stage:'campaign',attacker:kingdomWarFaction(state,attacker.id),defender:kingdomWarFaction(state,defender.id),events:[`${attacker.kingName} declared war for ${province.name}.`],status:'active'};state.wars[war.id]=war;attacker.activeWarIds.push(war.id);defender.activeWarIds.push(war.id);state.seasonJournal.politicalEvents.push(`${attacker.shortName} declared war on ${defender.shortName} for ${province.name}`);state.lastShowcase={kind:'war',primaryId:war.id};event(state,{importance:4,type:'war',title:`${attacker.shortName} challenges for ${province.name}`,description:`${attacker.kingName} declares a ${province.type} war against ${defender.name}. Core provinces can never be taken; only disputed territory changes hands.`,entityIds:[war.id,attacker.id,defender.id,province.id],historical:true});

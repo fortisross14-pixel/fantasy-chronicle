@@ -268,6 +268,7 @@ export interface Guild {
   seasonHistory: GuildSeasonRecord[];
   relicIds: string[];
   soulGuild: boolean;
+  badgeKey: string;
 }
 
 export type ProvinceType = 'core' | 'land' | 'sea';
@@ -574,6 +575,8 @@ export interface ConvergenceCampaign {
   preNarrative: string;
   stageNarrative?: string;
   finalNarrative?: string;
+  revealedSemifinalIndexes?: number[];
+  finalRevealed?: boolean;
 }
 
 export interface SeasonJournal {
