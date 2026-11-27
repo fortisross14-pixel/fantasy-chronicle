@@ -5,6 +5,7 @@ export function PanZoom({ w, h, fx, fy, children }: { w: number; h: number; fx: 
   const outer = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const st = useRef({ x: 0, y: 0, k: 0, moved: 0 });
+  const zoom = useRef<(f: number) => void>(() => {});
 
   useEffect(() => {
     const o = outer.current!, el = inner.current!;
@@ -31,6 +32,7 @@ export function PanZoom({ w, h, fx, fy, children }: { w: number; h: number; fx: 
       s.y = py - (py - s.y) * kk;
       apply();
     };
+    zoom.current = (f) => { const r = o.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, f); };
     s.k = 0;
     apply();
     s.x = o.clientWidth / 2 - fx * s.k;
@@ -77,6 +79,10 @@ export function PanZoom({ w, h, fx, fy, children }: { w: number; h: number; fx: 
   return (
     <div ref={outer} className="panzoom">
       <div ref={inner} className="panzoom-inner" style={{ width: w, height: h }}>{children}</div>
+      <div className="b-cam" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+        <button aria-label="Zoom in" onClick={() => zoom.current(1.3)}>＋</button>
+        <button aria-label="Zoom out" onClick={() => zoom.current(1 / 1.3)}>−</button>
+      </div>
     </div>
   );
 }

@@ -23,7 +23,7 @@ export const RACES: Record<RaceId, Race> = {
 
 // ---------- Buildings ----------
 
-export type BuildingCat = 'housing' | 'service' | 'economy' | 'military';
+export type BuildingCat = 'road' | 'housing' | 'service' | 'economy' | 'military';
 
 export interface BuildingDef {
   id: string;
@@ -45,6 +45,7 @@ export interface BuildingDef {
 }
 
 export const BUILDINGS: BuildingDef[] = [
+  { id: 'road', name: 'Road', cat: 'road', cost: 5, upkeep: 0, desc: 'Buildings only work beside a road that leads to the gate.' },
   { id: 'cottage', name: 'Cottages', cat: 'housing', cost: 60, upkeep: 0, house: { race: 'human', cap: 40 }, desc: 'Homes for 40 humans.' },
   { id: 'treehouse', name: 'Treehouses', cat: 'housing', cost: 90, upkeep: 0, house: { race: 'elf', cap: 30 }, desc: 'Homes for 30 elves.' },
   { id: 'stonehall', name: 'Stone Hall', cat: 'housing', cost: 80, upkeep: 0, house: { race: 'dwarf', cap: 35 }, desc: 'Homes for 35 dwarves.' },
@@ -267,5 +268,7 @@ export function ownerName(owner: string): string {
   return FACTION[owner]?.name ?? 'Independent';
 }
 
-export const GRID_W = 11;
-export const GRID_H = 8;
+export const GRID_W = 13;
+export const GRID_H = 9;
+/** The city gate: a fixed road tile every road network must reach. */
+export const GATE = (GRID_H - 1) * GRID_W + Math.floor(GRID_W / 2);

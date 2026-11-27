@@ -60,6 +60,10 @@ export class BattleRenderer {
   private tmpC = new THREE.Color();
   private dummy = new THREE.Object3D();
   private clock = 0;
+  private gate: THREE.Mesh | null = null;
+  private zoneMesh: THREE.Mesh | null = null;
+  private trauma = 0;
+  shake = true;
 
   constructor(canvas: HTMLCanvasElement, private battle: Battle) {
     const ps = battle.playerSide;
@@ -161,22 +165,46 @@ export class BattleRenderer {
     this.scene.add(rocks);
 
     if (this.battle.setup.siege) {
+      // the town behind the defender's edge
       const parts: THREE.BufferGeometry[] = [];
-      const z = FIELD_D / 2 + 26;
-      const stone = 0xa39d92, dark = 0x86817a;
-      parts.push(box(420, 20, 8, 0, 0, z, stone));
-      for (let x = -200; x <= 200; x += 8) parts.push(box(4, 3, 8, x, 20, z, dark));
-      for (const x of [-210, -105, 105, 210]) { parts.push(box(18, 32, 18, x, 0, z, dark)); parts.push(cone(14, 14, x, 32, z, 0x8a3b32)); }
-      parts.push(box(34, 28, 14, 0, 0, z, dark), box(14, 16, 15, 0, 0, z - 0.6, 0x4a3524));
-      for (let i = 0; i < 26; i++) {
-        const x = -190 + Math.random() * 380, zz = z + 18 + Math.random() * 60, w = 8 + Math.random() * 8, h = 6 + Math.random() * 10;
-        parts.push(box(w, h, w, x, 12, zz, 0xcbb89a), cone(w * 0.8, 7, x, 12 + h, zz, [0x9c4a3c, 0x7a5a3a, 0x5a6b8a][i % 3]));
+      const z = FIELD_D / 2 + 30;
+      for (let i = 0; i < 30; i++) {
+        const x = -210 + Math.random() * 420, zz = z + Math.random() * 70, w = 8 + Math.random() * 8, h = 6 + Math.random() * 10;
+        parts.push(box(w, h, w, x, 4, zz, 0xcbb89a), cone(w * 0.8, 7, x, 4 + h, zz, [0x9c4a3c, 0x7a5a3a, 0x5a6b8a][i % 3]));
       }
-      parts.push(box(440, 12, 110, 0, 0, z + 55, 0x6f7a55));
+      parts.push(box(460, 5, 110, 0, 0, z + 40, 0x6f7a55));
       const m = new THREE.Mesh(merge(parts), lowPolyMat());
       m.position.y = -1;
       this.scene.add(m);
     }
+    const wz = this.battle.wallZ;
+    if (wz !== null) {
+      const parts: THREE.BufferGeometry[] = [];
+      const stone = 0xa39d92, dark = 0x86817a, gh = this.battle.gateHalf, half = FIELD_W / 2 + 30;
+      const seg = (half - gh) ;
+      for (const sgn of [-1, 1]) {
+        parts.push(box(seg, 9, 5, sgn * (gh + seg / 2), 0, wz, stone));
+        for (let x = gh + 3; x < half; x += 7) parts.push(box(3.5, 2, 5, sgn * x, 9, wz, dark));
+        parts.push(box(11, 17, 11, sgn * (gh + 5.5), 0, wz, dark), cone(8.5, 8, sgn * (gh + 5.5), 17, wz, 0x8a3b32));
+        parts.push(box(11, 15, 11, sgn * (half - 40), 0, wz, dark), cone(8.5, 7, sgn * (half - 40), 15, wz, 0x8a3b32));
+        parts.push(box(11, 15, 11, sgn * (gh + seg / 2 - 10), 0, wz, dark), cone(8.5, 7, sgn * (gh + seg / 2 - 10), 15, wz, 0x8a3b32));
+      }
+      parts.push(box(gh * 2, 3.5, 6, 0, 12, wz, dark));
+      const wall = new THREE.Mesh(merge(parts), lowPolyMat());
+      wall.position.y = -1.5;
+      this.scene.add(wall);
+      const gparts = [box(gh * 2 - 10, 12, 2, 0, 0, wz, 0x5a3f28)];
+      for (let x = -gh + 8; x < gh - 6; x += 5) gparts.push(box(0.8, 12, 2.4, x, 0, wz, 0x3a2a1c));
+      gparts.push(box(gh * 2 - 10, 1, 2.6, 0, 4, wz, 0x77777c), box(gh * 2 - 10, 1, 2.6, 0, 9, wz, 0x77777c));
+      this.gate = new THREE.Mesh(merge(gparts), lowPolyMat());
+      this.gate.position.y = -1.5;
+      this.scene.add(this.gate);
+    }
+    const zn = this.battle.zone(this.battle.playerSide);
+    this.zoneMesh = new THREE.Mesh(new THREE.PlaneGeometry(zn.x1 - zn.x0, zn.z1 - zn.z0), new THREE.MeshBasicMaterial({ color: 0x4f9dff, transparent: true, opacity: 0.16, depthWrite: false }));
+    this.zoneMesh.rotation.x = -Math.PI / 2;
+    this.zoneMesh.position.set((zn.x0 + zn.x1) / 2, 3.2, (zn.z0 + zn.z1) / 2);
+    this.scene.add(this.zoneMesh);
   }
 
   private mkBanner(u: BUnit): Banner {
@@ -236,6 +264,7 @@ export class BattleRenderer {
         disc.position.set(f.x, groundH(f.x, f.z) + 0.9, f.z);
         this.addEffect(disc, f.t, (k, me) => { (me.material as THREE.MeshBasicMaterial).opacity = 0.22 * Math.min(1, (1 - k) * 6); });
       } else if (f.k === 'fireball') {
+        window.setTimeout(() => this.addTrauma(0.6), f.t * 1000);
         const m = new THREE.Mesh(new THREE.IcosahedronGeometry(2.2, 0), new THREE.MeshBasicMaterial({ color: 0xff7a1a }));
         const { x0, z0, x1, z1, r } = f;
         this.addEffect(m, f.t, (k, me) => { me.position.set(x0 + (x1 - x0) * k, 6 + Math.sin(k * Math.PI) * 26, z0 + (z1 - z0) * k); me.rotation.x += 0.3; });
@@ -255,10 +284,29 @@ export class BattleRenderer {
 
   // ----- frame -----
 
+  /** Forget eased soldier positions so regiments appear exactly where they were placed. */
+  snap() { for (const tr of this.troops.values()) tr.n = 0; }
+  addTrauma(v: number) { this.trauma = Math.min(1, this.trauma + v); }
+
   frame(dt: number, simDt: number) {
     this.clock += simDt;
     const t = this.clock;
     this.rig.update(dt);
+    if (this.gate) {
+      const k = this.battle.gateHp / this.battle.gateMax;
+      this.gate.visible = k > 0;
+      this.gate.rotation.z = k < 0.5 ? Math.sin(t * 30) * 0.004 * (1 - k) * 10 : 0;
+    }
+    if (this.zoneMesh) this.zoneMesh.visible = this.battle.deploying;
+    // trauma-based shake: builds up with impacts, decays, and is squared so small hits stay subtle
+    if (this.trauma > 0) {
+      this.trauma = Math.max(0, this.trauma - dt * 1.4);
+      if (this.shake) {
+        const a = this.trauma * this.trauma * this.rig.dist * 0.012;
+        this.rig.cam.position.x += (Math.random() - 0.5) * a;
+        this.rig.cam.position.y += (Math.random() - 0.5) * a;
+      }
+    }
     this.drainFx();
     const idx: Record<UnitKind, number> = { sword: 0, spear: 0, bow: 0, cav: 0 };
     let hi = 0;

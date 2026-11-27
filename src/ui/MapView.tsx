@@ -4,6 +4,7 @@ import {
   armiesAt, armyPos, armyPower, cityHasWalls, defenders, defencePower, moveTargets, orderMove, peaceCost, regsPower, suePeace,
   type Army, type Game,
 } from '../game/state';
+import { sfx } from './audio';
 import { act } from './store';
 import { PanZoom } from './PanZoom';
 
@@ -223,7 +224,7 @@ function MarchCard({ g, army, cityId, onDone }: { g: Game; army: Army; cityId: s
       {!own && <div className="versus"><div><b>{fmt(mine)}</b><span>you</span></div><i>vs</i><div><b>{fmt(theirs)}</b><span>them</span></div></div>}
       {!own && <p className={mine > theirs * 0.9 ? 'hint' : 'warn'}>{odds}{cityHasWalls(city) ? ' · walled city' : ''}</p>}
       {!own && f && !f.war && <p className="warn">This starts a war with the {FACTION[city.owner].name}.</p>}
-      <button className="primary big" disabled={!own && army.regs.length === 0} onClick={() => { act((gg) => orderMove(gg, army, cityId)); onDone(); }}>{own ? 'March here' : 'Send the army'}</button>
+      <button className="primary big" disabled={!own && army.regs.length === 0} onClick={() => { act((gg) => orderMove(gg, army, cityId)); sfx('march'); onDone(); }}>{own ? 'March here' : 'Send the army'}</button>
     </div>
   );
 }

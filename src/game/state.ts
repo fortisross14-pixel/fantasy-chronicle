@@ -1,6 +1,6 @@
 // Campaign state and rules: economy, population, armies, rivals.
 import {
-  BUILDING, BUILDINGS, CITIES, CITY_DEF, FACTION, FACTIONS, GRID_H, GRID_W, HERO_CLASSES, HERO_NAMES, ITEM_NOUN,
+  BUILDING, BUILDINGS, CITIES, CITY_DEF, FACTION, FACTIONS, GATE, GRID_H, GRID_W, HERO_CLASSES, HERO_NAMES, ITEM_NOUN,
   ITEM_PREFIX, MAX_REGS, NEIGHBOURS, RACES, RACE_IDS, TIER_COST, UNIT, UNITS, ownerName,
   type HeroClass, type RaceId,
 } from './data';
@@ -14,7 +14,7 @@ export interface Hero {
 export interface Army { id: number; owner: string; hero: Hero; regs: Regiment[]; at: string; path: string[]; prog: number }
 export interface Building { def: string; pop: number }
 export interface City { id: string; owner: string; garrison: Regiment[]; grid: (Building | null)[] | null; tax: number }
-export interface FactionState { id: string; gold: number; war: boolean; truceUntil: number; alive: boolean; respawn: number; rest: number }
+export interface FactionState { id: string; gold: number; war: boolean; truceUntil: number; alive: boolean; respawn: number; rest: number; rel: number; trade: boolean; ally: boolean; asked: number }
 export interface Pending { armyId: number; cityId: string; playerAttacks: boolean }
 export interface Report { title: string; won: boolean; lines: string[] }
 export interface LogEntry { id: number; day: number; text: string; tone: 'good' | 'bad' | 'info' }
@@ -25,9 +25,12 @@ export interface Game {
   cities: Record<string, City>; armies: Army[]; factions: Record<string, FactionState>;
   stash: Item[]; log: LogEntry[]; pending: Pending | null; report: Report | null;
   nextId: number; over: null | 'won' | 'lost';
+  slot: number; tut: number; done: Record<string, number>;
 }
 
-const SAVE_KEY = 'citadels-legions-save-v1';
+const SAVE_KEY = 'citadels-legions-slot-';
+const SAVE_V = 2;
+export const SLOTS = [1, 2, 3];
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -80,7 +83,9 @@ export function defenders(g: Game, cityId: string): { regs: Regiment[]; hero: He
 }
 
 export function hasBuilding(city: City, def: string): boolean {
-  return !!city.grid?.some((b) => b?.def === def);
+  if (!city.grid) return false;
+  const linked = linkedPlots(city.grid);
+  return city.grid.some((b, i) => b?.def === def && linked[i]);
 }
 export function cityHasWalls(city: City): boolean {
   if (city.owner === 'player') return hasBuilding(city, 'walls');
@@ -101,25 +106,47 @@ function seedGrid(cityId: string, start: boolean): (Building | null)[] {
   const top = [...RACE_IDS].sort((a, b) => def.bias[b] - def.bias[a]);
   const houseOf = (r: RaceId) => BUILDINGS.find((b) => b.house?.race === r)!.id;
   const cx = Math.floor(GRID_W / 2), cy = Math.floor(GRID_H / 2);
-  const put = (dx: number, dy: number, id: string, fill = 0.5) => {
+  const put = (dx: number, dy: number, id: string, fill = start ? 0.85 : 0.5) => {
     const b = BUILDING[id];
     grid[(cy + dy) * GRID_W + cx + dx] = { def: id, pop: b.house ? Math.round(b.house.cap * fill) : 0 };
   };
-  put(0, 0, 'tavern');
-  put(-1, 0, houseOf(top[0]));
-  put(1, 0, houseOf(top[0]));
-  put(0, -1, houseOf(top[0] === 'human' ? top[1] : 'human'));
-  put(0, 1, houseOf(top[0]));
-  put(-3, 2, 'farm');
-  put(-4, 2, 'farm');
-  if (start) put(3, -2, 'barracks');
+  for (let y = 1; y < GRID_H; y++) grid[y * GRID_W + cx] = { def: 'road', pop: 0 };
+  for (let dx = -4; dx <= 4; dx++) put(dx, 0, 'road');
+  put(1, -1, 'tavern');
+  put(-1, -1, houseOf(top[0]));
+  put(-2, -1, houseOf(top[0]));
+  put(2, -1, houseOf(top[0] === 'human' ? top[1] : 'human'));
+  put(-1, 1, houseOf(top[0]));
+  put(-3, 1, 'farm');
+  put(-4, 1, 'farm');
+  if (start) put(3, 1, 'barracks');
   return grid;
+}
+
+/** Which plots touch a road that leads to the gate (roads themselves: part of that network). */
+export function linkedPlots(grid: (Building | null)[]): boolean[] {
+  const net = new Array<boolean>(grid.length).fill(false);
+  const out = new Array<boolean>(grid.length).fill(false);
+  if (grid[GATE]?.def !== 'road') return out;
+  const q = [GATE];
+  net[GATE] = true;
+  const nb = (i: number) => {
+    const x = i % GRID_W, r: number[] = [];
+    if (x > 0) r.push(i - 1);
+    if (x < GRID_W - 1) r.push(i + 1);
+    if (i >= GRID_W) r.push(i - GRID_W);
+    if (i < grid.length - GRID_W) r.push(i + GRID_W);
+    return r;
+  };
+  while (q.length) for (const n of nb(q.pop()!)) if (!net[n] && grid[n]?.def === 'road') { net[n] = true; q.push(n); }
+  for (let i = 0; i < grid.length; i++) out[i] = net[i] || nb(i).some((n) => net[n]);
+  return out;
 }
 
 export interface RaceStat { pop: number; cap: number; appeal: number; wish: string }
 export interface CityStats {
   races: Record<RaceId, RaceStat>; pop: number;
-  tax: number; trade: number; upkeep: number; food: number; eat: number; ore: number; net: number;
+  tax: number; trade: number; upkeep: number; food: number; eat: number; ore: number; net: number; unlinked: number;
 }
 
 const TAX_MULT = [0.6, 1, 1.5];
@@ -132,15 +159,16 @@ function inRange(a: number, b: number, r: number): boolean {
 }
 
 /** Appeal (0..1) of the house at `idx`, plus which service types reach it. */
-export function houseAppeal(g: Game, city: City, idx: number): { appeal: number; near: Set<string> } {
+export function houseAppeal(g: Game, city: City, idx: number, linked: boolean[]): { appeal: number; near: Set<string> } {
   const grid = city.grid!;
+  if (!linked[idx]) return { appeal: 0, near: new Set() };
   const house = grid[idx]!;
   const race = BUILDING[house.def].house!.race;
   const best: Record<string, number> = {};
   const near = new Set<string>();
   for (let i = 0; i < grid.length; i++) {
     const b = grid[i];
-    if (!b || i === idx) continue;
+    if (!b || i === idx || !linked[i]) continue;
     const d = BUILDING[b.def];
     if (!d.appeal || !inRange(i, idx, d.radius ?? 1)) continue;
     near.add(d.id);
@@ -155,21 +183,25 @@ export function houseAppeal(g: Game, city: City, idx: number): { appeal: number;
 export function cityStats(g: Game, city: City): CityStats {
   const races = {} as Record<RaceId, RaceStat>;
   for (const r of RACE_IDS) races[r] = { pop: 0, cap: 0, appeal: 0, wish: '' };
-  const s: CityStats = { races, pop: 0, tax: 0, trade: 0, upkeep: 0, food: 0, eat: 0, ore: 0, net: 0 };
+  const s: CityStats = { races, pop: 0, tax: 0, trade: 0, upkeep: 0, food: 0, eat: 0, ore: 0, net: 0, unlinked: 0 };
   if (!city.grid) return s;
+  const linked = linkedPlots(city.grid);
+  const cut: Record<RaceId, boolean> = { human: false, elf: false, dwarf: false, orc: false, goblin: false };
   const missing: Record<RaceId, Record<string, number>> = { human: {}, elf: {}, dwarf: {}, orc: {}, goblin: {} };
   let markets = 0;
   city.grid.forEach((b, i) => {
     if (!b) return;
     const d = BUILDING[b.def];
     s.upkeep += d.upkeep;
+    if (d.id === 'road') return;
+    if (!linked[i]) { s.unlinked++; if (d.house) { races[d.house.race].pop += b.pop; races[d.house.race].cap += d.house.cap; cut[d.house.race] = true; } return; }
     s.trade += d.gold ?? 0;
     s.food += d.food ?? 0;
     s.ore += d.oreOut ?? 0;
     if (d.id === 'market') markets++;
     if (d.house) {
       const rs = races[d.house.race];
-      const { appeal, near } = houseAppeal(g, city, i);
+      const { appeal, near } = houseAppeal(g, city, i, linked);
       rs.pop += b.pop;
       rs.cap += d.house.cap;
       rs.appeal += appeal * d.house.cap;
@@ -184,7 +216,7 @@ export function cityStats(g: Game, city: City): CityStats {
     if (rs.cap > 0) {
       rs.appeal /= rs.cap;
       const m = Object.entries(missing[r]).sort((a, b) => b[1] - a[1])[0];
-      rs.wish = rs.appeal > 0.95 ? 'Content' : m ? `Wants a ${BUILDING[m[0]].name} nearby` : g.hungry ? 'Hungry' : city.tax === 2 ? 'Taxes too high' : 'Settling in';
+      rs.wish = cut[r] ? 'Some homes have no road' : rs.appeal > 0.95 ? 'Content' : m ? `Wants a ${BUILDING[m[0]].name} nearby` : g.hungry ? 'Hungry' : city.tax === 2 ? 'Taxes too high' : 'Settling in';
     } else rs.wish = 'No homes';
     s.pop += rs.pop;
     s.tax += rs.pop * RACES[r].tax * 0.12 * TAX_MULT[city.tax];
@@ -197,11 +229,12 @@ export function cityStats(g: Game, city: City): CityStats {
 
 function growCity(g: Game, city: City) {
   if (!city.grid) return;
+  const linked = linkedPlots(city.grid);
   city.grid.forEach((b, i) => {
     if (!b) return;
     const d = BUILDING[b.def];
     if (!d.house) return;
-    const target = d.house.cap * houseAppeal(g, city, i).appeal;
+    const target = d.house.cap * houseAppeal(g, city, i, linked).appeal;
     const diff = target - b.pop;
     if (Math.abs(diff) < 0.5) return;
     b.pop = clamp(b.pop + Math.sign(diff) * Math.max(1, Math.abs(diff) * 0.12), 0, d.house.cap);
@@ -227,12 +260,13 @@ function takePop(city: City, race: RaceId | null, n: number) {
 
 // ---------- new game / save ----------
 
-export function newGame(startCity: string, heroCls: HeroClass): Game {
+export function newGame(startCity: string, heroCls: HeroClass, slot = 1): Game {
   const g: Game = {
-    v: 1, day: 1, frac: 0, speed: 1, gold: 700, food: 200, ore: 30, hungry: false,
+    slot, tut: 0, done: {},
+    v: SAVE_V, day: 1, frac: 0, speed: 1, gold: 700, food: 200, ore: 30, hungry: false,
     cities: {}, armies: [], factions: {}, stash: [], log: [], pending: null, report: null, nextId: 1, over: null,
   };
-  for (const f of FACTIONS) g.factions[f.id] = { id: f.id, gold: 100, war: false, truceUntil: 0, alive: true, respawn: 0, rest: 35 + Math.floor(Math.random() * 20) };
+  for (const f of FACTIONS) g.factions[f.id] = { id: f.id, gold: 100, war: false, truceUntil: 0, alive: true, respawn: 0, rest: 35 + Math.floor(Math.random() * 20), rel: Math.floor(Math.random() * 20) - 10, trade: false, ally: false, asked: 0 };
   for (const c of CITIES) {
     const owner = c.id === startCity ? 'player' : c.owner === 'start' ? 'neutral' : c.owner;
     const city: City = { id: c.id, owner, garrison: [], grid: null, tax: 1 };
@@ -263,19 +297,21 @@ function neutralUnits(cityId: string): string[] {
 }
 
 export function saveGame(g: Game) {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(g)); } catch { /* storage may be unavailable */ }
+  try { localStorage.setItem(SAVE_KEY + g.slot, JSON.stringify(g)); } catch { /* storage may be unavailable */ }
 }
-export function loadGame(): Game | null {
+export function loadGame(slot: number): Game | null {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = localStorage.getItem(SAVE_KEY + slot);
     if (!raw) return null;
     const g = JSON.parse(raw) as Game;
-    return g.v === 1 ? g : null;
+    return g.v === SAVE_V ? g : null;
   } catch { return null; }
 }
-export function clearSave() {
-  try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+export function clearSave(slot: number) {
+  try { localStorage.removeItem(SAVE_KEY + slot); } catch { /* ignore */ }
 }
+/** Count something the player did (used by the advisor's goals). */
+export function mark(g: Game, key: string) { g.done[key] = (g.done[key] ?? 0) + 1; }
 
 // ---------- player actions ----------
 
@@ -283,7 +319,7 @@ export function canBuild(g: Game, city: City, defId: string): string | null {
   const d = BUILDING[defId];
   if (g.gold < d.cost) return 'Not enough gold';
   if ((d.ore ?? 0) > g.ore) return 'Not enough ore';
-  if (d.unique && hasBuilding(city, d.id)) return 'Already built';
+  if (d.unique && city.grid?.some((b) => b?.def === d.id)) return 'Already built';
   if (d.needs && !hasBuilding(city, d.needs)) return `Needs a ${BUILDING[d.needs].name}`;
   return null;
 }
@@ -294,11 +330,12 @@ export function build(g: Game, city: City, idx: number, defId: string): boolean 
   g.gold -= d.cost;
   g.ore -= d.ore ?? 0;
   city.grid[idx] = { def: defId, pop: 0 };
+  mark(g, d.cat === 'housing' ? 'home' : d.cat === 'service' || d.id === 'market' ? 'service' : d.id);
   return true;
 }
 
 export function demolish(g: Game, city: City, idx: number) {
-  if (!city.grid?.[idx]) return;
+  if (!city.grid?.[idx] || idx === GATE) return;
   g.gold += Math.floor(BUILDING[city.grid[idx]!.def].cost * 0.3);
   city.grid[idx] = null;
 }
@@ -319,6 +356,7 @@ export function recruit(g: Game, city: City, unitId: string, target: Regiment[])
   g.gold -= d.cost;
   takePop(city, d.needs ? d.race : null, d.men);
   target.push(mkReg(g, unitId));
+  mark(g, 'recruit');
   return true;
 }
 
@@ -355,6 +393,7 @@ export function equip(g: Game, city: City, r: Regiment, which: 'wt' | 'at'): boo
   g.gold -= TIER_COST[t].gold;
   g.ore -= TIER_COST[t].ore;
   r[which] = t;
+  mark(g, 'equip');
   return true;
 }
 
@@ -439,6 +478,7 @@ export function orderMove(g: Game, army: Army, dest: string): boolean {
   for (let c = dest; c !== army.at; c = prev[c]) path.unshift(c);
   army.path = path;
   army.prog = 0;
+  mark(g, 'march');
   return true;
 }
 
@@ -452,11 +492,106 @@ export function suePeace(g: Game, fid: string): string | null {
   if (g.gold < cost) return 'Not enough gold';
   g.gold -= cost;
   f.war = false;
+  f.rel = Math.max(f.rel, -20);
   f.truceUntil = g.day + 45;
   for (const a of g.armies) if (a.owner === fid && a.path.length && g.cities[a.path[a.path.length - 1]].owner === 'player') { a.path = []; a.prog = 0; }
   say(g, `Truce with the ${FACTION[fid].name} for 45 days.`, 'good');
   return null;
 }
+
+// ---------- diplomacy ----------
+
+export const GIFT_COST = 150;
+export function relWord(rel: number): string {
+  return rel >= 50 ? 'Friendly' : rel >= 15 ? 'Warm' : rel > -15 ? 'Wary' : rel > -50 ? 'Cold' : 'Hostile';
+}
+export function sendGift(g: Game, fid: string): string | null {
+  const f = g.factions[fid];
+  if (f.war) return 'They refuse gifts while at war';
+  if (g.gold < GIFT_COST) return 'Not enough gold';
+  g.gold -= GIFT_COST;
+  f.rel = Math.min(100, f.rel + 15);
+  mark(g, 'gift');
+  return null;
+}
+export function tradePact(g: Game, fid: string): string | null {
+  const f = g.factions[fid];
+  if (f.war) return 'You are at war';
+  if (f.rel < 15) return 'They want warmer relations first';
+  f.trade = true;
+  say(g, `Trade pact signed with the ${FACTION[fid].name}.`, 'good');
+  return null;
+}
+export function alliance(g: Game, fid: string): string | null {
+  const f = g.factions[fid];
+  if (!f.trade) return 'Sign a trade pact first';
+  if (f.rel < 50) return 'They are not friendly enough yet';
+  f.ally = true;
+  say(g, `The ${FACTION[fid].name} is now your ally.`, 'good');
+  return null;
+}
+export function playerPower(g: Game): number {
+  return g.armies.filter((a) => a.owner === 'player').reduce((s, a) => s + armyPower(a), 0);
+}
+export function factionPower(g: Game, fid: string): number {
+  return g.armies.filter((a) => a.owner === fid).reduce((s, a) => s + armyPower(a), 0);
+}
+export function demandTribute(g: Game, fid: string): string | null {
+  const f = g.factions[fid];
+  if (g.day < f.asked) return `Ask again after day ${f.asked}`;
+  f.asked = g.day + 30;
+  if (playerPower(g) > factionPower(g, fid) * 1.5) {
+    const gold = 100 + 40 * Object.values(g.cities).filter((c) => c.owner === fid).length;
+    g.gold += gold;
+    f.rel = Math.max(-100, f.rel - 25);
+    say(g, `The ${FACTION[fid].name} pays ${gold} gold in tribute.`, 'good');
+    return null;
+  }
+  f.rel = Math.max(-100, f.rel - 10);
+  return 'They laugh. Your armies do not frighten them.';
+}
+export function declareWarOn(g: Game, fid: string) { declareWar(g, fid, true); }
+export function tradeIncome(g: Game): number {
+  let n = 0;
+  for (const f of Object.values(g.factions)) if (f.trade && f.alive) n += 8 + 4 * Object.values(g.cities).filter((c) => c.owner === f.id).length;
+  return n;
+}
+
+// ---------- advisor goals ----------
+
+export interface Goal { title: string; hint: string; done: (g: Game) => boolean }
+export const GOALS: Goal[] = [
+  { title: 'Visit your city', hint: 'Tap your city name in the top bar.', done: (g) => !!g.done.city },
+  { title: 'Build homes', hint: 'Build tab: pick Cottages, then tap a free plot beside a road.', done: (g) => !!g.done.home },
+  { title: 'Give them a reason to stay', hint: 'Build a Temple or Market within two plots of the homes.', done: (g) => !!g.done.service },
+  { title: 'Raise a regiment', hint: 'Army tab: recruit a regiment. It is drawn from your people.', done: (g) => !!g.done.recruit },
+  { title: 'March to war', hint: 'World map: tap your army, tap a ringed city, send it.', done: (g) => !!g.done.march },
+  { title: 'Win a battle', hint: 'Fight it yourself or auto-resolve.', done: (g) => !!g.done.win },
+  { title: 'Arm your troops', hint: 'Build a Mine and a Forge, then upgrade a regiment in the Army tab.', done: (g) => !!g.done.equip },
+  { title: 'Make a friend', hint: 'Open Diplomacy in the top bar and send a gift.', done: (g) => Object.values(g.factions).some((f) => f.trade) || !!g.done.gift },
+];
+export const GOAL_REWARD = 60;
+/** Returns true when a goal was just completed. */
+export function checkGoals(g: Game): boolean {
+  if (g.tut < 0 || g.tut >= GOALS.length || !GOALS[g.tut].done(g)) return false;
+  g.tut++;
+  g.gold += GOAL_REWARD;
+  return true;
+}
+/** After the guided goals: the single most useful thing to do next. */
+export function advice(g: Game): { title: string; hint: string } {
+  const mine = Object.values(g.cities).filter((c) => c.owner === 'player');
+  const inc = income(g);
+  const threat = g.armies.find((a) => a.owner !== 'player' && a.path.length && g.cities[a.path[a.path.length - 1]].owner === 'player');
+  if (threat) return { title: `Defend ${CITY_DEF[threat.path[threat.path.length - 1]].name}`, hint: `A ${ownerName(threat.owner)} army is marching on it.` };
+  if (g.hungry || inc.food < 0) return { title: 'Grow more food', hint: 'Build Farms beside a road.' };
+  if (inc.gold < 0) return { title: 'You are losing gold', hint: 'Add homes and services, or disband a regiment.' };
+  for (const c of mine) if (cityStats(g, c).unlinked) return { title: `Roads needed in ${CITY_DEF[c.id].name}`, hint: 'Some buildings touch no road and do nothing.' };
+  if (g.stash.length) return { title: 'Unused treasure', hint: 'Equip looted items on a hero in the Army tab.' };
+  if (g.armies.some((a) => a.owner === 'player' && a.hero.points > 0)) return { title: 'Hero level up', hint: 'Spend the stat point in the Army tab.' };
+  return { title: `Hold ${WIN_CITIES} cities or break every rival`, hint: `You hold ${mine.length}.` };
+}
+export const WIN_CITIES = 9;
 
 // ---------- battles ----------
 
@@ -465,6 +600,12 @@ function declareWar(g: Game, fid: string, byPlayer: boolean) {
   if (!f || f.war) return;
   f.war = true;
   f.truceUntil = 0;
+  if (byPlayer && (f.trade || f.ally)) {
+    for (const o of Object.values(g.factions)) if (o.id !== fid) o.rel = Math.max(-100, o.rel - 25);
+    say(g, 'You broke a pact. The other powers trust you less.', 'bad');
+  }
+  f.trade = false; f.ally = false;
+  f.rel = Math.min(f.rel, byPlayer ? -70 : -40);
   say(g, byPlayer ? `You are now at war with the ${FACTION[fid].name}.` : `The ${FACTION[fid].name} declares war on you!`, 'bad');
 }
 
@@ -509,7 +650,7 @@ function captureCity(g: Game, city: City, owner: string) {
 function checkOver(g: Game) {
   const owned = Object.values(g.cities).filter((c) => c.owner === 'player').length;
   if (owned === 0) g.over = 'lost';
-  else if (FACTIONS.every((f) => !g.factions[f.id].alive)) g.over = 'won';
+  else if (owned >= WIN_CITIES || FACTIONS.every((f) => !g.factions[f.id].alive)) g.over = 'won';
 }
 
 function retreatTarget(g: Game, from: string, owner: string): string | null {
@@ -546,6 +687,7 @@ function finishFight(g: Game, army: Army, city: City, o: BattleOutcome) {
     const heroes = playerAtt ? [army.hero] : defArmies.map((a) => a.hero);
     heroes.forEach((h) => giveXp(g, h, Math.round(o.lost[1 - mine] / 6) + (won ? 40 : 10)));
     if (won) {
+      mark(g, 'win');
       const gold = 80 + Math.round(o.lost[1 - mine] * 0.6);
       g.gold += gold;
       lines.push(`Plunder: ${gold} gold.`);
@@ -681,7 +823,7 @@ export function upkeepArmies(g: Game): number {
 }
 
 export function income(g: Game): { gold: number; food: number; ore: number; pop: number } {
-  let gold = -upkeepArmies(g), food = 0, ore = 0, pop = 0;
+  let gold = tradeIncome(g) - upkeepArmies(g), food = 0, ore = 0, pop = 0;
   for (const c of Object.values(g.cities)) {
     if (c.owner !== 'player') continue;
     const s = cityStats(g, c);
@@ -730,8 +872,12 @@ function dayTick(g: Game) {
     }
     if (g.day % 10 === 0 && g.day >= 100 && !f.war && g.day > f.truceUntil) {
       const borders = cities.some((c) => NEIGHBOURS[c.id].some((n) => g.cities[n].owner === 'player'));
-      if (borders && Math.random() < 0.15) declareWar(g, f.id, false);
+      // a dominant player makes the others close ranks
+      const fear = Object.values(g.cities).filter((c) => c.owner === 'player').length >= 5 ? 2 : 1;
+      const p = f.ally ? 0 : 0.15 * fear * clamp(1 - f.rel / 50, 0.1, 2.2) * (f.trade ? 0.4 : 1);
+      if (borders && Math.random() < p) declareWar(g, f.id, false);
     }
+    f.rel = clamp(f.rel + (f.war ? -0.4 : f.trade ? 0.15 : f.rel < 0 ? 0.08 : -0.03), -100, 100);
     if (army && g.day % 5 === 0 && g.day >= f.rest && !army.path.length && army.regs.length >= 5) {
       const mine = armyPower(army);
       const options = NEIGHBOURS[army.at]
@@ -740,6 +886,7 @@ function dayTick(g: Game) {
           if (o === f.id) return false;
           if (o === 'player') return f.war;
           if (o === 'neutral') return true;
+          if (f.ally && g.factions[o]?.war) return true;
           return Math.random() < 0.25;
         })
         .map((n) => ({ n, d: defencePower(g, n) }))

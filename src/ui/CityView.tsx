@@ -1,21 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { CityScene } from '../city/city3d';
 import {
-  ARMOUR_TIERS, BUILDING, BUILDINGS, CITY_DEF, GRID_W, HERO_CLASSES, MAX_REGS, RACES, RACE_IDS, TIER_COST, UNIT, UNITS, WEAPON_TIERS,
-  type BuildingCat, type HeroClass,
+  ARMOUR_TIERS, BUILDING, BUILDINGS, CITY_DEF, GATE, GRID_W, HERO_CLASSES, MAX_REGS, RACES, RACE_IDS, TIER_COST, UNIT, UNITS, WEAPON_TIERS,
+  type BuildingCat, type HeroClass, type RaceId,
 } from '../game/data';
 import {
   HERO_COST, TAX_NAMES, armiesAt, build, canBuild, canRecruit, cityStats, demolish, disband, equip, equipBlock, equipItem, heroStat, hireHero,
-  recruit, refill, refillCost, regLevel, spendPoint, transfer, upkeepArmies,
+  houseAppeal, linkedPlots, mark, recruit, refill, refillCost, regLevel, spendPoint, transfer, upkeepArmies,
   type Army, type City, type Game, type Regiment,
 } from '../game/state';
+import { sfx } from './audio';
 import { act } from './store';
 
 const GLYPH: Record<string, string> = {
+  road: '🛣️',
   cottage: '🏠', treehouse: '🌳', stonehall: '🏛️', longhouse: '🛖', burrow: '🕳️', tavern: '🍺', temple: '⛪', grove: '🌙', arena: '🏟️',
   magetower: '🔮', market: '🛒', farm: '🌾', mine: '⛏️', barracks: '🛡️', range: '🎯', stables: '🐴', forge: '⚒️', runesmith: '💠', walls: '🧱',
 };
 const CATS: { id: BuildingCat; name: string }[] = [
+  { id: 'road', name: 'Roads' },
   { id: 'housing', name: 'Homes' }, { id: 'service', name: 'Services' }, { id: 'economy', name: 'Economy' }, { id: 'military', name: 'Military' },
 ];
 const KIND: Record<string, string> = { sword: '⚔', spear: '🔱', bow: '🏹', cav: '🐎' };
@@ -29,9 +32,10 @@ export function CityView({ g, cityId }: { g: Game; cityId: string }) {
   const [tool, setTool] = useState<string | null>(null);
   const [sel, setSel] = useState<number | null>(null);
   const [note, setNote] = useState('');
+  const [overlay, setOverlay] = useState<RaceId | null>(null);
   const live = useRef({ tool });
   live.current = { tool };
-  const flash = (t: string) => { setNote(t); window.setTimeout(() => setNote((m) => (m === t ? '' : m)), 2000); };
+  const flash = (t: string) => { sfx('error'); setNote(t); window.setTimeout(() => setNote((m) => (m === t ? '' : m)), 2000); };
 
   useEffect(() => {
     const sc = new CityScene(canvasRef.current!, CITY_DEF[cityId].biome);
@@ -43,12 +47,18 @@ export function CityView({ g, cityId }: { g: Game; cityId: string }) {
       if (t && !here) {
         const err = act((gg) => canBuild(gg, city, t));
         if (err) flash(err);
-        else act((gg) => build(gg, city, idx, t));
+        else { act((gg) => build(gg, city, idx, t)); sfx('build'); }
         return;
       }
       setSel(here ? idx : null);
       if (here) { setTool(null); setTab('build'); }
     };
+    sc.onPaint = (idx) => {
+      if (live.current.tool !== 'road') return false;
+      if (!city.grid?.[idx] && act((gg) => build(gg, city, idx, 'road'))) sfx('click');
+      return true;
+    };
+    act((gg) => mark(gg, 'city'));
     return () => sc.dispose();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cityId]);
@@ -65,7 +75,15 @@ export function CityView({ g, cityId }: { g: Game; cityId: string }) {
       const sx = sel! % GRID_W, sy = Math.floor(sel! / GRID_W);
       city.grid.forEach((_, i) => { if (Math.max(Math.abs((i % GRID_W) - sx), Math.abs(Math.floor(i / GRID_W) - sy)) <= r) reach.add(i); });
     }
-    sc.setHighlight(!!tool, reach, sel);
+    const linked = linkedPlots(city.grid);
+    const bad = new Set<number>();
+    city.grid.forEach((x, i) => { if (x && x.def !== 'road' && !linked[i]) bad.add(i); });
+    let heat: Map<number, number> | null = null;
+    if (overlay && tab === 'people') {
+      heat = new Map();
+      city.grid.forEach((x, i) => { if (x && BUILDING[x.def].house?.race === overlay) heat!.set(i, houseAppeal(g, city, i, linked).appeal); });
+    }
+    sc.setHighlight(!!tool, reach, sel, bad, heat);
   });
 
   if (!city.grid) return null;
@@ -77,7 +95,14 @@ export function CityView({ g, cityId }: { g: Game; cityId: string }) {
       <div className="city-stage">
         <canvas ref={canvasRef} />
         <div className="city-title"><h2>{CITY_DEF[cityId].name}</h2><span>{Math.round(stats.pop).toLocaleString()} people</span></div>
-        {tool && <div className="stage-hint">Tap a free plot to build {BUILDING[tool].name} <button onClick={() => setTool(null)}>Done</button></div>}
+        {tool && <div className="stage-hint">{tool === 'road' ? 'Tap or drag across plots to lay road' : `Tap a free plot to build ${BUILDING[tool].name}`} <button onClick={() => setTool(null)}>Done</button></div>}
+        {!tool && stats.unlinked > 0 && <div className="stage-hint warnbox">{stats.unlinked} building{stats.unlinked > 1 ? 's' : ''} in red touch no road and do nothing</div>}
+        <div className="b-cam">
+          <button aria-label="Zoom in" onClick={() => sceneRef.current?.rig.zoomBy(0.8)}>＋</button>
+          <button aria-label="Zoom out" onClick={() => sceneRef.current?.rig.zoomBy(1.25)}>−</button>
+          <button aria-label="Turn left" onClick={() => sceneRef.current?.rig.turnBy(0.4)}>⟲</button>
+          <button aria-label="Turn right" onClick={() => sceneRef.current?.rig.turnBy(-0.4)}>⟳</button>
+        </div>
         {note && <div className="b-msg">{note}</div>}
       </div>
       <aside className="side wide">
@@ -92,7 +117,7 @@ export function CityView({ g, cityId }: { g: Game; cityId: string }) {
                 <h3>{GLYPH[selB.def]} {BUILDING[selB.def].name}</h3>
                 {BUILDING[selB.def].house ? <div className="big-row"><b>{Math.round(selB.pop)}</b><span>of {BUILDING[selB.def].house!.cap} living here</span></div> : <p className="hint">{BUILDING[selB.def].desc}</p>}
                 {BUILDING[selB.def].appeal && <p className="dim">Blue plots show its reach.</p>}
-                <button className="danger" onClick={() => { act((gg) => demolish(gg, city, sel)); setSel(null); }}>Demolish</button>
+                {sel === GATE ? <p className="dim">The city gate. Every road must lead here.</p> : <button className="danger" onClick={() => { act((gg) => demolish(gg, city, sel)); setSel(null); }}>Demolish</button>}
               </div>
             )}
             {CATS.map((c) => (
@@ -129,17 +154,17 @@ export function CityView({ g, cityId }: { g: Game; cityId: string }) {
             {RACE_IDS.map((r) => {
               const s = stats.races[r];
               return (
-                <div className="race" key={r}>
+                <button className={`race ${overlay === r ? 'on' : ''}`} key={r} onClick={() => setOverlay(overlay === r ? null : r)}>
                   <i style={{ background: RACES[r].color }} />
                   <div className="rb">
                     <div className="rt"><b>{RACES[r].plural}</b><span>{Math.round(s.pop)} / {s.cap}</span></div>
                     <div className="meter"><u style={{ width: `${s.cap ? (s.pop / s.cap) * 100 : 0}%`, background: RACES[r].color }} /><em style={{ left: `${s.appeal * 100}%` }} /></div>
                     <span className="dim">{s.wish}</span>
                   </div>
-                </div>
+                </button>
               );
             })}
-            <p className="dim pad">The marker shows how full each race's homes will get. Put the services they like within two plots of their homes.</p>
+            <p className="dim pad">Tap a race to colour its homes on the map: green homes are happy, red ones are emptying. The white marker shows where each race is heading.</p>
           </div>
         )}
         {tab === 'army' && <ArmyTab g={g} city={city} flash={flash} />}
@@ -156,7 +181,7 @@ function ArmyTab({ g, city, flash }: { g: Game; city: City; flash: (t: string) =
   const army = armies.find((a) => a.id === target) ?? null;
   const list = army ? army.regs : city.garrison;
   const playerArmies = g.armies.filter((a) => a.owner === 'player').length;
-  const run = (fn: (gg: Game) => string | null | boolean) => { const e = act(fn); if (typeof e === 'string') flash(e); };
+  const run = (fn: (gg: Game) => string | null | boolean) => { const e = act(fn); if (typeof e === 'string') flash(e); else if (e === true) sfx('coin'); };
 
   return (
     <div className="scroll">
@@ -173,7 +198,7 @@ function ArmyTab({ g, city, flash }: { g: Game; city: City; flash: (t: string) =
         <RegRow key={r.id} g={g} city={city} r={r} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} run={run}
           moveLabel={army ? 'To garrison' : armies[0] ? `To ${armies[0].hero.name}` : null}
           onMove={() => act(() => transfer(list, army ? city.garrison : armies[0].regs, r))}
-          onDisband={() => act((gg) => disband(gg, list, r))} />
+          onDisband={() => { if (window.confirm('Disband this regiment for good?')) act((gg) => disband(gg, list, r)); }} />
       ))}
 
       <h4>Recruit into {army ? `${army.hero.name}'s army` : 'the garrison'}</h4>
@@ -181,7 +206,7 @@ function ArmyTab({ g, city, flash }: { g: Game; city: City; flash: (t: string) =
         {UNITS.map((u) => {
           const err = canRecruit(g, city, u.id, list);
           return (
-            <button key={u.id} className={`bcard ${err ? 'off' : ''}`} onClick={() => run((gg) => (canRecruit(gg, city, u.id, list) ?? recruit(gg, city, u.id, list)))}>
+            <button key={u.id} className={`bcard ${err ? 'off' : ''}`} onClick={() => { if (!canRecruit(g, city, u.id, list)) sfx('march'); run((gg) => (canRecruit(gg, city, u.id, list) ?? recruit(gg, city, u.id, list))); }}>
               <span className="bg">{KIND[u.kind]}</span>
               <span className="bn">{u.name}</span>
               <span className="bc">{u.cost}g · {u.men} {u.needs ? RACES[u.race].plural.toLowerCase() : 'people'}</span>

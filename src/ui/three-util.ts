@@ -45,6 +45,8 @@ export class CameraRig {
   tx: number; tz: number; dist: number; yaw: number; pitch: number;
   minDist: number; maxDist: number; bx: number; bz: number;
   onTap: (x: number, z: number, ev: PointerEvent) => void = () => {};
+  /** When set and it returns true, a one-finger drag paints instead of panning. */
+  onDrag: ((x: number, z: number) => boolean) | null = null;
   private ptrs = new Map<number, { x: number; y: number }>();
   private keys = new Set<string>();
   private down = { x: 0, y: 0, t: 0, moved: 0, multi: false };
@@ -76,7 +78,10 @@ export class CameraRig {
       this.down.moved += Math.abs(dx) + Math.abs(dy);
       if (this.ptrs.size === 1) {
         if (e.buttons & 2 || e.shiftKey) { this.yaw -= dx * 0.006; this.pitch = Math.max(0.35, Math.min(1.45, this.pitch + dy * 0.005)); }
-        else if (this.down.moved > 8) this.pan(dx, dy);
+        else if (this.down.moved > 8) {
+          const g = this.onDrag ? this.groundAt(e.clientX, e.clientY) : null;
+          if (!(g && this.onDrag!(g.x, g.z))) this.pan(dx, dy);
+        }
       } else if (this.ptrs.size === 2) {
         const s = this.pinchState();
         if (this.pinch.d > 0 && s.d > 0) { const [p1, p2] = [...this.ptrs.values()]; this.zoomAt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2, this.pinch.d / s.d); }
@@ -168,6 +173,10 @@ export class CameraRig {
     this.cam.position.set(this.tx - Math.sin(this.yaw) * cp * this.dist, sp * this.dist, this.tz - Math.cos(this.yaw) * cp * this.dist);
     this.cam.lookAt(this.tx, 0, this.tz);
   }
+
+  /** Button alternative to pinch and twist. */
+  zoomBy(f: number) { this.dist *= f; this.clampAll(); }
+  turnBy(a: number) { this.yaw += a; }
 
   resize(w: number, h: number) {
     this.cam.aspect = w / Math.max(1, h);

@@ -22,6 +22,7 @@ const BIOME: Record<Biome, { ground: number; plot: number; sky: number; tree: nu
 const W = 0xe9dcc0, RED = 0xa8483a, STONE = 0x9a9a98, DSTONE = 0x6f7075, TIMBER = 0x7a5534, THATCH = 0xc9a24e, LEAF = 0x3f8a48, DLEAF = 0x2d6b3a;
 
 const MODELS: Record<string, () => THREE.BufferGeometry[]> = {
+  road: () => [box(P, 0.3, P, 0, 0, 0, 0xa3977f), box(P * 0.5, 0.34, P * 0.5, 0, 0, 0, 0xb3a78e)],
   cottage: () => [
     box(3.4, 2.2, 3, -2, 0, -1.6, W), cone(3, 2, -2, 2.2, -1.6, RED), box(3, 2, 3.2, 2, 0, 1.4, W), cone(2.9, 1.9, 2, 2, 1.4, 0x8c5a3a),
     box(2.6, 1.8, 2.6, 2.2, 0, -2.4, 0xd9c7a2), cone(2.4, 1.6, 2.2, 1.8, -2.4, RED), box(0.5, 1.2, 0.5, -3, 2.4, -1.6, DSTONE), box(3, 0.15, 2.4, -2, 0, 2.4, 0x7fa650),
@@ -134,6 +135,8 @@ function modelOf(def: string): THREE.BufferGeometry {
 export class CityScene {
   rig: CameraRig;
   onTap: (idx: number | null) => void = () => {};
+  /** Drag-painting (roads): return true when the drag was used. */
+  onPaint: ((idx: number) => boolean) | null = null;
   private scene = new THREE.Scene();
   private renderer: THREE.WebGLRenderer;
   private disposeR: () => void;
@@ -148,7 +151,7 @@ export class CityScene {
   constructor(canvas: HTMLCanvasElement, biome: Biome) {
     const b = BIOME[biome];
     this.plotColor = new THREE.Color(b.plot);
-    this.rig = new CameraRig(canvas, { dist: 150, pitch: 0.95, z: 2, minDist: 30, maxDist: 230, bounds: 60, boundsZ: 50 });
+    this.rig = new CameraRig(canvas, { dist: 172, pitch: 0.95, z: 2, minDist: 30, maxDist: 260, bounds: 70, boundsZ: 55 });
     const r = makeRenderer(canvas, this.rig);
     this.renderer = r.renderer;
     this.disposeR = r.dispose;
@@ -207,12 +210,15 @@ export class CityScene {
       this.scene.add(new THREE.Mesh(merge(parts), this.mat));
     }
 
-    this.rig.onTap = (x, z) => {
+    const cellAt = (x: number, z: number) => {
       const cx = Math.round(x / P + (GRID_W - 1) / 2), cz = Math.round(z / P + (GRID_H - 1) / 2);
-      this.onTap(cx >= 0 && cz >= 0 && cx < GRID_W && cz < GRID_H ? cz * GRID_W + cx : null);
+      return cx >= 0 && cz >= 0 && cx < GRID_W && cz < GRID_H ? cz * GRID_W + cx : null;
     };
+    this.rig.onTap = (x, z) => this.onTap(cellAt(x, z));
+    this.rig.onDrag = (x, z) => { const i = cellAt(x, z); return !!this.onPaint && i !== null && this.onPaint(i); };
     let last = performance.now();
     const loop = (now: number) => {
+      if (document.hidden) { last = now; this.raf = requestAnimationFrame(loop); return; }
       this.rig.update(Math.min(0.1, (now - last) / 1000));
       last = now;
       this.renderer.render(this.scene, this.rig.cam);
@@ -247,13 +253,16 @@ export class CityScene {
   }
 
   /** Tint plots: `free` = can build here, `reach` = inside the service radius, `sel` = selected. */
-  setHighlight(free: boolean, reach: Set<number>, sel: number | null) {
+  setHighlight(free: boolean, reach: Set<number>, sel: number | null, bad: Set<number>, heat: Map<number, number> | null) {
     const c = new THREE.Color();
     for (let i = 0; i < GRID_W * GRID_H; i++) {
       c.copy(this.plotColor);
       if (this.defs[i]) c.multiplyScalar(0.8);
       else if (free) c.lerp(new THREE.Color(0xfff2a8), 0.45);
       if (reach.has(i)) c.lerp(new THREE.Color(0x58b8ff), 0.55);
+      if (bad.has(i)) c.set(0xd8504a);
+      const h = heat?.get(i);
+      if (h !== undefined) c.setHSL(0.02 + h * 0.31, 0.8, 0.52);
       if (sel === i) c.set(0xffd24a);
       this.tiles.setColorAt(i, c);
     }

@@ -30,7 +30,7 @@ Three connected layers, all in real time with pause and speed control:
 2. **City** — where you build, attract people, recruit and equip.
 3. **Battle** — where armies fight.
 
-A campaign is won by capturing every rival capital, and lost when you hold no city.
+A campaign is won by holding 9 of the 14 cities or destroying every rival, and lost when you hold no city.
 
 ## 4. World map
 
@@ -99,8 +99,21 @@ A campaign is won by capturing every rival capital, and lost when you hold no ci
 - The campaign saves itself in the browser and continues on the same device.
 - Later: several save slots, export/import.
 
-## 11. First pass — what is in, what is not
+## 11. What is built
 
-**In:** the world map with 14 cities and 3 rivals; 3D city grid with 19 buildings; five races with appeal and migration; gold/food/ore; recruiting 11 unit types; weapon and armour tiers; four hero classes with levels, stats, items and eight abilities; real-time 3D battles with morale, flanking, charges and missiles; auto-resolve; rival AI with war and truce; autosave; win/lose.
+**First pass:** the world map with 14 cities and 3 rivals; 3D city grid; five races with appeal and migration; gold, food and ore; 11 unit types recruited from the population; weapon and armour tiers; four hero classes with levels, stats, items and eight abilities; real-time 3D battles with morale, flanking, charges and missiles; auto-resolve; autosave.
 
-**Not yet:** roads inside cities, diplomacy beyond war/truce, deployment phase, sieges with real walls, sound and music, tutorial, balance tuning, multiple saves.
+**Second pass:**
+- **Roads in cities**: buildings only work beside a road that leads to the gate. Tap or drag to lay road.
+- **Deployment**: place your regiments before the battle starts; make formations wider or deeper.
+- **Sieges**: walled cities have a real wall and a gate that must be battered down; defenders on the wall are sheltered and shoot further.
+- **Diplomacy**: relations with each rival, gifts, trade pacts, alliances, tribute, declaring war, buying a truce.
+- **Guided goals and advisor**: eight goals that teach the game, then a standing "next best step".
+- **Sound and music**, generated in the browser, with volume settings.
+- **Three save slots**.
+- **Settings**: music, sound, text size, screen shake.
+- **Win** by holding 9 of the 14 cities or breaking every rival.
+
+The review that drove the second pass is in [REVIEW.md](REVIEW.md).
+
+**Not yet:** neutral monster camps for heroes, sea routes and trade caravans, siege engines and flying units, hero skill trees, long-press tooltips, recorded audio, balance tuning from real play.

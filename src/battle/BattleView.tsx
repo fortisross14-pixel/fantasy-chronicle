@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ABILITIES, HERO_CLASSES } from '../game/data';
 import type { BattleOutcome } from '../game/state';
+import { reducedMotion, setMode, settings, sfx, type Sfx } from '../ui/audio';
 import { BattleRenderer } from './render';
 import { Battle, active, fighting, type BattleSetup, type BUnit } from './sim';
 
@@ -35,43 +36,70 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
   const hero = battle.heroOf(ps);
 
   const flash = (t: string) => { setMsg(t); window.setTimeout(() => setMsg((m) => (m === t ? '' : m)), 1800); };
+  const begin = (sp: number) => {
+    if (battle.deploying) { battle.begin(); sfx('horn'); }
+    setSpeed(sp);
+    setStarted(true);
+  };
 
   useEffect(() => {
+    setMode('battle');
     const r = new BattleRenderer(canvasRef.current!, battle);
+    r.shake = settings.shake && !reducedMotion();
     rendRef.current = r;
     r.rig.onTap = (x, z, ev) => {
       const L = live.current;
       if (L.casting !== null) {
         const err = battle.cast(ps, L.casting, x, z);
-        if (err) flash(err);
+        if (err) { flash(err); sfx('error'); }
         setCasting(null);
         return;
       }
       const u = battle.unitAt(x, z);
       if (u && u.side === ps) {
+        sfx('click');
         if (L.multi || ev.shiftKey || ev.ctrlKey) setSel(L.sel.includes(u.id) ? L.sel.filter((i) => i !== u.id) : [...L.sel, u.id]);
         else setSel([u.id]);
       } else if (L.sel.length) {
-        if (u && fighting(u)) battle.orderAttack(L.sel, u.id);
-        else battle.orderMove(L.sel, x, z);
+        if (battle.deploying) { battle.deployTo(L.sel, x, z); r.snap(); sfx('click'); }
+        else if (u && fighting(u)) { battle.orderAttack(L.sel, u.id); sfx('march'); }
+        else { battle.orderMove(L.sel, x, z); sfx('click'); }
       }
     };
-    let raf = 0, last = performance.now(), acc = 0, uiT = 0;
+    let raf = 0, last = performance.now(), acc = 0, uiT = 0, clashT = 0, volleyT = 0, wasOver = false;
     const loop = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      const simDt = dt * live.current.speed;
+      const simDt = document.hidden ? 0 : dt * live.current.speed;
       acc += simDt;
       while (acc >= 0.05) { battle.step(0.05); acc -= 0.05; }
-      r.selection = new Set(live.current.sel);
+      r.selection.clear();
+      for (const id of live.current.sel) r.selection.add(id);
       r.frame(dt, simDt);
+
+      // sound: queued events plus a clash texture that follows how much fighting there is
+      volleyT -= dt;
+      for (const s of battle.sounds) {
+        if (s === 'volley') { if (volleyT <= 0) { sfx('volley'); volleyT = 0.35; } }
+        else sfx(s as Sfx);
+      }
+      battle.sounds.length = 0;
+      clashT -= simDt;
+      if (clashT <= 0 && simDt > 0) {
+        let n = 0;
+        for (const u of battle.units) if (u.state === 'fight') n++;
+        if (n) sfx('clash', Math.min(1, 0.4 + n / 12));
+        clashT = n ? Math.max(0.07, 0.5 / n) + Math.random() * 0.08 : 0.3;
+      }
+      if (battle.winner !== null && !wasOver) { wasOver = true; sfx(battle.winner === ps ? 'victory' : 'defeat'); }
+
       uiT += dt;
       if (uiT > 0.2) { uiT = 0; setTick((n) => n + 1); }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     const key = (e: KeyboardEvent) => {
-      if (e.key === ' ') { e.preventDefault(); setSpeed((s) => (s ? 0 : 1)); setStarted(true); }
+      if (e.key === ' ') { e.preventDefault(); if (battle.deploying) begin(1); else setSpeed((s) => (s ? 0 : 1)); }
       if (e.key === 'Escape') { setSel([]); setCasting(null); }
       if ((e.key === 'a' && (e.ctrlKey || e.metaKey)) || e.key === 'Tab') { e.preventDefault(); setSel(battle.units.filter((u) => u.side === ps && fighting(u)).map((u) => u.id)); }
       if (e.key === '1') useAbility(0);
@@ -83,7 +111,7 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
   }, [battle]);
 
   const useAbility = (slot: number) => {
-    if (!hero?.hero || !active(hero)) return;
+    if (!hero?.hero || !active(hero) || battle.deploying) return;
     const ab = ABILITIES[HERO_CLASSES[hero.hero.cls].abilities[slot]];
     if (battle.cds[ps][slot] > 0) return;
     if (ab.target === 'self') { const err = battle.cast(ps, slot, hero.x, hero.z); if (err) flash(err); }
@@ -101,6 +129,9 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
     if (r && us.length) { r.rig.tx = us.reduce((a, u) => a + u.x, 0) / us.length; r.rig.tz = us.reduce((a, u) => a + u.z, 0) / us.length; }
   };
   const mm = Math.floor(battle.time / 60), ss = Math.floor(battle.time % 60);
+  const rig = rendRef.current?.rig;
+  const gate = battle.wallZ !== null ? battle.gateHp / battle.gateMax : null;
+  const attacking = ps === 0;
 
   return (
     <div className="battle">
@@ -113,16 +144,35 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
         </div>
         <div className="b-ctrl">
           <span className="b-time">{mm}:{String(ss).padStart(2, '0')}</span>
-          <button className={speed === 0 ? 'on' : ''} onClick={() => setSpeed(0)}>❚❚</button>
-          <button className={speed === 1 ? 'on' : ''} onClick={() => { setSpeed(1); setStarted(true); }}>▶</button>
-          <button className={speed === 2 ? 'on' : ''} onClick={() => { setSpeed(2); setStarted(true); }}>▶▶</button>
+          <button aria-label="Pause" className={speed === 0 ? 'on' : ''} onClick={() => setSpeed(0)}>❚❚</button>
+          <button aria-label="Play" className={speed === 1 ? 'on' : ''} onClick={() => begin(1)}>▶</button>
+          <button aria-label="Fast" className={speed === 2 ? 'on' : ''} onClick={() => begin(2)}>▶▶</button>
           <button className="danger" onClick={() => { if (window.confirm('Withdraw and concede the battle?')) battle.withdraw(); }}>Withdraw</button>
         </div>
       </div>
 
+      {gate !== null && !over && (
+        <div className="b-gate">
+          <span>{gate > 0 ? (attacking ? 'Break the gate: send troops to it' : 'The gate holds') : attacking ? 'The gate is down: charge through' : 'The gate has fallen: hold the breach'}</span>
+          <div className="meter"><u style={{ width: `${gate * 100}%`, background: gate > 0.5 ? '#62c98a' : '#e8c14a' }} /></div>
+        </div>
+      )}
+      {battle.deploying && !over && (
+        <div className="b-deploy">
+          <div><b>Deploy your army</b><span>Tap a regiment, then tap inside the blue zone to place it.</span></div>
+          <button className="primary" onClick={() => { begin(1); if (!sel.length) selectAll(); }}>Begin battle</button>
+        </div>
+      )}
       {msg && <div className="b-msg">{msg}</div>}
 
-      {hero?.hero && (
+      <div className="b-cam">
+        <button aria-label="Zoom in" onClick={() => rig?.zoomBy(0.8)}>＋</button>
+        <button aria-label="Zoom out" onClick={() => rig?.zoomBy(1.25)}>−</button>
+        <button aria-label="Turn left" onClick={() => rig?.turnBy(0.4)}>⟲</button>
+        <button aria-label="Turn right" onClick={() => rig?.turnBy(-0.4)}>⟳</button>
+      </div>
+
+      {hero?.hero && !battle.deploying && (
         <div className="b-abilities">
           {HERO_CLASSES[hero.hero.cls].abilities.map((id, slot) => {
             const ab = ABILITIES[id];
@@ -143,7 +193,12 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
         <div className="b-tools">
           <button onClick={selectAll}>All</button>
           <button className={multi ? 'on' : ''} onClick={() => setMulti(!multi)}>Multi</button>
-          <button onClick={() => battle.halt(sel)} disabled={!sel.length}>Halt</button>
+          <button onClick={() => battle.halt(sel)} disabled={!sel.length || battle.deploying}>Halt</button>
+        </div>
+        <div className="b-tools">
+          <button onClick={() => { battle.reform(sel, true); rendRef.current?.snap(); }} disabled={!sel.length}>Wider</button>
+          <button onClick={() => { battle.reform(sel, false); rendRef.current?.snap(); }} disabled={!sel.length}>Deeper</button>
+          <button onClick={() => setSel([])} disabled={!sel.length}>Clear</button>
         </div>
         <div className="b-cards">
           {mine.map((u) => {
@@ -170,16 +225,7 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
         </div>
       </div>
 
-      {!started && !over && (
-        <div className="b-overlay">
-          <div className="b-card">
-            <h2>{setup.siege ? `Assault on ${setup.place}` : `Battle of ${setup.place}`}</h2>
-            <p>Tap a regiment, then tap the ground to move or an enemy to attack.</p>
-            <p className="dim">Drag to look around · pinch or wheel to zoom · two fingers or Q/E to turn</p>
-            <button className="primary big" onClick={() => { setSpeed(1); setStarted(true); selectAll(); }}>Begin battle</button>
-          </div>
-        </div>
-      )}
+      {started && speed === 0 && !over && <div className="b-paused">Paused · you can still give orders</div>}
       {over && (
         <div className="b-overlay">
           <div className="b-card">
