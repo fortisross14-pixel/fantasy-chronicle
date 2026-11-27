@@ -1,9 +1,10 @@
 {
-  "name": "Fantasy Chronicle",
-  "short_name": "Chronicle",
-  "description": "Persistent fantasy world and career simulation.",
+  "name": "Citadels & Legions",
+  "short_name": "Citadels",
+  "description": "Fantasy city-builder with real-time battles and heroes.",
   "start_url": ".",
-  "display": "standalone",
+  "display": "fullscreen",
+  "orientation": "landscape",
   "background_color": "#071019",
   "theme_color": "#071019",
   "icons": [{"src":"app-icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]
