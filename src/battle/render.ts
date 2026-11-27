@@ -1,40 +1,15 @@
 // Low-poly battlefield renderer: instanced soldiers, banners, missiles and spell effects.
 import * as THREE from 'three';
-import { RACES, type RaceId, type UnitKind } from '../game/data';
 import { CameraRig, addLights, box, cone, cyl, lowPolyMat, makeRenderer, merge } from '../ui/three-util';
+import { corpseModel, heroKey, soldierMaterial, soldierModel } from './models';
 import { FIELD_D, FIELD_W, active, unitDepth, unitWidth, type BUnit, type Battle } from './sim';
 
 export function groundH(x: number, z: number): number {
   return 2.2 * Math.sin(x / 55) * Math.cos(z / 48) + 1.4 * Math.sin((x + z) / 31) + 0.8 * Math.cos((x - z * 1.3) / 19);
 }
 
-const STEEL = 0xb9bcc4, WOOD = 0x8a6238, CLOTH = 0xffffff, DARK = 0x9a9a9a;
-
-function soldierGeo(kind: UnitKind): THREE.BufferGeometry {
-  if (kind === 'cav') {
-    return merge([
-      box(0.62, 0.62, 1.7, 0, 0.62, 0, 0x8d6a4a), // horse body
-      box(0.34, 0.7, 0.42, 0, 1.0, 0.95, 0x8d6a4a, 0, -0.5), // neck
-      box(0.3, 0.3, 0.55, 0, 1.55, 1.25, 0x7a5a3e), // head
-      box(0.16, 0.62, 0.16, -0.2, 0, 0.65, 0x6d4f37), box(0.16, 0.62, 0.16, 0.2, 0, 0.65, 0x6d4f37),
-      box(0.16, 0.62, 0.16, -0.2, 0, -0.65, 0x6d4f37), box(0.16, 0.62, 0.16, 0.2, 0, -0.65, 0x6d4f37),
-      box(0.56, 0.8, 0.4, 0, 1.24, -0.1, CLOTH), // rider
-      box(0.07, 0.07, 2.6, 0.42, 1.6, 0.6, WOOD), // lance
-      box(0.1, 0.5, 0.42, -0.38, 1.3, 0, DARK),
-    ]);
-  }
-  const base = [
-    box(0.2, 0.42, 0.24, -0.14, 0, 0, 0x5a5048), box(0.2, 0.42, 0.24, 0.14, 0, 0, 0x5a5048), // legs
-    box(0.58, 0.72, 0.36, 0, 0.42, 0, CLOTH), // torso
-  ];
-  if (kind === 'sword') base.push(box(0.08, 0.85, 0.08, 0.4, 0.75, 0.2, STEEL, 0, 0.5), box(0.1, 0.56, 0.46, -0.38, 0.5, 0.1, DARK));
-  if (kind === 'spear') base.push(box(0.07, 2.5, 0.07, 0.4, 0.2, 0.25, WOOD, 0, 0.22), box(0.1, 0.5, 0.42, -0.38, 0.5, 0.1, DARK));
-  if (kind === 'bow') base.push(box(0.06, 1.05, 0.06, -0.36, 0.45, 0.3, WOOD), box(0.16, 0.5, 0.16, 0.12, 0.6, -0.26, 0x6b4a2c));
-  return merge(base);
-}
-
-const KINDS: UnitKind[] = ['sword', 'spear', 'bow', 'cav'];
-const HEAD_Y: Record<UnitKind, number> = { sword: 1.16, spear: 1.16, bow: 1.16, cav: 2.06 };
+interface Squad { mesh: THREE.InstancedMesh; far: THREE.InstancedMesh; anim: THREE.InstancedBufferAttribute; n: number }
+const modelKey = (u: BUnit) => (u.isHero && u.hero ? heroKey(u.hero.cls) : u.src?.unit ?? 'footmen');
 
 interface Troop { x: Float32Array; z: Float32Array; n: number }
 interface Banner { g: THREE.Group; flag: THREE.Mesh; bar: THREE.Mesh; sel: THREE.Mesh; flagMat: THREE.MeshBasicMaterial; barMat: THREE.MeshBasicMaterial }
@@ -47,8 +22,8 @@ export class BattleRenderer {
   selection = new Set<number>();
   private renderer: THREE.WebGLRenderer;
   private disposeR: () => void;
-  private bodies = {} as Record<UnitKind, THREE.InstancedMesh>;
-  private heads: THREE.InstancedMesh;
+  private squads = new Map<string, Squad>();
+  private blobs: THREE.InstancedMesh;
   private corpses: THREE.InstancedMesh;
   private corpseN = 0;
   private arrowsMesh: THREE.InstancedMesh;
@@ -76,27 +51,42 @@ export class BattleRenderer {
     this.scene.fog = new THREE.Fog(0xa9cbe6, 420, 1100);
     addLights(this.scene);
     this.colors = [new THREE.Color(battle.setup.sides[0].color), new THREE.Color(battle.setup.sides[1].color)];
-    for (const c of this.colors) c.lerp(new THREE.Color(0xffffff), 0.12);
+    for (const c of this.colors) { const h = { h: 0, s: 0, l: 0 }; c.getHSL(h); c.setHSL(h.h, Math.min(1, h.s * 1.15), Math.min(0.62, h.l * 1.12)); }
     this.buildTerrain();
 
-    const total: Record<UnitKind, number> = { sword: 0, spear: 0, bow: 0, cav: 0 };
-    for (const u of battle.units) total[u.kind] += u.maxMen;
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    for (const k of KINDS) {
-      const m = new THREE.InstancedMesh(soldierGeo(k), mat, Math.max(1, total[k]));
+    // one instanced mesh per unit type on the field
+    const total = new Map<string, number>();
+    let all = 0;
+    for (const u of battle.units) { total.set(modelKey(u), (total.get(modelKey(u)) ?? 0) + u.maxMen); all += u.maxMen; }
+    const mat = soldierMaterial();
+    for (const [key, n] of total) {
+      const geo = soldierModel(key).clone();
+      const anim = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2);
+      anim.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('iAnim', anim);
+      const m = new THREE.InstancedMesh(geo, mat, n);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.frustumCulled = false;
       m.setColorAt(0, this.tmpC.set(0xffffff));
-      this.bodies[k] = m;
-      this.scene.add(m);
+      // the far model shares the same per-soldier data, so switching detail costs nothing
+      const farGeo = soldierModel(key, true).clone();
+      farGeo.setAttribute('iAnim', anim);
+      const far = new THREE.InstancedMesh(farGeo, mat, n);
+      far.instanceMatrix = m.instanceMatrix;
+      far.instanceColor = m.instanceColor;
+      far.frustumCulled = false;
+      this.squads.set(key, { mesh: m, far, anim, n: 0 });
+      this.scene.add(m, far);
     }
-    const all = total.sword + total.spear + total.bow + total.cav;
-    this.heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 0.36, 0.36), new THREE.MeshLambertMaterial({ flatShading: true }), Math.max(1, all));
-    this.heads.frustumCulled = false;
-    this.heads.setColorAt(0, this.tmpC.set(0xffffff));
-    this.scene.add(this.heads);
+    // a soft dark blob under every soldier grounds the armies on the terrain
+    const blobGeo = new THREE.CircleGeometry(0.5, 7);
+    blobGeo.rotateX(-Math.PI / 2);
+    this.blobs = new THREE.InstancedMesh(blobGeo, new THREE.MeshBasicMaterial({ color: 0x0c1a08, transparent: true, opacity: 0.3, depthWrite: false }), Math.max(1, all));
+    this.blobs.frustumCulled = false;
+    this.blobs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(this.blobs);
 
-    this.corpses = new THREE.InstancedMesh(new THREE.BoxGeometry(0.55, 0.22, 1.2), new THREE.MeshLambertMaterial({ flatShading: true }), 1600);
+    this.corpses = new THREE.InstancedMesh(corpseModel(), mat, 1600);
     this.corpses.count = 0;
     this.corpses.frustumCulled = false;
     this.corpses.setColorAt(0, this.tmpC.set(0xffffff));
@@ -201,7 +191,7 @@ export class BattleRenderer {
       this.scene.add(this.gate);
     }
     const zn = this.battle.zone(this.battle.playerSide);
-    this.zoneMesh = new THREE.Mesh(new THREE.PlaneGeometry(zn.x1 - zn.x0, zn.z1 - zn.z0), new THREE.MeshBasicMaterial({ color: 0x4f9dff, transparent: true, opacity: 0.16, depthWrite: false }));
+    this.zoneMesh = new THREE.Mesh(new THREE.PlaneGeometry(zn.x1 - zn.x0, zn.z1 - zn.z0), new THREE.MeshBasicMaterial({ color: 0x4f9dff, transparent: true, opacity: 0.07, depthWrite: false }));
     this.zoneMesh.rotation.x = -Math.PI / 2;
     this.zoneMesh.position.set((zn.x0 + zn.x1) / 2, 3.2, (zn.z0 + zn.z1) / 2);
     this.scene.add(this.zoneMesh);
@@ -308,20 +298,21 @@ export class BattleRenderer {
       }
     }
     this.drainFx();
-    const idx: Record<UnitKind, number> = { sword: 0, spear: 0, bow: 0, cav: 0 };
-    let hi = 0;
+    for (const q of this.squads.values()) q.n = 0;
+    let bi = 0;
     const d = this.dummy;
-    const headArr = this.heads.instanceMatrix.array as Float32Array;
+    const blobArr = this.blobs.instanceMatrix.array as Float32Array;
     const camQ = this.rig.cam.quaternion;
 
     for (const u of this.battle.units) {
       const tr = this.troops.get(u.id)!;
       const bn = this.banners.get(u.id)!;
       const men = active(u) ? u.men : 0;
-      const mesh = this.bodies[u.kind];
-      const arr = mesh.instanceMatrix.array as Float32Array;
-      const colArr = mesh.instanceColor!.array as Float32Array;
-      const headCol = this.heads.instanceColor!.array as Float32Array;
+      const squad = this.squads.get(modelKey(u))!;
+      const arr = squad.mesh.instanceMatrix.array as Float32Array;
+      const colArr = squad.mesh.instanceColor!.array as Float32Array;
+      const animArr = squad.anim.array as Float32Array;
+      const cav = u.kind === 'cav';
       const fs = Math.sin(u.face), fc = Math.cos(u.face);
       const files = Math.min(u.files, Math.max(1, men));
       const rows = Math.ceil(men / files);
@@ -336,7 +327,7 @@ export class BattleRenderer {
           d.scale.setScalar(u.scale);
           d.updateMatrix();
           this.corpses.setMatrixAt(ci, d.matrix);
-          this.corpses.setColorAt(ci, this.tmpC.copy(this.colors[u.side]).multiplyScalar(0.45));
+          this.corpses.setColorAt(ci, this.tmpC.copy(this.colors[u.side]).multiplyScalar(0.6));
           this.corpseN++;
         }
         this.corpses.count = Math.min(1600, this.corpseN);
@@ -345,12 +336,11 @@ export class BattleRenderer {
       }
 
       const side = this.colors[u.side];
-      const shade = u.isHero ? 1 : 0.82 + ((u.id * 37) % 10) * 0.03;
-      const skin = this.tmpC.set(u.isHero ? 0xf2c9a0 : RACES[u.race as RaceId].skin);
-      const sr = skin.r, sg = skin.g, sb = skin.b;
+      const shade = u.isHero ? 1.1 : 0.92 + ((u.id * 37) % 10) * 0.025;
       const vmax = (u.speed * 1.9 + 3) * simDt;
       const s = u.scale;
-      const hy = HEAD_Y[u.kind] * s;
+      const stride = cav ? 13 : rout ? 14 : 10, reach = cav ? 0.55 : 0.75;
+      const drawn = u.range > 0 && !fight && u.reload > 2.4;
 
       for (let i = 0; i < men; i++) {
         const row = Math.floor(i / files), col = i % files;
@@ -367,21 +357,23 @@ export class BattleRenderer {
           if (dist > 0.01) { const k = Math.min(1, vmax / dist); x += dx * k; z += dz * k; }
         }
         tr.x[i] = x; tr.z[i] = z;
-        const y = groundH(x, z) + (u.moving ? Math.abs(Math.sin(t * 9 + i)) * 0.16 : fight && row < 2 ? Math.abs(Math.sin(t * 7 + i * 3)) * 0.12 : 0);
-        const o = idx[u.kind]++ * 16;
+        const y0 = groundH(x, z);
+        const y = y0 + (u.moving ? Math.abs(Math.sin(t * stride + i * 1.3)) * 0.07 : fight && row < 2 ? Math.abs(Math.sin(t * 7 + i * 3)) * 0.12 : 0);
+        const si = squad.n++;
+        const o = si * 16;
         arr[o] = s * fc; arr[o + 1] = 0; arr[o + 2] = -s * fs; arr[o + 3] = 0;
         arr[o + 4] = 0; arr[o + 5] = s; arr[o + 6] = 0; arr[o + 7] = 0;
         arr[o + 8] = s * fs; arr[o + 9] = 0; arr[o + 10] = s * fc; arr[o + 11] = 0;
         arr[o + 12] = x; arr[o + 13] = y; arr[o + 14] = z; arr[o + 15] = 1;
-        const co = (o / 16) * 3;
+        const co = si * 3;
         colArr[co] = side.r * shade; colArr[co + 1] = side.g * shade; colArr[co + 2] = side.b * shade;
-        const ho = hi * 16;
-        headArr[ho] = s * fc; headArr[ho + 1] = 0; headArr[ho + 2] = -s * fs; headArr[ho + 3] = 0;
-        headArr[ho + 4] = 0; headArr[ho + 5] = s; headArr[ho + 6] = 0; headArr[ho + 7] = 0;
-        headArr[ho + 8] = s * fs; headArr[ho + 9] = 0; headArr[ho + 10] = s * fc; headArr[ho + 11] = 0;
-        headArr[ho + 12] = x + (u.kind === 'cav' ? -fs * 0.1 * s : 0); headArr[ho + 13] = y + hy + 0.18 * s; headArr[ho + 14] = z; headArr[ho + 15] = 1;
-        headCol[hi * 3] = sr; headCol[hi * 3 + 1] = sg; headCol[hi * 3 + 2] = sb;
-        hi++;
+        animArr[si * 2] = u.moving ? Math.sin(t * stride + i * 1.3) * reach : 0;
+        animArr[si * 2 + 1] = fight && row < 2 ? Math.max(0, Math.sin(t * 6 + i * 2.1)) * (cav ? 0.5 : 1.5) : drawn ? 1.1 : 0;
+        const bs = s * (cav ? 1.9 : 1), bo = bi++ * 16;
+        blobArr[bo] = bs; blobArr[bo + 1] = 0; blobArr[bo + 2] = 0; blobArr[bo + 3] = 0;
+        blobArr[bo + 4] = 0; blobArr[bo + 5] = 1; blobArr[bo + 6] = 0; blobArr[bo + 7] = 0;
+        blobArr[bo + 8] = 0; blobArr[bo + 9] = 0; blobArr[bo + 10] = bs; blobArr[bo + 11] = 0;
+        blobArr[bo + 12] = x; blobArr[bo + 13] = y0 + 0.12; blobArr[bo + 14] = z; blobArr[bo + 15] = 1;
       }
       tr.n = men;
 
@@ -411,15 +403,16 @@ export class BattleRenderer {
         }
       }
     }
-    for (const k of KINDS) {
-      const m = this.bodies[k];
-      m.count = idx[k];
-      m.instanceMatrix.needsUpdate = true;
-      m.instanceColor!.needsUpdate = true;
+    for (const q of this.squads.values()) {
+      const near = this.rig.dist < 105;
+      q.mesh.visible = near; q.far.visible = !near;
+      q.mesh.count = q.n; q.far.count = q.n;
+      q.mesh.instanceMatrix.needsUpdate = true;
+      q.mesh.instanceColor!.needsUpdate = true;
+      q.anim.needsUpdate = true;
     }
-    this.heads.count = hi;
-    this.heads.instanceMatrix.needsUpdate = true;
-    this.heads.instanceColor!.needsUpdate = true;
+    this.blobs.count = bi;
+    this.blobs.instanceMatrix.needsUpdate = true;
 
     // missiles
     let an = 0;

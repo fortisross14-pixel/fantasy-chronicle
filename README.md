@@ -2,7 +2,7 @@
 
 A fantasy city-builder, real-time strategy and hero RPG in the browser. Build a city the races want to live in, turn its people into armies you equip yourself, and lead them with heroes into real-time battles with thousands of low-poly soldiers.
 
-Made for tablets (landscape) and laptops. Not for phones.
+Made for tablets (landscape) and laptops. Not for phones. It can be installed to the home screen and played offline after the first visit.
 
 - **Requirements and roadmap:** [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
 - **Fun and navigation review:** [docs/REVIEW.md](docs/REVIEW.md)

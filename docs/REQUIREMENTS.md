@@ -116,4 +116,13 @@ A campaign is won by holding 9 of the 14 cities or destroying every rival, and l
 
 The review that drove the second pass is in [REVIEW.md](REVIEW.md).
 
+**Third pass (models and install):**
+- **Soldiers**: a distinct low-poly model for each of the 12 unit types and 4 hero classes (helmets, shields, beards, tusks, mounts, capes). Faction colour only on cloth and shields; skin, steel and leather keep their own colours.
+- **Animation**: legs stride when marching, weapon arms strike in melee, archers draw. Done per soldier on the graphics card, so thousands can animate.
+- **Grounding**: a soft shadow under every soldier; a simpler model is swapped in when the camera is far away.
+- **Buildings**: every building rebuilt with gabled roofs, doors, lit windows, timber frames and props; cobbled roads; real shadows in the city; townsfolk walking the roads.
+- **Installable**: app icons, offline support and an install button, so it can sit on a tablet home screen.
+
+Models are generated in code rather than in Blender: it keeps the download tiny and lets every soldier animate without a skeleton.
+
 **Not yet:** neutral monster camps for heroes, sea routes and trade caravans, siege engines and flying units, hero skill trees, long-press tooltips, recorded audio, balance tuning from real play.

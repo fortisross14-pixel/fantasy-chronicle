@@ -31,11 +31,12 @@ export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 export const lowPolyMat = () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 
-export function addLights(scene: THREE.Scene) {
-  scene.add(new THREE.HemisphereLight(0xdfeaff, 0x55503a, 1.25));
-  const sun = new THREE.DirectionalLight(0xfff1d6, 1.9);
-  sun.position.set(-60, 120, -40);
+export function addLights(scene: THREE.Scene): THREE.DirectionalLight {
+  scene.add(new THREE.HemisphereLight(0xe6f0ff, 0x6b6048, 1.05));
+  const sun = new THREE.DirectionalLight(0xfff0d0, 2.5);
+  sun.position.set(-90, 130, -70);
   scene.add(sun);
+  return sun;
 }
 
 export interface RigOpts { x?: number; z?: number; dist?: number; yaw?: number; pitch?: number; minDist?: number; maxDist?: number; bounds?: number; boundsZ?: number }

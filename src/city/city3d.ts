@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { GRID_H, GRID_W, type Biome } from '../game/data';
 import type { Building } from '../game/state';
-import { CameraRig, addLights, box, cone, cyl, gem, lowPolyMat, makeRenderer, merge } from '../ui/three-util';
+import { CameraRig, addLights, box, cone, cyl, lowPolyMat, makeRenderer, merge } from '../ui/three-util';
+import { buildingModel } from './buildings';
 
 const P = 10;
 const cellX = (i: number) => ((i % GRID_W) - (GRID_W - 1) / 2) * P;
@@ -19,118 +20,7 @@ const BIOME: Record<Biome, { ground: number; plot: number; sky: number; tree: nu
   coast: { ground: 0x86ad62, plot: 0x9cbf70, sky: 0xa6d2ea, tree: 0x3f8048, trees: 70, peaks: 0 },
 };
 
-const W = 0xe9dcc0, RED = 0xa8483a, STONE = 0x9a9a98, DSTONE = 0x6f7075, TIMBER = 0x7a5534, THATCH = 0xc9a24e, LEAF = 0x3f8a48, DLEAF = 0x2d6b3a;
-
-const MODELS: Record<string, () => THREE.BufferGeometry[]> = {
-  road: () => [box(P, 0.3, P, 0, 0, 0, 0xa3977f), box(P * 0.5, 0.34, P * 0.5, 0, 0, 0, 0xb3a78e)],
-  cottage: () => [
-    box(3.4, 2.2, 3, -2, 0, -1.6, W), cone(3, 2, -2, 2.2, -1.6, RED), box(3, 2, 3.2, 2, 0, 1.4, W), cone(2.9, 1.9, 2, 2, 1.4, 0x8c5a3a),
-    box(2.6, 1.8, 2.6, 2.2, 0, -2.4, 0xd9c7a2), cone(2.4, 1.6, 2.2, 1.8, -2.4, RED), box(0.5, 1.2, 0.5, -3, 2.4, -1.6, DSTONE), box(3, 0.15, 2.4, -2, 0, 2.4, 0x7fa650),
-  ],
-  treehouse: () => [
-    cyl(0.7, 5, -1.8, 0, -1, TIMBER, 6), cone(3.4, 4.4, -1.8, 4, -1, DLEAF, 7, 0), cone(2.5, 3.4, -1.8, 6.6, -1, LEAF, 7, 0.4), box(2, 1.3, 2, -1.8, 2.6, -1, 0xd8c08a),
-    cyl(0.6, 4, 2.2, 0, 1.8, TIMBER, 6), cone(2.9, 4, 2.2, 3.2, 1.8, LEAF, 7, 0), cone(2, 3, 2.2, 5.6, 1.8, 0x58a860, 7, 0.4), box(1.7, 1.1, 1.7, 2.2, 2, 1.8, 0xd8c08a),
-    cone(1.6, 2.6, 2.8, 0, -2.8, DLEAF, 6, 0),
-  ],
-  stonehall: () => [
-    box(7, 3, 5, 0, 0, 0, STONE), box(7.6, 0.7, 5.6, 0, 3, 0, DSTONE), cone(4.6, 1.8, 0, 3.7, 0, 0x5d6068, 4, Math.PI / 4), box(1.4, 2, 0.4, 0, 0, 2.6, 0x4a3524),
-    box(1, 2.4, 1, 2.6, 3.4, -1.4, DSTONE), box(1.2, 1.2, 1.2, -3.2, 0, 3, 0x8a8c90),
-  ],
-  longhouse: () => [
-    box(7.4, 2, 3.4, 0, 0, 0, 0x6e4a2e), part2(7.8, 2.2, 0, 2, 0, 0x7c3a2c), cone(0.3, 1.8, -3.9, 2.2, 0, 0xf0ead8, 5, 0), cone(0.3, 1.8, 3.9, 2.2, 0, 0xf0ead8, 5, 0),
-    box(0.3, 2.6, 0.3, -3, 0, 2.8, TIMBER), box(0.3, 2.6, 0.3, 3, 0, 2.8, TIMBER), gem(0.6, -3, 3, 2.8, 0xd8d2c0), gem(0.6, 3, 3, 2.8, 0xd8d2c0), cyl(0.9, 0.3, 0, 0, 3.2, 0x3a3230, 7),
-  ],
-  burrow: () => [
-    cone(2.6, 2, -2, 0, -1.6, 0x6f8a45, 7, 0), box(0.9, 1, 0.5, -2, 0, 0.5, 0x3a2a1c), cone(2.2, 1.7, 2, 0, -2, 0x7d9550, 7, 0), box(0.8, 0.9, 0.5, 2, 0, -0.2, 0x3a2a1c),
-    cone(2.4, 1.9, 1.2, 0, 2.2, 0x66803f, 7, 0), box(0.8, 0.9, 0.5, -0.6, 0, 2.6, 0x3a2a1c), box(0.2, 1.6, 0.2, -3.2, 0, 2.6, TIMBER), box(0.9, 0.6, 0.1, -3.2, 1.4, 2.6, 0xc8b040),
-  ],
-  tavern: () => [
-    box(5.4, 3, 4.4, 0, 0, 0, 0xd8c79e), box(5.6, 0.3, 4.6, 0, 1.5, 0, TIMBER), cone(4.4, 2.8, 0, 3, 0, 0xc06a2c), box(0.8, 1.6, 0.8, 1.6, 3.8, -0.8, DSTONE),
-    box(0.2, 3, 0.2, -3.4, 0, 2.6, TIMBER), box(1.2, 0.8, 0.12, -2.9, 2.2, 2.6, 0xd8a83a), cyl(0.6, 0.9, 3.4, 0, 2.8, 0x8a5a30, 7), cyl(0.6, 0.9, 2.4, 0, 3.4, 0x8a5a30, 7),
-  ],
-  temple: () => [
-    box(4.6, 4, 6.4, 0, 0, 0, 0xf1ede2), cone(3.6, 2.2, 0, 4, 0.8, 0x4a6da0), box(2, 7, 2, 0, 0, -2.4, 0xe6e0d0), cone(1.8, 3.6, 0, 7, -2.4, 0xd8b23a),
-    box(6, 0.4, 7.6, 0, 0, 0, STONE), cyl(0.3, 3, -2.6, 0.4, 3.4, 0xf1ede2, 6), cyl(0.3, 3, 2.6, 0.4, 3.4, 0xf1ede2, 6),
-  ],
-  grove: () => [
-    cyl(2.4, 0.3, 0, 0, 0, 0x8fb3c8, 10), cyl(2, 0.36, 0, 0, 0, 0x6fd0f0, 10), cone(1.6, 4.4, -3, 0, -3, DLEAF, 6, 0), cone(1.7, 5, 3, 0, -2.8, LEAF, 6, 0),
-    cone(1.5, 4, -3, 0, 3, LEAF, 6, 0), cone(1.6, 4.6, 3.1, 0, 3, DLEAF, 6, 0), gem(0.7, 0, 2.2, 0, 0xcff6ff), box(0.5, 1.6, 0.5, 0, 0.3, 0, 0xdfe6ea),
-  ],
-  arena: () => [
-    cyl(4.2, 1.8, 0, 0, 0, 0xb09a72, 10), cyl(3.2, 1.9, 0, 0, 0, 0x8a5a3c, 10), cyl(3.2, 0.5, 0, 1.45, 0, 0xd9c08a, 10),
-    box(0.4, 3.6, 0.4, -4, 0, -4, TIMBER), box(0.4, 3.6, 0.4, 4, 0, -4, TIMBER), box(0.4, 3.6, 0.4, -4, 0, 4, TIMBER), box(0.4, 3.6, 0.4, 4, 0, 4, TIMBER),
-    box(1.4, 0.9, 0.1, -4, 2.6, -4, RED), box(1.4, 0.9, 0.1, 4, 2.6, 4, RED),
-  ],
-  magetower: () => [
-    cyl(2, 8, 0, 0, 0, 0x7a6aa8, 7, 1.5), cyl(2.3, 1, 0, 8, 0, 0x5d4f8a, 7), cone(2.6, 3.6, 0, 9, 0, 0x3d5fb0, 7, 0), gem(0.8, 0, 14, 0, 0x9ff0ff),
-    box(2.4, 2, 2.4, 2.8, 0, 2, 0xa79ac8), cone(2, 1.6, 2.8, 2, 2, 0x3d5fb0),
-  ],
-  market: () => [
-    box(2.6, 1.2, 2, -2.4, 0, -2, TIMBER), cone(2.4, 1.6, -2.4, 2.2, -2, 0xd04a3a), box(2.6, 1.2, 2, 2.4, 0, -2, TIMBER), cone(2.4, 1.6, 2.4, 2.2, -2, 0x3a7fd0),
-    box(2.6, 1.2, 2, 0, 0, 2.2, TIMBER), cone(2.4, 1.6, 0, 2.2, 2.2, 0xe0b83a), box(0.9, 0.8, 0.9, -3.2, 0, 2.6, 0xb08a50), box(0.9, 0.8, 0.9, 3.2, 0, 2.4, 0xb08a50),
-    ...[-3.4, -1.4, 1.4, 3.4].map((x) => box(0.16, 2.2, 0.16, x, 0, -1.1, 0x5a4030)),
-  ],
-  farm: () => [
-    box(8.6, 0.25, 4, 0, 0, 2.2, 0xd9c04a), ...[-3.5, -2.1, -0.7, 0.7, 2.1, 3.5].map((x) => box(0.5, 0.5, 3.8, x, 0.2, 2.2, 0xb8a030)),
-    box(3.2, 2.4, 2.8, -2.4, 0, -2.4, 0xa8483a), cone(2.8, 1.6, -2.4, 2.4, -2.4, 0x6a3a2c), cyl(1, 3.4, 2.4, 0, -2.6, 0xcfc6b0, 7), cone(1.2, 1.2, 2.4, 3.4, -2.6, 0x8a5a3a, 7, 0),
-  ],
-  mine: () => [
-    cone(4.4, 6, 0, 0, -1.2, 0x7b7d82, 6, 0.3), cone(2.8, 3.8, 2.8, 0, 1, 0x8d8f94, 5, 0.9), box(1.8, 1.9, 1.2, -0.6, 0, 2.2, 0x2a2420), box(2.2, 0.3, 1.4, -0.6, 1.9, 2.2, TIMBER),
-    box(1.3, 0.8, 0.9, -3, 0.2, 3.2, 0x5a4a3a), gem(0.5, -3, 1.3, 3.2, 0xc8d0e0), box(0.2, 0.2, 3.4, -1.8, 0, 3.4, 0x4a4038),
-  ],
-  barracks: () => [
-    box(7, 2.6, 4.4, 0, 0, -1, 0x7d8894), box(7.4, 0.5, 4.8, 0, 2.6, -1, 0x5a646e), ...[-3, -1, 1, 3].map((x) => box(0.8, 0.6, 0.8, x, 3.1, -3, 0x5a646e)),
-    box(0.2, 4.4, 0.2, -3.6, 0, 2.8, TIMBER), box(1.6, 1, 0.1, -2.7, 3.2, 2.8, 0x3a6fd0), box(0.3, 1.6, 0.3, 1, 0, 3, TIMBER), box(1, 0.3, 0.3, 1, 1.1, 3, TIMBER),
-    box(0.3, 1.6, 0.3, 3, 0, 3, TIMBER), box(1, 0.3, 0.3, 3, 1.1, 3, TIMBER),
-  ],
-  range: () => [
-    box(3.6, 2.2, 2.6, -2.4, 0, -2.6, 0xc8b48a), cone(3, 1.4, -2.4, 2.2, -2.6, 0x4f7a4a), ...[-1.2, 1.2, 3.4].map((x) => box(0.2, 1.6, 0.2, x, 0, 3.2, TIMBER)),
-    ...[-1.2, 1.2, 3.4].map((x) => part3(x, 0xf0ead8)), ...[-1.2, 1.2, 3.4].map((x) => part3(x, 0xd04a3a, 0.45, 0.16)), box(8.4, 0.12, 0.3, 0, 0, -0.6, 0x9a8460),
-  ],
-  stables: () => [
-    box(7, 2.2, 3.4, 0, 0, -2, 0x8a6238), cone(5, 1.8, 0, 2.2, -2, THATCH, 4, Math.PI / 4), box(1.2, 1.5, 0.3, -2, 0, -0.2, 0x3a2a1c), box(1.2, 1.5, 0.3, 2, 0, -0.2, 0x3a2a1c),
-    box(8, 0.2, 0.2, 0, 1, 3.6, TIMBER), box(0.2, 0.2, 4, -4, 1, 1.6, TIMBER), box(0.2, 0.2, 4, 4, 1, 1.6, TIMBER), ...[-4, -2, 0, 2, 4].map((x) => box(0.3, 1.3, 0.3, x, 0, 3.6, TIMBER)),
-    box(0.7, 0.8, 1.6, 1, 0.7, 1.8, 0x8d6a4a), box(0.4, 0.8, 0.5, 1, 1.3, 2.6, 0x8d6a4a),
-  ],
-  forge: () => [
-    box(4.6, 3, 4.2, -0.8, 0, -0.6, 0x55504c), cone(3.8, 1.8, -0.8, 3, -0.6, 0x3a3634), box(1.3, 6, 1.3, 1.8, 0, -2, 0x6a625c), box(1.6, 0.5, 1.6, 1.8, 6, -2, 0x3a3634),
-    box(1.6, 1.2, 0.3, -0.8, 0.3, 1.6, 0xff8a2a), box(1.4, 0.7, 0.9, 3, 0, 2.4, 0x3a3a40), box(0.8, 0.4, 1.4, 3, 0.7, 2.4, 0x55555c),
-  ],
-  runesmith: () => [
-    box(5, 3.4, 5, 0, 0, 0, 0x4a5568), box(5.6, 0.6, 5.6, 0, 3.4, 0, 0x364052), cone(3.6, 2.4, 0, 4, 0, 0x2c3a52), gem(1, 0, 8, 0, 0x5ff0ff),
-    box(0.5, 2.6, 0.5, -3.4, 0, 3.4, 0x364052), gem(0.5, -3.4, 3.3, 3.4, 0x5ff0ff), box(0.5, 2.6, 0.5, 3.4, 0, 3.4, 0x364052), gem(0.5, 3.4, 3.3, 3.4, 0x5ff0ff), box(1.6, 0.2, 0.3, 0, 1.6, 2.6, 0x5ff0ff),
-  ],
-  walls: () => [
-    box(5, 7, 5, 0, 0, 0, STONE), box(5.8, 1, 5.8, 0, 7, 0, DSTONE), ...[-2.2, 2.2].flatMap((x) => [-2.2, 2.2].map((z) => box(1.2, 1, 1.2, x, 8, z, DSTONE))),
-    box(2, 3, 0.4, 0, 0, 2.6, 0x4a3524), box(0.2, 3, 0.2, 0, 8, 0, TIMBER), box(1.8, 1.1, 0.1, 0.9, 10, 0, 0x3a6fd0),
-  ],
-};
-
-// a ridge roof and archery targets need rotations the simple helpers do not cover
-function part2(w: number, h: number, x: number, y: number, z: number, color: number): THREE.BufferGeometry {
-  const g = cone(1, h, 0, 0, 0, color, 4, Math.PI / 4);
-  g.scale(w / 1.414, 1, 4 / 1.414);
-  g.translate(x, y, z);
-  return g;
-}
-function part3(x: number, color: number, r = 0.9, d = 0.12): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(r, r, d, 10);
-  g.rotateX(Math.PI / 2);
-  g.translate(x, 1.9, 3.2 + d);
-  const c = new THREE.Color(color);
-  const n = g.attributes.position.count;
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  return g;
-}
-
-const geoCache = new Map<string, THREE.BufferGeometry>();
-function modelOf(def: string): THREE.BufferGeometry {
-  let g = geoCache.get(def);
-  if (!g) { g = merge((MODELS[def] ?? MODELS.cottage)()); geoCache.set(def, g); }
-  return g;
-}
+const STONE = 0xa4a29c, DSTONE = 0x74767c, RED = 0xb0503c;
 
 export class CityScene {
   rig: CameraRig;
@@ -147,6 +37,10 @@ export class CityScene {
   private wall: THREE.Mesh | null = null;
   private raf = 0;
   private plotColor: THREE.Color;
+  private walkers!: THREE.InstancedMesh;
+  private roads: number[] = [];
+  private folk: { a: number; b: number; k: number; v: number; side: number }[] = [];
+  private pop = 0;
 
   constructor(canvas: HTMLCanvasElement, biome: Biome) {
     const b = BIOME[biome];
@@ -157,11 +51,22 @@ export class CityScene {
     this.disposeR = r.dispose;
     this.scene.background = new THREE.Color(b.sky);
     this.scene.fog = new THREE.Fog(b.sky, 260, 620);
-    addLights(this.scene);
+    const sun = addLights(this.scene);
+    // the city is small enough for real shadows
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = -95; sc.right = 95; sc.top = 80; sc.bottom = -80; sc.near = 10; sc.far = 420;
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.5;
+    this.mat.side = THREE.DoubleSide;
 
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), new THREE.MeshLambertMaterial({ color: b.ground }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.3;
+    ground.receiveShadow = true;
     this.scene.add(ground);
     if (biome === 'coast') {
       const sea = new THREE.Mesh(new THREE.PlaneGeometry(1400, 500), new THREE.MeshLambertMaterial({ color: 0x3f8fc4 }));
@@ -178,6 +83,7 @@ export class CityScene {
       this.tiles.setMatrixAt(i, d.matrix);
       this.tiles.setColorAt(i, this.plotColor);
     }
+    this.tiles.receiveShadow = true;
     this.scene.add(this.tiles);
 
     // scenery
@@ -197,7 +103,16 @@ export class CityScene {
       trees.setMatrixAt(n++, d.matrix);
     }
     trees.count = n;
+    trees.castShadow = true;
     this.scene.add(trees);
+
+    // townsfolk walking the roads
+    this.walkers = new THREE.InstancedMesh(merge([box(0.5, 0.75, 0.36, 0, 0.42, 0, 0xffffff), box(0.2, 0.42, 0.22, -0.13, 0, 0, 0x5a4a3c), box(0.2, 0.42, 0.22, 0.13, 0, 0, 0x5a4a3c), box(0.32, 0.32, 0.32, 0, 1.18, 0, 0xe6c2a0)]), lowPolyMat(), 48);
+    this.walkers.count = 0;
+    this.walkers.castShadow = true;
+    this.walkers.frustumCulled = false;
+    for (let i = 0; i < 48; i++) this.walkers.setColorAt(i, new THREE.Color().setHSL(Math.random(), 0.45, 0.55));
+    this.scene.add(this.walkers);
     if (b.peaks) {
       const parts: THREE.BufferGeometry[] = [];
       for (let i = 0; i < b.peaks; i++) {
@@ -219,6 +134,7 @@ export class CityScene {
     let last = performance.now();
     const loop = (now: number) => {
       if (document.hidden) { last = now; this.raf = requestAnimationFrame(loop); return; }
+      this.walk(Math.min(0.1, (now - last) / 1000), now / 1000);
       this.rig.update(Math.min(0.1, (now - last) / 1000));
       last = now;
       this.renderer.render(this.scene, this.rig.cam);
@@ -227,17 +143,48 @@ export class CityScene {
     this.raf = requestAnimationFrame(loop);
   }
 
+  private walk(dt: number, t: number) {
+    const want = this.roads.length < 2 ? 0 : Math.min(48, Math.floor(this.pop / 14) + 2);
+    while (this.folk.length < want) { const a = this.roads[Math.floor(Math.random() * this.roads.length)]; this.folk.push({ a, b: a, k: 1, v: 0.25 + Math.random() * 0.2, side: Math.random() < 0.5 ? -1 : 1 }); }
+    this.folk.length = Math.min(this.folk.length, want);
+    const d = new THREE.Object3D();
+    this.folk.forEach((f, i) => {
+      f.k += dt * f.v;
+      if (f.k >= 1) {
+        const x = f.b % GRID_W;
+        const opts = [f.b - 1, f.b + 1, f.b - GRID_W, f.b + GRID_W].filter((n, j) => this.defs[n] === 'road' && !(j === 0 && x === 0) && !(j === 1 && x === GRID_W - 1));
+        const fwd = opts.filter((n) => n !== f.a);
+        const next = (fwd.length ? fwd : opts)[Math.floor(Math.random() * Math.max(1, (fwd.length ? fwd : opts).length))] ?? f.b;
+        f.a = f.b; f.b = next; f.k = 0;
+        if (this.defs[f.a] !== 'road') { f.a = f.b = this.roads[0]; }
+      }
+      const ax = cellX(f.a), az = cellZ(f.a), bx = cellX(f.b), bz = cellZ(f.b);
+      const dx = bx - ax, dz = bz - az;
+      d.position.set(ax + dx * f.k + (dz !== 0 ? f.side * 2.2 : 0), 0.24 + Math.abs(Math.sin(t * 9 + i)) * 0.08, az + dz * f.k + (dx !== 0 ? f.side * 2.2 : 0));
+      d.rotation.y = Math.atan2(dx, dz);
+      d.updateMatrix();
+      this.walkers.setMatrixAt(i, d.matrix);
+    });
+    this.walkers.count = this.folk.length;
+    this.walkers.instanceMatrix.needsUpdate = true;
+  }
+
   /** Sync meshes with the grid. Houses grow a little as they fill. */
   setGrid(grid: (Building | null)[]) {
     let walls = false;
+    this.roads = [];
+    this.pop = 0;
+    grid.forEach((b, i) => { if (b?.def === 'road') this.roads.push(i); this.pop += b?.pop ?? 0; });
     grid.forEach((b, i) => {
       const def = b?.def ?? null;
       if (def === 'walls') walls = true;
       if (def === this.defs[i]) return;
       if (this.built[i]) { this.scene.remove(this.built[i]!); this.built[i] = null; }
       if (def) {
-        const m = new THREE.Mesh(modelOf(def), this.mat);
+        const m = new THREE.Mesh(buildingModel(def), this.mat);
         m.position.set(cellX(i), 0, cellZ(i));
+        m.castShadow = def !== 'road';
+        m.receiveShadow = true;
         this.scene.add(m);
         this.built[i] = m;
       }
@@ -248,6 +195,7 @@ export class CityScene {
       const parts: THREE.BufferGeometry[] = [box(hw * 2, 5, 2, 0, 0, -hh, STONE), box(hw * 2, 5, 2, 0, 0, hh, STONE), box(2, 5, hh * 2, -hw, 0, 0, STONE), box(2, 5, hh * 2, hw, 0, 0, STONE)];
       for (const x of [-hw, hw]) for (const z of [-hh, hh]) parts.push(box(6, 9, 6, x, 0, z, DSTONE), cone(5, 4, x, 9, z, RED));
       this.wall = new THREE.Mesh(merge(parts), this.mat);
+      this.wall.castShadow = true;
       this.scene.add(this.wall);
     } else if (!walls && this.wall) { this.scene.remove(this.wall); this.wall = null; }
   }

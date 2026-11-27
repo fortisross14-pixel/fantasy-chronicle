@@ -329,8 +329,24 @@ function StartScreen({ onSkirmish }: { onSkirmish: (siege: boolean) => void }) {
           <button className="big" onClick={() => onSkirmish(false)}>Open battle · 2,000 soldiers</button>
           <button className="big" onClick={() => onSkirmish(true)}>Storm a walled city</button>
         </div>
+        <InstallButton />
         <p className="dim">Made for tablets and laptops. Win by holding {WIN_CITIES} cities or breaking every rival.</p>
       </div>
     </div>
   );
+}
+
+interface InstallEvent extends Event { prompt: () => Promise<void> }
+let installEvent: InstallEvent | null = null;
+if (typeof window !== 'undefined') window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e as InstallEvent; });
+
+/** Offers to install the game as an app where the browser supports it; on iPad it explains the manual way. */
+function InstallButton() {
+  const [, bump] = useState(0);
+  useEffect(() => { const f = () => bump((n) => n + 1); window.addEventListener('beforeinstallprompt', f); return () => window.removeEventListener('beforeinstallprompt', f); }, []);
+  const standalone = window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+  if (standalone) return null;
+  if (installEvent) return <button className="big wide" onClick={() => { void installEvent?.prompt(); installEvent = null; bump((n) => n + 1); }}>Install as an app</button>;
+  const ios = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return ios ? <p className="dim">To install on iPad: tap Share, then “Add to Home Screen”.</p> : null;
 }
