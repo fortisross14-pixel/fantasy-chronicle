@@ -42,7 +42,8 @@ export class BattleRenderer {
 
   constructor(canvas: HTMLCanvasElement, private battle: Battle) {
     const ps = battle.playerSide;
-    const big = battle.setup.sides[ps].regs.length > 8 ? 62 : 42;
+    const nr = battle.setup.sides[ps].regs.length;
+    const big = nr > 8 ? 62 : nr > 4 ? 44 : 32;
     this.rig = new CameraRig(canvas, { yaw: ps === 0 ? 0 : Math.PI, z: ps === 0 ? -big : big, dist: big * 2.6, pitch: 0.6, bounds: FIELD_W / 2 + 20, boundsZ: FIELD_D / 2 + 20, minDist: 30, maxDist: 380 });
     const r = makeRenderer(canvas, this.rig);
     this.renderer = r.renderer;

@@ -1,20 +1,22 @@
 # Citadels & Legions
 
-A fantasy city-builder, real-time strategy and hero RPG in the browser. Build a city the races want to live in, turn its people into armies you equip yourself, and lead them with heroes into real-time battles with thousands of low-poly soldiers.
+A fantasy city-builder with research, raids and real-time battles, in the browser. Grow one city through four ages in about 45 minutes, hold off savage raiders, and deal with your neighbours by trade or war.
 
 Made for tablets (landscape) and laptops. Not for phones. It can be installed to the home screen and played offline after the first visit.
 
 - **Requirements and roadmap:** [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
+- **Game design (ages, buildings, research, raids, missions, balance):** [docs/DESIGN.md](docs/DESIGN.md)
 - **Fun and navigation review:** [docs/REVIEW.md](docs/REVIEW.md)
 - **Play:** the `main` branch is published to GitHub Pages by `.github/workflows/deploy-pages.yml`.
 
 ## How to play
 
-1. Pick a home city and a hero.
-2. **City**: lay roads from the gate, then choose a building and tap a plot beside a road. Homes are per race; services nearby make a race move in (or leave). Check the People tab to see what each race is missing.
-3. **Army** tab: recruit regiments from the people living in the city, upgrade their weapons and armour, hire more heroes at a Tavern.
-4. **World**: tap your army, tap a ringed city, send it. Hold 9 cities or break every rival to win. Use Diplomacy to keep the others off your back.
-5. **Battle**: place your regiments, then begin. Tap a regiment (or its card), tap ground to move or an enemy to attack. Use the hero's two abilities on the right. Or auto-resolve.
+1. Pick a save slot, a mission, a people, a land and a hero.
+2. **City**: lay roads from the gate, build homes, then wood, food and stone. Tap once to see where a building will stand, tap again to build. Keep an eye on workers in the People tab.
+3. **Research**: tap the Town Hall to advance to the next age; other buildings teach their own improvements. The Research tab lists everything.
+4. **Raids**: the skull timer in the top bar counts down to the next raid. Build watchtowers, walls and troops. Burn the lair on the World map to stop them.
+5. **World**: march on neighbouring cities for tribute, or trade with other nations through Diplomacy.
+6. **Battle**: place your regiments, then begin. Tap a regiment, then ground or an enemy.
 
 Controls: drag to pan, pinch or mouse wheel to zoom, two-finger twist or Q/E to rotate, WASD to move the camera, Space to pause.
 

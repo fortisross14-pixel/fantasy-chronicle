@@ -2,7 +2,8 @@
 import { ABILITIES, HERO_CLASSES, UNIT, type UnitKind } from '../game/data';
 import { heroStat, regLevel, type Hero, type Regiment } from '../game/state';
 
-export interface SideSetup { name: string; color: string; regs: Regiment[]; hero: Hero | null; walls: boolean; player: boolean }
+export interface Buffs { lead: number; inf: number; missile: number; cavAr: number; hp: number; magic: number; siege: number }
+export interface SideSetup { name: string; color: string; regs: Regiment[]; hero: Hero | null; walls: boolean; player: boolean; buffs?: Buffs }
 export interface BattleSetup { sides: [SideSetup, SideSetup]; siege: boolean; place: string }
 
 export type UState = 'idle' | 'move' | 'fight' | 'rout' | 'dead' | 'fled';
@@ -89,15 +90,17 @@ export class Battle {
     const s = this.setup.sides[side];
     const cmd = s.hero ? heroStat(s.hero, 'command') : 0;
     const wall = s.walls ? 1 : 0;
+    const bf = s.buffs ?? { lead: 0, inf: 0, missile: 1, cavAr: 0, hp: 1, magic: 1, siege: 1 };
+    const foot = d.kind === 'sword' || d.kind === 'spear' ? bf.inf : 0;
     const sp = (d.kind === 'cav' ? 2.3 : 1.35) * Math.max(0.85, d.scale);
     return {
       id: this.nextId++, side, name: d.name, kind: d.kind, race: d.race, scale: d.scale, src: r, hero: null, isHero: false,
       x: 0, z: 0, face: 0, tx: 0, tz: 0, hasDest: false, targetId: 0, forceMove: false,
-      men: r.men, maxMen: r.men, hp: r.men * d.hp, hpPer: d.hp, virt: 0,
-      ma: d.ma + r.wt * 4 + lvl * 2, md: d.md + r.at * 3 + lvl * 2, wd: d.wd * (1 + 0.2 * r.wt), ar: d.ar + r.at * 20,
-      speed: d.speed, charge: d.charge, range: d.range, rdmg: d.rdmg * (1 + 0.2 * r.wt), ammo: d.ammo, pierce: d.rdmg >= 15 ? 170 : 70,
-      lead: d.lead + cmd * 1.5 + lvl * 2 + wall * 8,
-      morale: 0, state: 'idle', files: Math.max(4, Math.ceil(Math.sqrt(r.men * 3))), sp,
+      men: r.men, maxMen: r.men, hp: r.men * d.hp * bf.hp, hpPer: d.hp * bf.hp, virt: 0,
+      ma: d.ma + r.wt * 4 + lvl * 2 + foot, md: d.md + r.at * 3 + lvl * 2 + foot, wd: d.wd * (1 + 0.2 * r.wt), ar: d.ar + r.at * 20 + (d.kind === 'cav' ? bf.cavAr : 0),
+      speed: d.speed, charge: d.charge, range: d.range, rdmg: d.rdmg * (1 + 0.2 * r.wt) * bf.missile, ammo: d.ammo, pierce: d.rdmg >= 15 ? 170 : 70,
+      lead: d.lead + cmd * 1.5 + lvl * 2 + wall * 8 + bf.lead,
+      morale: 0, state: 'idle', files: d.big ? Math.max(1, r.men) : Math.max(4, Math.ceil(Math.sqrt(r.men * 3))), sp,
       engaged: [], wasFighting: false, run: 0, chargeBuff: 0, reload: Math.random() * 3,
       buffUntil: 0, slow: 1, breakT: 0, rallies: 0, kills: 0, think: Math.random(), moving: false, shotAt: -99,
     };
@@ -264,7 +267,8 @@ export class Battle {
     if (this.cds[side][slot] > 0) return 'Not ready';
     const ab = ABILITIES[HERO_CLASSES[h.hero.cls].abilities[slot]];
     if (ab.target === 'ground' && Math.hypot(x - h.x, z - h.z) > ab.range) return 'Out of range';
-    const arc = heroStat(h.hero, 'arcana'), might = heroStat(h.hero, 'might');
+    const mg = this.setup.sides[side].buffs?.magic ?? 1;
+    const arc = heroStat(h.hero, 'arcana') * mg, might = heroStat(h.hero, 'might') * mg;
     const near = (cx: number, cz: number, r: number, enemy: boolean) =>
       this.units.filter((u) => active(u) && (u.side !== side) === enemy && Math.hypot(u.x - cx, u.z - cz) < r + unitRadius(u) * 0.5);
     switch (ab.id) {
@@ -607,7 +611,7 @@ export class Battle {
           if (u.side === 1) go = false;
           else if (Math.abs(u.x) < this.gateHalf + 14 && wz - u.z < 13 + unitDepth(u) / 2 && !u.isHero && u.kind !== 'bow') {
             // battering the gate
-            this.gateHp -= Math.min(u.men, u.files * 2.2) * u.wd * 0.12 * dt;
+            this.gateHp -= Math.min(u.men, u.files * 2.2) * u.wd * 0.12 * dt * (this.setup.sides[0].buffs?.siege ?? 1);
             u.state = 'fight'; u.run = 0;
             if (this.gateHp <= 0) { this.gateHp = 0; this.fx.push({ k: 'ring', x: 0, z: wz, r: 26, color: 0xffb03a, t: 1.2 }); this.sounds.push('boom'); }
             continue;

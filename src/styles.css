@@ -187,3 +187,28 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .app, .battle, .start { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } .army-token, .b-bar i { transition: none; } button:active { transform: none; } }
 .grid2.wide { max-width: 520px; }
+
+/* ---------- ages, research, missions ---------- */
+.hud { gap: 6px; }
+.res { padding: 4px 8px; gap: 6px; align-items: center; }
+.res > span { font-size: 1.05rem; }
+.res > div { display: flex; flex-direction: column; line-height: 1.05; }
+.res b { font-size: 0.95rem; } .res i { font-size: 0.68rem; color: var(--muted); }
+.res i.good { color: var(--good); } .res i.bad { color: var(--bad); }
+.raid { display: flex; flex-direction: column; align-items: center; line-height: 1.1; padding: 4px 12px; min-width: 84px; }
+.raid b { font-family: Cinzel, serif; font-size: 0.95rem; } .raid span { font-size: 0.72rem; color: #c9a0ff; }
+.raid.soon { border-color: var(--bad); background: #3a1c1c; } .raid.soon span { color: #ffb4ab; }
+.tech { display: flex; gap: 10px; align-items: center; background: #0f151d; border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-bottom: 6px; }
+.tech > div { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; } .tech b { font-size: 0.92rem; }
+.tech .bc { font-size: 0.74rem; color: var(--gold); } .tech button { white-space: nowrap; padding: 6px 12px; font-size: 0.85rem; }
+.tech.off { opacity: 0.7; }
+.research-chip { position: absolute; right: 70px; bottom: 14px; background: #10161ef0; border: 1px solid var(--gold); border-radius: 12px; padding: 8px 12px; font-size: 0.85rem; font-weight: 600; display: flex; flex-direction: column; gap: 5px; min-width: 190px; pointer-events: none; }
+.research-chip i { display: block; height: 6px; background: #05080c; border-radius: 3px; overflow: hidden; } .research-chip u { display: block; height: 100%; background: var(--gold); }
+.goal { font-size: 0.92rem; color: #c9d3df; } .goal.done { color: var(--good); }
+.missions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.missions .pick { min-height: 110px; } .missions .pick:disabled { opacity: 0.4; }
+.grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.city-label.small { font-size: 17px; fill: #e9d8ff; }
+.tabs button { padding: 8px 4px; }
+.stage-hint button { min-height: 38px; padding: 4px 14px; }
+@media (max-width: 900px) { .missions { grid-template-columns: 1fr 1fr; } .grid5 { grid-template-columns: 1fr 1fr; } }

@@ -1,150 +1,193 @@
-// Static game data: races, buildings, units, heroes, world map.
+// Static game data: races, resources, ages, buildings, research, units, heroes, world map, missions.
 
 export type RaceId = 'human' | 'elf' | 'dwarf' | 'orc' | 'goblin';
 export const RACE_IDS: RaceId[] = ['human', 'elf', 'dwarf', 'orc', 'goblin'];
 
 export interface Race {
-  id: RaceId;
-  name: string;
-  plural: string;
-  color: string;
-  skin: number;
-  tax: number;
-  food: number;
+  id: RaceId; name: string; plural: string; color: string; skin: number; tax: number; food: number;
+  /** What a city gains from having this race living in it (scaled by their share of the people). */
+  perk: string;
 }
 
 export const RACES: Record<RaceId, Race> = {
-  human: { id: 'human', name: 'Human', plural: 'Humans', color: '#5b8fd6', skin: 0xe0b48c, tax: 1.0, food: 1.0 },
-  elf: { id: 'elf', name: 'Elf', plural: 'Elves', color: '#55b985', skin: 0xf0d9c0, tax: 1.5, food: 0.7 },
-  dwarf: { id: 'dwarf', name: 'Dwarf', plural: 'Dwarves', color: '#d39545', skin: 0xd9a27c, tax: 1.2, food: 1.1 },
-  orc: { id: 'orc', name: 'Orc', plural: 'Orcs', color: '#c0564a', skin: 0x6f9a4a, tax: 0.6, food: 1.3 },
-  goblin: { id: 'goblin', name: 'Goblin', plural: 'Goblins', color: '#a9b83f', skin: 0x9bbf52, tax: 0.7, food: 0.6 },
+  human: { id: 'human', name: 'Human', plural: 'Humans', color: '#5b8fd6', skin: 0xe0b48c, tax: 1.0, food: 1.0, perk: 'Farms and hunters yield more' },
+  elf: { id: 'elf', name: 'Elf', plural: 'Elves', color: '#55b985', skin: 0xf0d9c0, tax: 1.3, food: 0.7, perk: 'More lore, research is faster' },
+  dwarf: { id: 'dwarf', name: 'Dwarf', plural: 'Dwarves', color: '#d39545', skin: 0xd9a27c, tax: 1.1, food: 1.1, perk: 'Quarries, mines and smelters yield more' },
+  orc: { id: 'orc', name: 'Orc', plural: 'Orcs', color: '#c0564a', skin: 0x6f9a4a, tax: 0.6, food: 1.3, perk: 'Troops are cheaper to raise and feed' },
+  goblin: { id: 'goblin', name: 'Goblin', plural: 'Goblins', color: '#a9b83f', skin: 0x9bbf52, tax: 0.8, food: 0.6, perk: 'Markets and trade bring more gold' },
 };
+
+// ---------- Resources ----------
+
+export type Res = 'gold' | 'food' | 'wood' | 'stone' | 'ore' | 'iron' | 'arms' | 'lore';
+export const RES: Res[] = ['gold', 'food', 'wood', 'stone', 'ore', 'iron', 'arms', 'lore'];
+export const RES_META: Record<Res, { name: string; glyph: string }> = {
+  gold: { name: 'Gold', glyph: '🪙' }, food: { name: 'Food', glyph: '🍞' }, wood: { name: 'Wood', glyph: '🪵' }, stone: { name: 'Stone', glyph: '🪨' },
+  ore: { name: 'Ore', glyph: '⛏️' }, iron: { name: 'Iron', glyph: '🔩' }, arms: { name: 'Arms', glyph: '⚔️' }, lore: { name: 'Lore', glyph: '📜' },
+};
+export type Cost = Partial<Record<Res, number>>;
+
+export const AGES = ['', 'Settlement', 'Township', 'Kingdom', 'Empire'];
+/** Total regiments you may keep, by age. */
+export const ARMY_CAP = [0, 4, 6, 8, 10];
+export const SUPPLY_POP = 25; // people of a race needed to support one of its regiments
 
 // ---------- Buildings ----------
 
-export type BuildingCat = 'road' | 'housing' | 'service' | 'economy' | 'military';
-
-export interface BuildingDef {
-  id: string;
-  name: string;
-  cat: BuildingCat;
-  cost: number;
-  ore?: number;
-  upkeep: number;
-  house?: { race: RaceId; cap: number };
-  /** Appeal change for houses of each race within `radius` plots. */
-  appeal?: Partial<Record<RaceId, number>>;
-  radius?: number;
-  food?: number;
-  oreOut?: number;
-  gold?: number;
-  unique?: boolean;
-  needs?: string;
-  desc: string;
-}
-
-export const BUILDINGS: BuildingDef[] = [
-  { id: 'road', name: 'Road', cat: 'road', cost: 5, upkeep: 0, desc: 'Buildings only work beside a road that leads to the gate.' },
-  { id: 'cottage', name: 'Cottages', cat: 'housing', cost: 60, upkeep: 0, house: { race: 'human', cap: 40 }, desc: 'Homes for 40 humans.' },
-  { id: 'treehouse', name: 'Treehouses', cat: 'housing', cost: 90, upkeep: 0, house: { race: 'elf', cap: 30 }, desc: 'Homes for 30 elves.' },
-  { id: 'stonehall', name: 'Stone Hall', cat: 'housing', cost: 80, upkeep: 0, house: { race: 'dwarf', cap: 35 }, desc: 'Homes for 35 dwarves.' },
-  { id: 'longhouse', name: 'Longhouse', cat: 'housing', cost: 50, upkeep: 0, house: { race: 'orc', cap: 45 }, appeal: { elf: -0.15, human: -0.05 }, radius: 1, desc: 'Homes for 45 orcs. Elves dislike them next door.' },
-  { id: 'burrow', name: 'Burrows', cat: 'housing', cost: 40, upkeep: 0, house: { race: 'goblin', cap: 60 }, appeal: { elf: -0.1, dwarf: -0.05 }, radius: 1, desc: 'Homes for 60 goblins.' },
-
-  { id: 'tavern', name: 'Tavern', cat: 'service', cost: 120, upkeep: 2, gold: 4, appeal: { human: 0.25, dwarf: 0.3, orc: 0.2, goblin: 0.1 }, radius: 2, desc: 'Humans, dwarves and orcs love it. Heroes for hire.' },
-  { id: 'temple', name: 'Temple', cat: 'service', cost: 180, upkeep: 3, appeal: { human: 0.3, elf: 0.15, dwarf: 0.1, orc: -0.1 }, radius: 2, desc: 'Draws humans and elves.' },
-  { id: 'grove', name: 'Moon Grove', cat: 'service', cost: 150, upkeep: 2, appeal: { elf: 0.4, human: 0.1, goblin: -0.1 }, radius: 2, desc: 'Elves will not settle without one.' },
-  { id: 'arena', name: 'Fighting Pit', cat: 'service', cost: 160, upkeep: 3, gold: 3, appeal: { orc: 0.4, goblin: 0.25, human: 0.05, elf: -0.25 }, radius: 2, desc: 'Orcs and goblins flock to it. Elves leave.' },
-  { id: 'magetower', name: 'Mage Tower', cat: 'service', cost: 260, upkeep: 5, appeal: { elf: 0.25, human: 0.15, orc: -0.1 }, radius: 3, desc: 'Learning draws elves and humans.' },
-  { id: 'market', name: 'Market', cat: 'economy', cost: 200, upkeep: 2, gold: 10, appeal: { human: 0.15, elf: 0.1, dwarf: 0.15, orc: 0.1, goblin: 0.3 }, radius: 2, desc: '+10 gold a day and +10% tax. Goblins love trade.' },
-
-  { id: 'farm', name: 'Farm', cat: 'economy', cost: 70, upkeep: 1, food: 30, appeal: { human: 0.05 }, radius: 1, desc: '+30 food a day.' },
-  { id: 'mine', name: 'Mine', cat: 'economy', cost: 140, upkeep: 2, oreOut: 6, appeal: { dwarf: 0.2, goblin: 0.15, elf: -0.2 }, radius: 2, desc: '+6 ore a day. Dwarves like it, elves do not.' },
-
-  { id: 'barracks', name: 'Barracks', cat: 'military', cost: 200, upkeep: 4, appeal: { orc: 0.15 }, radius: 2, desc: 'Lets you recruit infantry.' },
-  { id: 'range', name: 'Archery Range', cat: 'military', cost: 220, upkeep: 4, appeal: { elf: 0.05 }, radius: 2, desc: 'Lets you recruit missile troops.' },
-  { id: 'stables', name: 'Stables', cat: 'military', cost: 280, upkeep: 5, desc: 'Lets you recruit cavalry.' },
-  { id: 'forge', name: 'Forge', cat: 'military', cost: 240, ore: 20, upkeep: 4, appeal: { dwarf: 0.3, elf: -0.15 }, radius: 2, desc: 'Steel weapons and mail armour.' },
-  { id: 'runesmith', name: 'Runesmith', cat: 'military', cost: 480, ore: 80, upkeep: 8, needs: 'forge', unique: true, appeal: { dwarf: 0.2 }, radius: 3, desc: 'Runed weapons and plate armour.' },
-  { id: 'walls', name: 'City Walls', cat: 'military', cost: 400, ore: 40, upkeep: 6, unique: true, desc: 'Defenders fight much harder.' },
+export type BuildingCat = 'road' | 'housing' | 'food' | 'industry' | 'civic' | 'military';
+export const CATS: { id: BuildingCat; name: string }[] = [
+  { id: 'road', name: 'Roads' }, { id: 'housing', name: 'Homes' }, { id: 'food', name: 'Food' },
+  { id: 'industry', name: 'Industry' }, { id: 'civic', name: 'Town' }, { id: 'military', name: 'Military' },
 ];
 
+export interface BuildingDef {
+  id: string; name: string; glyph: string; cat: BuildingCat; age: number;
+  /** Footprint in tiles. */
+  w: number; h: number;
+  cost: Cost; jobs: number;
+  /** Per minute at full staffing. */
+  out?: Cost; uses?: Cost;
+  house?: { race: RaceId; cap: number };
+  appeal?: Partial<Record<RaceId, number>>; radius?: number;
+  max?: number; desc: string;
+}
+
+const B = (d: BuildingDef) => d;
+export const BUILDINGS: BuildingDef[] = [
+  B({ id: 'road', name: 'Road', glyph: '🛣️', cat: 'road', age: 1, w: 1, h: 1, cost: { wood: 1 }, jobs: 0, desc: 'Buildings only work beside a road that leads to the gate.' }),
+
+  // homes: 4x4
+  B({ id: 'cottage', name: 'Cottage', glyph: '🏠', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 25 }, jobs: 0, house: { race: 'human', cap: 12 }, desc: 'Home for 12 humans.' }),
+  B({ id: 'treehouse', name: 'Treehouse', glyph: '🌳', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 35 }, jobs: 0, house: { race: 'elf', cap: 10 }, desc: 'Home for 10 elves.' }),
+  B({ id: 'stonehall', name: 'Stone Lodge', glyph: '🏛️', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 15, stone: 12 }, jobs: 0, house: { race: 'dwarf', cap: 11 }, desc: 'Home for 11 dwarves.' }),
+  B({ id: 'longhouse', name: 'Longhouse', glyph: '🛖', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 22 }, jobs: 0, house: { race: 'orc', cap: 14 }, appeal: { elf: -0.15, human: -0.05 }, radius: 5, desc: 'Home for 14 orcs. Elves dislike them nearby.' }),
+  B({ id: 'burrow', name: 'Burrow', glyph: '🕳️', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 18 }, jobs: 0, house: { race: 'goblin', cap: 16 }, appeal: { elf: -0.1, dwarf: -0.05 }, radius: 5, desc: 'Home for 16 goblins.' }),
+
+  // food
+  B({ id: 'hunter', name: "Hunter's Lodge", glyph: '🦌', cat: 'food', age: 1, w: 5, h: 5, cost: { wood: 35 }, jobs: 3, out: { food: 11 }, max: 2, desc: '+11 food a minute. At most two.' }),
+  B({ id: 'farm', name: 'Farm', glyph: '🌾', cat: 'food', age: 1, w: 6, h: 8, cost: { wood: 40 }, jobs: 5, out: { food: 9 }, desc: '+9 food a minute, doubled when a Mill grinds its grain.' }),
+  B({ id: 'mill', name: 'Windmill', glyph: '🌬️', cat: 'food', age: 2, w: 5, h: 5, cost: { wood: 70, stone: 30 }, jobs: 3, desc: 'Grinds the grain of up to three farms: their food doubles.' }),
+  B({ id: 'bakery', name: 'Bakery', glyph: '🥖', cat: 'food', age: 3, w: 5, h: 5, cost: { wood: 80, stone: 60 }, jobs: 3, desc: 'Bakes the flour of one mill: +50% more food from its farms.' }),
+
+  // industry
+  B({ id: 'lumber', name: 'Lumber Camp', glyph: '🪓', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 40 }, jobs: 5, out: { wood: 18 }, desc: '+18 wood a minute.' }),
+  B({ id: 'quarry', name: 'Quarry', glyph: '🪨', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 55 }, jobs: 5, out: { stone: 13 }, appeal: { dwarf: 0.1 }, radius: 8, desc: '+13 stone a minute.' }),
+  B({ id: 'mine', name: 'Mine', glyph: '⛏️', cat: 'industry', age: 2, w: 6, h: 6, cost: { wood: 90, stone: 30 }, jobs: 6, out: { ore: 12 }, appeal: { dwarf: 0.2, goblin: 0.1, elf: -0.2 }, radius: 8, desc: '+12 ore a minute. Ore must be smelted.' }),
+  B({ id: 'smelter', name: 'Smelter', glyph: '🔥', cat: 'industry', age: 2, w: 5, h: 6, cost: { wood: 70, stone: 50 }, jobs: 4, uses: { ore: 12 }, out: { iron: 12 }, appeal: { elf: -0.15 }, radius: 7, desc: 'Turns 12 ore into 12 iron a minute.' }),
+  B({ id: 'forge', name: 'Forge', glyph: '⚒️', cat: 'industry', age: 2, w: 6, h: 6, cost: { wood: 80, stone: 60 }, jobs: 4, uses: { iron: 8 }, out: { arms: 8 }, appeal: { dwarf: 0.25, elf: -0.1 }, radius: 8, desc: 'Turns 8 iron into 8 arms a minute. Troops need arms.' }),
+
+  // town
+  B({ id: 'townhall', name: 'Town Hall', glyph: '🏰', cat: 'civic', age: 1, w: 8, h: 8, cost: {}, jobs: 0, out: { gold: 8 }, max: 1, appeal: { human: 0.1, elf: 0.1, dwarf: 0.1, orc: 0.1, goblin: 0.1 }, radius: 12, desc: 'The heart of your city. Advance to the next age here.' }),
+  B({ id: 'well', name: 'Well', glyph: '⛲', cat: 'civic', age: 1, w: 3, h: 3, cost: { stone: 20 }, jobs: 0, appeal: { human: 0.15, elf: 0.1, dwarf: 0.1, orc: 0.1, goblin: 0.1 }, radius: 8, desc: 'Every race likes fresh water close by.' }),
+  B({ id: 'tavern', name: 'Tavern', glyph: '🍺', cat: 'civic', age: 1, w: 6, h: 6, cost: { wood: 60 }, jobs: 3, out: { gold: 5 }, appeal: { human: 0.25, dwarf: 0.3, orc: 0.2, goblin: 0.15 }, radius: 10, desc: 'Humans, dwarves and orcs love it. Heroes for hire.' }),
+  B({ id: 'grove', name: 'Moon Grove', glyph: '🌙', cat: 'civic', age: 1, w: 6, h: 6, cost: { wood: 50 }, jobs: 0, appeal: { elf: 0.4, human: 0.1, goblin: -0.1 }, radius: 10, desc: 'Elves will not settle without one.' }),
+  B({ id: 'arena', name: 'Fighting Pit', glyph: '🏟️', cat: 'civic', age: 1, w: 8, h: 8, cost: { wood: 70 }, jobs: 2, out: { gold: 3 }, appeal: { orc: 0.4, goblin: 0.3, human: 0.05, elf: -0.25 }, radius: 11, desc: 'Orcs and goblins flock to it. Elves leave.' }),
+  B({ id: 'market', name: 'Market', glyph: '🛒', cat: 'civic', age: 2, w: 8, h: 8, cost: { wood: 100, stone: 50 }, jobs: 4, out: { gold: 12 }, appeal: { human: 0.15, elf: 0.1, dwarf: 0.15, orc: 0.1, goblin: 0.3 }, radius: 11, desc: '+12 gold a minute and +10% tax.' }),
+  B({ id: 'temple', name: 'Temple', glyph: '⛪', cat: 'civic', age: 2, w: 8, h: 10, cost: { wood: 120, stone: 90 }, jobs: 3, appeal: { human: 0.3, elf: 0.15, dwarf: 0.1, orc: -0.1 }, radius: 13, desc: 'Draws humans and elves. Blessings for your troops.' }),
+  B({ id: 'library', name: 'Library', glyph: '📚', cat: 'civic', age: 2, w: 6, h: 6, cost: { wood: 100, stone: 60 }, jobs: 3, out: { lore: 8 }, appeal: { elf: 0.2, human: 0.1 }, radius: 9, desc: '+8 lore a minute. Lore pays for research.' }),
+  B({ id: 'bank', name: 'Counting House', glyph: '🏦', cat: 'civic', age: 3, w: 6, h: 6, cost: { wood: 100, stone: 150 }, jobs: 3, out: { gold: 18 }, appeal: { dwarf: 0.1, goblin: 0.15 }, radius: 8, desc: '+18 gold a minute.' }),
+  B({ id: 'magetower', name: 'Mage Tower', glyph: '🔮', cat: 'civic', age: 3, w: 6, h: 6, cost: { stone: 150, gold: 100 }, jobs: 3, out: { lore: 12 }, appeal: { elf: 0.25, human: 0.15, orc: -0.1 }, radius: 12, desc: '+12 lore a minute. Stronger hero magic.' }),
+  B({ id: 'academy', name: 'Academy', glyph: '🎓', cat: 'civic', age: 4, w: 8, h: 8, cost: { wood: 200, stone: 300 }, jobs: 5, out: { lore: 20 }, max: 1, appeal: { elf: 0.2, human: 0.2, dwarf: 0.1 }, radius: 12, desc: '+20 lore a minute. Research is a quarter faster.' }),
+  B({ id: 'grandtemple', name: 'Grand Temple', glyph: '🕍', cat: 'civic', age: 4, w: 10, h: 12, cost: { stone: 400, gold: 200 }, jobs: 4, max: 1, appeal: { human: 0.35, elf: 0.3, dwarf: 0.25, orc: 0.2, goblin: 0.2 }, radius: 18, desc: 'Every race is drawn to it from far across the city.' }),
+  B({ id: 'monument', name: 'Great Monument', glyph: '🗿', cat: 'civic', age: 4, w: 10, h: 10, cost: { stone: 900, gold: 500, iron: 250 }, jobs: 0, max: 1, desc: 'A wonder of the age. Some missions are won by raising it.' }),
+
+  // military
+  B({ id: 'watchtower', name: 'Watchtower', glyph: '🗼', cat: 'military', age: 1, w: 3, h: 3, cost: { wood: 30, stone: 30 }, jobs: 1, max: 6, desc: 'Adds a band of tower archers when the city is attacked.' }),
+  B({ id: 'barracks', name: 'Barracks', glyph: '🛡️', cat: 'military', age: 1, w: 8, h: 6, cost: { wood: 80, stone: 20 }, jobs: 4, appeal: { orc: 0.15 }, radius: 9, desc: 'Recruit and drill infantry.' }),
+  B({ id: 'walls', name: 'Gatehouse & Walls', glyph: '🧱', cat: 'military', age: 2, w: 4, h: 4, cost: { wood: 120, stone: 110 }, jobs: 2, max: 1, desc: 'Rings the city. Attackers must break the gate.' }),
+  B({ id: 'range', name: 'Archery Range', glyph: '🎯', cat: 'military', age: 2, w: 8, h: 6, cost: { wood: 90, stone: 30 }, jobs: 3, appeal: { elf: 0.05 }, radius: 8, desc: 'Recruit missile troops.' }),
+  B({ id: 'stables', name: 'Stables', glyph: '🐴', cat: 'military', age: 3, w: 8, h: 8, cost: { wood: 150, stone: 80 }, jobs: 4, desc: 'Recruit cavalry.' }),
+  B({ id: 'runesmith', name: 'Runesmith', glyph: '💠', cat: 'military', age: 3, w: 6, h: 6, cost: { stone: 150, iron: 80 }, jobs: 4, max: 1, appeal: { dwarf: 0.2 }, radius: 10, desc: 'Runed weapons and plate armour.' }),
+  B({ id: 'warpens', name: 'War Pens', glyph: '🐗', cat: 'military', age: 3, w: 8, h: 8, cost: { wood: 200, stone: 150, iron: 60 }, jobs: 4, max: 1, desc: 'House the great war-beasts: trolls, treants and golems.' }),
+  B({ id: 'citadel', name: 'Citadel', glyph: '🏯', cat: 'military', age: 4, w: 10, h: 10, cost: { stone: 500, iron: 200, gold: 300 }, jobs: 6, max: 1, desc: '+2 regiments, an elite guard in every defence.' }),
+];
 export const BUILDING: Record<string, BuildingDef> = Object.fromEntries(BUILDINGS.map((b) => [b.id, b]));
+
+// ---------- Research ----------
+
+export interface TechDef { id: string; name: string; at: string; age: number; cost: Cost; secs: number; desc: string; needs?: string }
+const T = (d: TechDef) => d;
+export const TECHS: TechDef[] = [
+  T({ id: 'age2', name: 'Advance to Township', at: 'townhall', age: 1, cost: { food: 350, wood: 300 }, secs: 45, desc: 'Unlocks mills, mines, forges, markets, temples, archers.' }),
+  T({ id: 'age3', name: 'Advance to Kingdom', at: 'townhall', age: 2, cost: { food: 500, wood: 400, stone: 300, gold: 250 }, secs: 50, desc: 'Unlocks cavalry, war-beasts, runesmiths, mage towers.' }),
+  T({ id: 'age4', name: 'Advance to Empire', at: 'townhall', age: 3, cost: { food: 900, stone: 600, iron: 300, gold: 600 }, secs: 60, desc: 'Unlocks the citadel, academy, grand temple and monument.' }),
+  T({ id: 'timber', name: 'Timber Homes', at: 'townhall', age: 2, cost: { wood: 150, gold: 60 }, secs: 30, desc: 'Every home holds half again as many people.' }),
+  T({ id: 'stonehomes', name: 'Stone Homes', at: 'townhall', age: 3, cost: { stone: 250, gold: 120 }, secs: 35, desc: 'Homes hold twice their first size.', needs: 'timber' }),
+  T({ id: 'barrows', name: 'Wheelbarrows', at: 'townhall', age: 2, cost: { wood: 100, food: 100 }, secs: 25, desc: 'Workers do 15% more.' }),
+  T({ id: 'axes', name: 'Two-man Saws', at: 'lumber', age: 1, cost: { food: 60, wood: 40 }, secs: 20, desc: '+25% wood.' }),
+  T({ id: 'plough', name: 'Heavy Plough', at: 'farm', age: 1, cost: { food: 50, wood: 60 }, secs: 20, desc: '+25% food from farms.' }),
+  T({ id: 'masonry', name: 'Masonry', at: 'quarry', age: 2, cost: { wood: 100, stone: 60 }, secs: 25, desc: '+25% stone. Tower archers hit harder.' }),
+  T({ id: 'shafts', name: 'Deep Shafts', at: 'mine', age: 2, cost: { wood: 120, gold: 60 }, secs: 25, desc: '+25% ore.' }),
+  T({ id: 'bellows', name: 'Great Bellows', at: 'smelter', age: 2, cost: { wood: 80, stone: 80 }, secs: 25, desc: 'Smelters work 25% faster.' }),
+  T({ id: 'steel', name: 'Steel-making', at: 'forge', age: 2, cost: { iron: 60, gold: 80 }, secs: 30, desc: 'Regiments can be given steel weapons and mail.' }),
+  T({ id: 'coinage', name: 'Coinage', at: 'market', age: 2, cost: { gold: 120 }, secs: 25, desc: '+20% tax.' }),
+  T({ id: 'sermons', name: 'Battle Blessings', at: 'temple', age: 2, cost: { gold: 100, lore: 60 }, secs: 30, desc: 'All your troops stand firmer.' }),
+  T({ id: 'scribes', name: 'Scribes', at: 'library', age: 2, cost: { gold: 80, lore: 40 }, secs: 25, desc: '+25% lore.' }),
+  T({ id: 'drill', name: 'Drill', at: 'barracks', age: 1, cost: { food: 80, gold: 40 }, secs: 25, desc: 'Infantry attack and defend better.' }),
+  T({ id: 'levy', name: 'Conscription', at: 'barracks', age: 3, cost: { food: 200, gold: 150 }, secs: 30, desc: '+2 regiments.' }),
+  T({ id: 'fletching', name: 'Fletching', at: 'range', age: 2, cost: { wood: 100, gold: 60 }, secs: 25, desc: 'Missiles hit 20% harder.' }),
+  T({ id: 'barding', name: 'Barding', at: 'stables', age: 3, cost: { iron: 80, gold: 100 }, secs: 30, desc: 'Cavalry is better armoured.' }),
+  T({ id: 'runes', name: 'Rune-craft', at: 'runesmith', age: 3, cost: { iron: 100, lore: 100 }, secs: 35, desc: 'Regiments can be given runed weapons and plate.', needs: 'steel' }),
+  T({ id: 'sorcery', name: 'High Sorcery', at: 'magetower', age: 3, cost: { gold: 150, lore: 150 }, secs: 35, desc: 'Hero abilities are a third stronger.' }),
+  T({ id: 'beasts', name: 'Beast-taming', at: 'warpens', age: 3, cost: { food: 250, gold: 150 }, secs: 35, desc: 'Lets you raise great war-beasts.' }),
+  T({ id: 'strategy', name: 'Grand Strategy', at: 'academy', age: 4, cost: { gold: 250, lore: 250 }, secs: 40, desc: '+2 regiments.' }),
+  T({ id: 'siege', name: 'Siegecraft', at: 'academy', age: 4, cost: { wood: 200, iron: 100, lore: 150 }, secs: 35, desc: 'Gates fall twice as fast to your troops.' }),
+  T({ id: 'guard', name: 'Royal Guard', at: 'citadel', age: 4, cost: { gold: 300, arms: 100 }, secs: 40, desc: 'All regiments are tougher.' }),
+];
+export const TECH: Record<string, TechDef> = Object.fromEntries(TECHS.map((t) => [t.id, t]));
 
 // ---------- Units ----------
 
 export type UnitKind = 'sword' | 'spear' | 'bow' | 'cav';
 
 export interface UnitDef {
-  id: string;
-  name: string;
-  race: RaceId;
-  kind: UnitKind;
-  men: number;
-  hp: number;
-  ma: number; // melee attack
-  md: number; // melee defence
-  wd: number; // weapon damage
-  ar: number; // armour
-  speed: number;
-  charge: number;
-  range: number;
-  rdmg: number;
-  ammo: number;
-  lead: number; // leadership / base morale
-  cost: number;
-  upkeep: number;
-  needs: string;
-  scale: number;
-  desc: string;
+  id: string; name: string; race: RaceId; kind: UnitKind; men: number;
+  hp: number; ma: number; md: number; wd: number; ar: number; speed: number; charge: number;
+  range: number; rdmg: number; ammo: number; lead: number;
+  /** Raising cost and per-minute upkeep (gold). */
+  cost: Cost; upkeep: number;
+  needs: string; age: number; tech?: string; scale: number; big?: boolean; desc: string;
 }
 
-const u = (d: Partial<UnitDef> & Pick<UnitDef, 'id' | 'name' | 'race' | 'kind' | 'men'>): UnitDef => ({
+const u = (d: Partial<UnitDef> & Pick<UnitDef, 'id' | 'name' | 'race' | 'kind' | 'men' | 'cost'>): UnitDef => ({
   hp: 10, ma: 28, md: 28, wd: 10, ar: 20, speed: 7, charge: 6, range: 0, rdmg: 0, ammo: 0,
-  lead: 60, cost: 150, upkeep: 3, needs: 'barracks', scale: 1, desc: '', ...d,
+  lead: 60, upkeep: 3, needs: 'barracks', age: 1, scale: 1, desc: '', ...d,
 });
 
 export const UNITS: UnitDef[] = [
-  u({ id: 'militia', name: 'Militia', race: 'human', kind: 'spear', men: 60, hp: 8, ma: 20, md: 22, wd: 8, ar: 10, lead: 45, cost: 60, upkeep: 1, needs: '', desc: 'Townsfolk with spears.' }),
-  u({ id: 'footmen', name: 'Footmen', race: 'human', kind: 'sword', men: 80, ma: 32, md: 34, ar: 35, lead: 62, cost: 180, upkeep: 4, desc: 'Reliable line infantry.' }),
-  u({ id: 'spearmen', name: 'Spearmen', race: 'human', kind: 'spear', men: 80, ma: 26, md: 38, wd: 9, ar: 30, lead: 60, cost: 160, upkeep: 3, desc: 'Hold the line. Strong against cavalry.' }),
-  u({ id: 'knights', name: 'Knights', race: 'human', kind: 'cav', men: 40, hp: 22, ma: 40, md: 30, wd: 16, ar: 60, speed: 14, charge: 30, lead: 75, cost: 420, upkeep: 9, needs: 'stables', scale: 1.05, desc: 'Heavy cavalry. Devastating charge.' }),
-  u({ id: 'rangers', name: 'Rangers', race: 'elf', kind: 'bow', men: 60, hp: 8, ma: 18, md: 18, wd: 7, ar: 10, speed: 8, range: 95, rdmg: 9, ammo: 22, lead: 62, cost: 260, upkeep: 5, needs: 'range', desc: 'Long-range archers.' }),
-  u({ id: 'bladedancers', name: 'Bladedancers', race: 'elf', kind: 'sword', men: 60, ma: 42, md: 30, wd: 13, ar: 20, speed: 9.5, charge: 12, lead: 70, cost: 280, upkeep: 5, desc: 'Fast, deadly, lightly armoured.' }),
-  u({ id: 'ironbreakers', name: 'Ironbreakers', race: 'dwarf', kind: 'sword', men: 70, hp: 13, ma: 34, md: 46, wd: 11, ar: 75, speed: 5.5, charge: 2, lead: 80, cost: 320, upkeep: 6, scale: 0.85, desc: 'Slow wall of armour. Almost never run.' }),
-  u({ id: 'thunderers', name: 'Thunderers', race: 'dwarf', kind: 'bow', men: 50, hp: 11, ma: 24, md: 26, wd: 9, ar: 45, speed: 5.5, range: 70, rdmg: 17, ammo: 16, lead: 72, cost: 300, upkeep: 6, needs: 'range', scale: 0.85, desc: 'Short range, punches through armour.' }),
-  u({ id: 'brutes', name: 'Brutes', race: 'orc', kind: 'sword', men: 60, hp: 16, ma: 38, md: 22, wd: 16, ar: 20, speed: 7.5, charge: 18, lead: 58, cost: 200, upkeep: 4, scale: 1.25, desc: 'Big, angry shock infantry.' }),
-  u({ id: 'wolfriders', name: 'Wolf Riders', race: 'orc', kind: 'cav', men: 45, hp: 15, ma: 32, md: 22, wd: 12, ar: 20, speed: 16, charge: 20, lead: 55, cost: 280, upkeep: 6, needs: 'stables', desc: 'Fast raiders. Hunt archers.' }),
-  u({ id: 'rabble', name: 'Goblin Rabble', race: 'goblin', kind: 'spear', men: 120, hp: 6, ma: 18, md: 16, wd: 7, ar: 5, speed: 8, charge: 3, lead: 38, cost: 110, upkeep: 2, scale: 0.75, desc: 'A cheap, cowardly swarm.' }),
-  u({ id: 'slingers', name: 'Slingers', race: 'goblin', kind: 'bow', men: 80, hp: 5, ma: 12, md: 12, wd: 5, ar: 5, speed: 8, range: 60, rdmg: 5, ammo: 20, lead: 35, cost: 120, upkeep: 2, needs: 'range', scale: 0.75, desc: 'Many stones, little courage.' }),
+  u({ id: 'militia', name: 'Militia', race: 'human', kind: 'spear', men: 30, hp: 8, ma: 20, md: 22, wd: 8, ar: 10, lead: 45, cost: { food: 30 }, upkeep: 1, needs: '', desc: 'Townsfolk with spears. Any race.' }),
+  u({ id: 'footmen', name: 'Footmen', race: 'human', kind: 'sword', men: 40, ma: 32, md: 34, ar: 35, lead: 62, cost: { food: 50, gold: 25 }, upkeep: 3, desc: 'Reliable line infantry.' }),
+  u({ id: 'spearmen', name: 'Spearmen', race: 'human', kind: 'spear', men: 40, ma: 26, md: 38, wd: 9, ar: 30, lead: 60, cost: { food: 45, gold: 20 }, upkeep: 3, desc: 'Hold the line. Strong against cavalry.' }),
+  u({ id: 'knights', name: 'Knights', race: 'human', kind: 'cav', men: 20, hp: 22, ma: 40, md: 30, wd: 16, ar: 60, speed: 14, charge: 30, lead: 75, cost: { food: 90, gold: 80, arms: 40 }, upkeep: 7, needs: 'stables', age: 3, scale: 1.05, desc: 'Heavy cavalry. Devastating charge.' }),
+  u({ id: 'rangers', name: 'Rangers', race: 'elf', kind: 'bow', men: 30, hp: 8, ma: 18, md: 18, wd: 7, ar: 10, speed: 8, range: 95, rdmg: 9, ammo: 22, lead: 62, cost: { food: 50, wood: 40, gold: 20 }, upkeep: 4, needs: 'range', age: 2, desc: 'Long-range archers.' }),
+  u({ id: 'bladedancers', name: 'Bladedancers', race: 'elf', kind: 'sword', men: 30, ma: 42, md: 30, wd: 13, ar: 20, speed: 9.5, charge: 12, lead: 70, cost: { food: 60, gold: 40 }, upkeep: 4, desc: 'Fast, deadly, lightly armoured.' }),
+  u({ id: 'ironbreakers', name: 'Ironbreakers', race: 'dwarf', kind: 'sword', men: 35, hp: 13, ma: 34, md: 46, wd: 11, ar: 75, speed: 5.5, charge: 2, lead: 80, cost: { food: 60, gold: 30, arms: 25 }, upkeep: 5, age: 2, scale: 0.85, desc: 'Slow wall of armour. Almost never run.' }),
+  u({ id: 'thunderers', name: 'Thunderers', race: 'dwarf', kind: 'bow', men: 25, hp: 11, ma: 24, md: 26, wd: 9, ar: 45, speed: 5.5, range: 70, rdmg: 17, ammo: 16, lead: 72, cost: { food: 50, gold: 40, arms: 25 }, upkeep: 5, needs: 'range', age: 2, scale: 0.85, desc: 'Short range, punches through armour.' }),
+  u({ id: 'brutes', name: 'Brutes', race: 'orc', kind: 'sword', men: 30, hp: 16, ma: 38, md: 22, wd: 16, ar: 20, speed: 7.5, charge: 18, lead: 58, cost: { food: 60, gold: 15 }, upkeep: 3, scale: 1.25, desc: 'Big, angry shock infantry.' }),
+  u({ id: 'wolfriders', name: 'Wolf Riders', race: 'orc', kind: 'cav', men: 22, hp: 15, ma: 32, md: 22, wd: 12, ar: 20, speed: 16, charge: 20, lead: 55, cost: { food: 80, gold: 40 }, upkeep: 5, needs: 'stables', age: 3, desc: 'Fast raiders. Hunt archers.' }),
+  u({ id: 'rabble', name: 'Goblin Rabble', race: 'goblin', kind: 'spear', men: 60, hp: 6, ma: 18, md: 16, wd: 7, ar: 5, speed: 8, charge: 3, lead: 38, cost: { food: 40 }, upkeep: 2, scale: 0.75, desc: 'A cheap, cowardly swarm.' }),
+  u({ id: 'slingers', name: 'Slingers', race: 'goblin', kind: 'bow', men: 40, hp: 5, ma: 12, md: 12, wd: 5, ar: 5, speed: 8, range: 60, rdmg: 5, ammo: 20, lead: 35, cost: { food: 35, gold: 10 }, upkeep: 2, needs: 'range', age: 2, scale: 0.75, desc: 'Many stones, little courage.' }),
+  // great war-beasts: few, huge, need the War Pens and Beast-taming
+  u({ id: 'trolls', name: 'Trolls', race: 'orc', kind: 'sword', men: 8, hp: 95, ma: 46, md: 30, wd: 46, ar: 40, speed: 7, charge: 26, lead: 78, cost: { food: 220, gold: 100 }, upkeep: 9, needs: 'warpens', age: 3, tech: 'beasts', scale: 2.3, big: true, desc: 'Eight monsters that scatter whole regiments.' }),
+  u({ id: 'treants', name: 'Treants', race: 'elf', kind: 'sword', men: 8, hp: 110, ma: 40, md: 40, wd: 40, ar: 65, speed: 5, charge: 10, lead: 95, cost: { food: 120, wood: 250, lore: 80 }, upkeep: 8, needs: 'warpens', age: 3, tech: 'beasts', scale: 2.5, big: true, desc: 'Walking oaks. Slow, and nearly unbreakable.' }),
+  u({ id: 'golems', name: 'Rune Golems', race: 'dwarf', kind: 'sword', men: 8, hp: 120, ma: 38, md: 44, wd: 42, ar: 110, speed: 4.5, charge: 4, lead: 100, cost: { stone: 200, iron: 120, lore: 60 }, upkeep: 8, needs: 'warpens', age: 3, tech: 'beasts', scale: 2.3, big: true, desc: 'Stone giants that shrug off arrows.' }),
+  u({ id: 'paladins', name: 'Paladins', race: 'human', kind: 'cav', men: 16, hp: 30, ma: 48, md: 40, wd: 20, ar: 90, speed: 13, charge: 36, lead: 92, cost: { food: 140, gold: 160, arms: 80 }, upkeep: 10, needs: 'citadel', age: 4, scale: 1.15, desc: 'The finest heavy horse in the realm.' }),
+  u({ id: 'wargs', name: 'Great Wargs', race: 'goblin', kind: 'cav', men: 24, hp: 14, ma: 30, md: 18, wd: 13, ar: 15, speed: 17, charge: 18, lead: 50, cost: { food: 90, gold: 30 }, upkeep: 4, needs: 'warpens', age: 3, tech: 'beasts', scale: 0.95, desc: 'Goblin wolf-pack. Very fast.' }),
+  // only ever raised by towers
+  u({ id: 'towerguard', name: 'Tower Archers', race: 'human', kind: 'bow', men: 14, hp: 9, ma: 18, md: 22, wd: 7, ar: 25, speed: 7, range: 100, rdmg: 10, ammo: 30, lead: 75, cost: {}, upkeep: 0, needs: 'never', desc: '' }),
 ];
-
 export const UNIT: Record<string, UnitDef> = Object.fromEntries(UNITS.map((x) => [x.id, x]));
 
 export const WEAPON_TIERS = ['Iron', 'Steel', 'Runed'];
 export const ARMOUR_TIERS = ['Padded', 'Mail', 'Plate'];
-export const TIER_COST = [
-  { gold: 0, ore: 0 },
-  { gold: 120, ore: 20 },
-  { gold: 260, ore: 50 },
-];
-export const MAX_REGS = 14;
+export const TIER_COST: Cost[] = [{}, { arms: 30, gold: 30 }, { arms: 60, gold: 80, lore: 30 }];
+export const TIER_TECH = ['', 'steel', 'runes'];
+export const MAX_REGS = 10;
 
 // ---------- Heroes ----------
 
 export type HeroClass = 'warlord' | 'archmage' | 'paladin' | 'ranger';
-
-export interface AbilityDef {
-  id: string;
-  name: string;
-  glyph: string;
-  cd: number;
-  target: 'ground' | 'self';
-  radius: number;
-  range: number;
-  desc: string;
-}
+export interface AbilityDef { id: string; name: string; glyph: string; cd: number; target: 'ground' | 'self'; radius: number; range: number; desc: string }
 
 export const ABILITIES: Record<string, AbilityDef> = {
   warcry: { id: 'warcry', name: 'War Cry', glyph: '📯', cd: 45, target: 'self', radius: 55, range: 0, desc: 'Nearby troops hit harder and take heart.' },
@@ -157,67 +200,46 @@ export const ABILITIES: Record<string, AbilityDef> = {
   snare: { id: 'snare', name: 'Snare', glyph: '🕸️', cd: 45, target: 'ground', radius: 24, range: 130, desc: 'Pin enemies in place.' },
 };
 
-export interface HeroClassDef {
-  id: HeroClass;
-  name: string;
-  glyph: string;
-  ranged: boolean;
-  abilities: [string, string];
-  base: { might: number; command: number; arcana: number };
-  desc: string;
-}
-
+export interface HeroClassDef { id: HeroClass; name: string; glyph: string; ranged: boolean; abilities: [string, string]; base: { might: number; command: number; arcana: number }; desc: string }
 export const HERO_CLASSES: Record<HeroClass, HeroClassDef> = {
   warlord: { id: 'warlord', name: 'Warlord', glyph: '⚔️', ranged: false, abilities: ['warcry', 'cleave'], base: { might: 6, command: 4, arcana: 1 }, desc: 'Fights in the front rank.' },
   archmage: { id: 'archmage', name: 'Archmage', glyph: '🔮', ranged: true, abilities: ['fireball', 'blizzard'], base: { might: 1, command: 3, arcana: 7 }, desc: 'Destroys regiments from afar.' },
   paladin: { id: 'paladin', name: 'Paladin', glyph: '🛡️', ranged: false, abilities: ['heal', 'rally'], base: { might: 4, command: 6, arcana: 3 }, desc: 'Keeps the army standing.' },
   ranger: { id: 'ranger', name: 'Ranger', glyph: '🏹', ranged: true, abilities: ['volley', 'snare'], base: { might: 4, command: 3, arcana: 4 }, desc: 'Controls the field from range.' },
 };
-
 export const HERO_NAMES = ['Aldric', 'Seraphine', 'Thorgrim', 'Lyanna', 'Garruk', 'Isolde', 'Brann', 'Maelis', 'Korvath', 'Elowen', 'Durgan', 'Sylas', 'Ysolde', 'Ragnar', 'Nimue', 'Hakon', 'Vexa', 'Torin'];
 export const ITEM_PREFIX = ['Ember', 'Frost', 'Storm', 'Dawn', 'Shadow', 'Iron', 'Moon', 'Blood', 'Star', 'Thorn'];
-export const ITEM_NOUN = {
-  weapon: ['Blade', 'Hammer', 'Staff', 'Bow', 'Axe', 'Spear'],
-  armor: ['Plate', 'Mantle', 'Aegis', 'Hauberk', 'Cloak'],
-  trinket: ['Ring', 'Amulet', 'Horn', 'Banner', 'Crown'],
-} as const;
+export const ITEM_NOUN = { weapon: ['Blade', 'Hammer', 'Staff', 'Bow', 'Axe', 'Spear'], armor: ['Plate', 'Mantle', 'Aegis', 'Hauberk', 'Cloak'], trinket: ['Ring', 'Amulet', 'Horn', 'Banner', 'Crown'] } as const;
 
 // ---------- World ----------
 
 export type Biome = 'plains' | 'forest' | 'mountain' | 'snow' | 'desert' | 'swamp' | 'badlands' | 'coast';
-
 export interface CityDef {
-  id: string;
-  name: string;
-  x: number;
-  y: number;
-  biome: Biome;
-  bias: Record<RaceId, number>;
-  owner: string; // 'neutral' | faction id | 'start' (player option)
+  id: string; name: string; x: number; y: number; biome: Biome; bias: Record<RaceId, number>; owner: string;
+  /** What a captured city sends home each minute. */
+  tribute: Cost;
 }
-
 const bias = (human: number, elf: number, dwarf: number, orc: number, goblin: number): Record<RaceId, number> => ({ human, elf, dwarf, orc, goblin });
 
 export const MAP_W = 1600;
 export const MAP_H = 1000;
 
 export const CITIES: CityDef[] = [
-  { id: 'highmoor', name: 'Highmoor', x: 480, y: 560, biome: 'plains', bias: bias(1.3, 0.9, 0.9, 0.9, 0.9), owner: 'start' },
-  { id: 'stonegate', name: 'Stonegate', x: 820, y: 300, biome: 'mountain', bias: bias(1.0, 0.6, 1.4, 0.9, 1.0), owner: 'start' },
-  { id: 'greenhollow', name: 'Greenhollow', x: 340, y: 340, biome: 'forest', bias: bias(1.0, 1.4, 0.7, 0.7, 0.9), owner: 'start' },
-  { id: 'kragmaw', name: 'Kragmaw', x: 1290, y: 650, biome: 'badlands', bias: bias(0.7, 0.4, 0.9, 1.5, 1.3), owner: 'horde' },
-  { id: 'silvermere', name: 'Silvermere', x: 230, y: 170, biome: 'forest', bias: bias(0.9, 1.5, 0.6, 0.5, 0.7), owner: 'concord' },
-  { id: 'karakdurn', name: 'Karak Durn', x: 1130, y: 190, biome: 'mountain', bias: bias(0.9, 0.5, 1.5, 0.8, 1.0), owner: 'hold' },
-  { id: 'sunport', name: 'Sunport', x: 640, y: 810, biome: 'coast', bias: bias(1.3, 1.0, 0.9, 0.8, 1.2), owner: 'neutral' },
-  { id: 'mirefen', name: 'Mirefen', x: 980, y: 790, biome: 'swamp', bias: bias(0.8, 0.7, 0.7, 1.1, 1.5), owner: 'neutral' },
-  { id: 'ashford', name: 'Ashford', x: 730, y: 540, biome: 'plains', bias: bias(1.2, 1.0, 1.0, 1.0, 1.0), owner: 'neutral' },
-  { id: 'wolfden', name: 'Wolfden', x: 1060, y: 480, biome: 'badlands', bias: bias(0.8, 0.6, 0.9, 1.4, 1.1), owner: 'neutral' },
-  { id: 'frostwatch', name: 'Frostwatch', x: 610, y: 140, biome: 'snow', bias: bias(1.1, 0.8, 1.3, 0.9, 0.7), owner: 'neutral' },
-  { id: 'thornwood', name: 'Thornwood', x: 180, y: 560, biome: 'forest', bias: bias(0.9, 1.3, 0.7, 0.9, 1.0), owner: 'neutral' },
-  { id: 'dunmarch', name: 'Dunmarch', x: 1410, y: 380, biome: 'desert', bias: bias(1.1, 0.7, 1.0, 1.1, 1.2), owner: 'neutral' },
-  { id: 'saltcliff', name: 'Saltcliff', x: 330, y: 800, biome: 'coast', bias: bias(1.2, 0.9, 0.9, 0.9, 1.2), owner: 'neutral' },
+  { id: 'highmoor', name: 'Highmoor', x: 480, y: 560, biome: 'plains', bias: bias(1.3, 0.9, 0.9, 0.9, 0.9), owner: 'start', tribute: { food: 14, gold: 6 } },
+  { id: 'stonegate', name: 'Stonegate', x: 820, y: 300, biome: 'mountain', bias: bias(1.0, 0.6, 1.4, 0.9, 1.0), owner: 'start', tribute: { stone: 10, ore: 6 } },
+  { id: 'greenhollow', name: 'Greenhollow', x: 340, y: 340, biome: 'forest', bias: bias(1.0, 1.4, 0.7, 0.7, 0.9), owner: 'start', tribute: { wood: 14, lore: 4 } },
+  { id: 'kragmaw', name: 'Kragmaw', x: 1290, y: 650, biome: 'badlands', bias: bias(0.7, 0.4, 0.9, 1.5, 1.3), owner: 'horde', tribute: { food: 10, arms: 4 } },
+  { id: 'silvermere', name: 'Silvermere', x: 230, y: 170, biome: 'forest', bias: bias(0.9, 1.5, 0.6, 0.5, 0.7), owner: 'concord', tribute: { lore: 10, wood: 8 } },
+  { id: 'karakdurn', name: 'Karak Durn', x: 1130, y: 190, biome: 'mountain', bias: bias(0.9, 0.5, 1.5, 0.8, 1.0), owner: 'hold', tribute: { iron: 8, gold: 8 } },
+  { id: 'sunport', name: 'Sunport', x: 640, y: 810, biome: 'coast', bias: bias(1.3, 1.0, 0.9, 0.8, 1.2), owner: 'neutral', tribute: { gold: 16 } },
+  { id: 'mirefen', name: 'Mirefen', x: 980, y: 790, biome: 'swamp', bias: bias(0.8, 0.7, 0.7, 1.1, 1.5), owner: 'neutral', tribute: { food: 10, wood: 6 } },
+  { id: 'ashford', name: 'Ashford', x: 730, y: 540, biome: 'plains', bias: bias(1.2, 1.0, 1.0, 1.0, 1.0), owner: 'neutral', tribute: { food: 12, gold: 8 } },
+  { id: 'wolfden', name: 'Wolfden', x: 1060, y: 480, biome: 'badlands', bias: bias(0.8, 0.6, 0.9, 1.4, 1.1), owner: 'neutral', tribute: { food: 8, arms: 3 } },
+  { id: 'frostwatch', name: 'Frostwatch', x: 610, y: 140, biome: 'snow', bias: bias(1.1, 0.8, 1.3, 0.9, 0.7), owner: 'neutral', tribute: { stone: 8, iron: 4 } },
+  { id: 'thornwood', name: 'Thornwood', x: 180, y: 560, biome: 'forest', bias: bias(0.9, 1.3, 0.7, 0.9, 1.0), owner: 'neutral', tribute: { wood: 16 } },
+  { id: 'dunmarch', name: 'Dunmarch', x: 1410, y: 380, biome: 'desert', bias: bias(1.1, 0.7, 1.0, 1.1, 1.2), owner: 'neutral', tribute: { gold: 12, stone: 5 } },
+  { id: 'saltcliff', name: 'Saltcliff', x: 330, y: 800, biome: 'coast', bias: bias(1.2, 0.9, 0.9, 0.9, 1.2), owner: 'neutral', tribute: { food: 10, gold: 8 } },
 ];
-
 export const CITY_DEF: Record<string, CityDef> = Object.fromEntries(CITIES.map((c) => [c.id, c]));
 
 export const ROADS: [string, string][] = [
@@ -228,47 +250,83 @@ export const ROADS: [string, string][] = [
   ['ashford', 'sunport'], ['ashford', 'mirefen'], ['sunport', 'mirefen'], ['mirefen', 'kragmaw'],
   ['wolfden', 'kragmaw'], ['wolfden', 'karakdurn'], ['karakdurn', 'dunmarch'], ['dunmarch', 'kragmaw'], ['wolfden', 'dunmarch'],
 ];
-
 export const NEIGHBOURS: Record<string, string[]> = (() => {
   const n: Record<string, string[]> = {};
   for (const c of CITIES) n[c.id] = [];
-  for (const [a, b] of ROADS) {
-    n[a].push(b);
-    n[b].push(a);
-  }
+  for (const [a, b] of ROADS) { n[a].push(b); n[b].push(a); }
   return n;
 })();
 
-export interface FactionDef {
-  id: string;
-  name: string;
-  color: string;
-  units: string[];
-  heroClass: HeroClass;
-  heroName: string;
-}
-
+export interface FactionDef { id: string; name: string; color: string; units: string[]; heroClass: HeroClass; heroName: string }
 export const PLAYER_COLOR = '#3f7fe0';
 export const NEUTRAL_COLOR = '#e0d3a8';
-
+export const SAVAGE_COLOR = '#7a3fae';
 export const FACTIONS: FactionDef[] = [
   { id: 'horde', name: 'Ironfang Horde', color: '#c8463c', units: ['brutes', 'brutes', 'rabble', 'wolfriders', 'slingers'], heroClass: 'warlord', heroName: 'Gorzak the Red' },
   { id: 'concord', name: 'Silverleaf Concord', color: '#3fa873', units: ['rangers', 'bladedancers', 'rangers', 'spearmen'], heroClass: 'archmage', heroName: 'Aelindra' },
   { id: 'hold', name: 'Deepforge Hold', color: '#d98a2b', units: ['ironbreakers', 'thunderers', 'ironbreakers', 'footmen'], heroClass: 'paladin', heroName: 'Thane Borin' },
 ];
-
 export const FACTION: Record<string, FactionDef> = Object.fromEntries(FACTIONS.map((f) => [f.id, f]));
 
 export function ownerColor(owner: string): string {
   if (owner === 'player') return PLAYER_COLOR;
+  if (owner === 'savage') return SAVAGE_COLOR;
   return FACTION[owner]?.color ?? NEUTRAL_COLOR;
 }
 export function ownerName(owner: string): string {
   if (owner === 'player') return 'You';
+  if (owner === 'savage') return 'Savage raiders';
   return FACTION[owner]?.name ?? 'Independent';
 }
 
-export const GRID_W = 13;
-export const GRID_H = 9;
-/** The city gate: a fixed road tile every road network must reach. */
+/** Raider lairs: where the savages come from. Each sits beside a city on the map. */
+export interface LairDef { id: string; name: string; x: number; y: number; near: string }
+export const LAIRS: LairDef[] = [
+  { id: 'bonepit', name: 'The Bone Pit', x: 600, y: 660, near: 'highmoor' },
+  { id: 'howling', name: 'Howling Caves', x: 900, y: 420, near: 'stonegate' },
+  { id: 'blackfen', name: 'Blackfen Warren', x: 250, y: 440, near: 'greenhollow' },
+  { id: 'ashpeak', name: 'Ashpeak Camp', x: 880, y: 640, near: 'ashford' },
+];
+/** Raid waves, weakest first. Later waves draw from further down the list. */
+export const RAID_UNITS = ['rabble', 'slingers', 'rabble', 'brutes', 'slingers', 'brutes', 'wolfriders', 'brutes', 'trolls', 'wolfriders', 'trolls'];
+
+// ---------- City grid ----------
+
+export const GRID_W = 44;
+export const GRID_H = 32;
+export const TILE = 2.5;
+/** The city gate: a fixed road tile on the south edge that every road network must reach. */
 export const GATE = (GRID_H - 1) * GRID_W + Math.floor(GRID_W / 2);
+
+// ---------- Missions ----------
+
+export type Objective =
+  | { k: 'age'; n: number } | { k: 'pop'; n: number } | { k: 'raids'; n: number } | { k: 'lairs'; n: number }
+  | { k: 'cities'; n: number } | { k: 'defeat'; f: string } | { k: 'build'; def: string } | { k: 'stock'; res: Res; n: number }
+  | { k: 'pacts'; n: number } | { k: 'regs'; n: number };
+
+export interface MissionDef {
+  id: string; name: string; brief: string;
+  /** Rival nations that act in this mission; the rest keep to themselves. */
+  rivals: string[];
+  lairs: number;
+  /** Seconds to the first raid and between raids; 0 = no raids. */
+  raidFirst: number; raidEvery: number; raidGrow: number;
+  goals: Objective[];
+  /** Minutes for the gold medal. */
+  par: number;
+  guided?: boolean;
+}
+
+export const MISSIONS: MissionDef[] = [
+  { id: 'm1', name: 'First Hearth', brief: 'Found a settlement, feed it, and grow it into a township. The advisor walks you through it.', rivals: [], lairs: 1, raidFirst: 480, raidEvery: 330, raidGrow: 0.7, goals: [{ k: 'age', n: 2 }, { k: 'pop', n: 80 }, { k: 'raids', n: 1 }], par: 18, guided: true },
+  { id: 'm2', name: 'Timber and Stone', brief: 'Build a working economy: wood, stone, iron and arms.', rivals: [], lairs: 1, raidFirst: 420, raidEvery: 300, raidGrow: 0.8, goals: [{ k: 'age', n: 2 }, { k: 'stock', res: 'arms', n: 80 }, { k: 'stock', res: 'stone', n: 300 }, { k: 'pop', n: 150 }], par: 26 },
+  { id: 'm3', name: 'The Bone Pit', brief: 'Raiders will not stop until their lair burns. Raise an army and destroy it.', rivals: [], lairs: 2, raidFirst: 360, raidEvery: 270, raidGrow: 1, goals: [{ k: 'lairs', n: 2 }], par: 30 },
+  { id: 'm4', name: 'Good Neighbours', brief: 'Not every problem needs a sword. Trade with two nations and bring two cities under your banner.', rivals: ['concord', 'hold'], lairs: 1, raidFirst: 420, raidEvery: 300, raidGrow: 0.9, goals: [{ k: 'pacts', n: 2 }, { k: 'cities', n: 3 }], par: 32 },
+  { id: 'm5', name: 'Age of Iron', brief: 'Become a kingdom and field a real army.', rivals: ['horde'], lairs: 2, raidFirst: 360, raidEvery: 270, raidGrow: 1, goals: [{ k: 'age', n: 3 }, { k: 'regs', n: 7 }, { k: 'pop', n: 260 }], par: 34 },
+  { id: 'm6', name: 'The Long Night', brief: 'The savages come in ever greater numbers. Hold the walls through eight raids.', rivals: [], lairs: 3, raidFirst: 300, raidEvery: 210, raidGrow: 1.25, goals: [{ k: 'raids', n: 8 }], par: 36 },
+  { id: 'm7', name: 'Rival Crown', brief: 'The Ironfang Horde wants your lands. Break it for good.', rivals: ['horde', 'hold'], lairs: 2, raidFirst: 420, raidEvery: 300, raidGrow: 1, goals: [{ k: 'defeat', f: 'horde' }], par: 42 },
+  { id: 'm8', name: 'Empire', brief: 'Reach the final age, hold five cities and raise the Great Monument.', rivals: ['horde', 'concord', 'hold'], lairs: 3, raidFirst: 360, raidEvery: 270, raidGrow: 1.1, goals: [{ k: 'age', n: 4 }, { k: 'cities', n: 5 }, { k: 'build', def: 'monument' }], par: 50 },
+  { id: 'free', name: 'Free Realm', brief: 'No orders. Three rival nations, raiders, and a continent to win however you like.', rivals: ['horde', 'concord', 'hold'], lairs: 3, raidFirst: 420, raidEvery: 300, raidGrow: 1, goals: [{ k: 'cities', n: 8 }], par: 50 },
+];
+export const MISSION: Record<string, MissionDef> = Object.fromEntries(MISSIONS.map((m) => [m.id, m]));

@@ -1,5 +1,7 @@
 # Citadels & Legions — Requirements
 
+> **Superseded in part.** The game was redesigned around one city, four ages, research, raids and missions. The current design is in [DESIGN.md](DESIGN.md); this file keeps the original brief and history.
+
 *A fantasy city-builder, real-time strategy and hero RPG in one game.*
 Think "a city-builder meets a mass-battle wargame": you grow a city-state, decide which races live in it, turn its people and gold into armies you equip yourself, and lead them with heroes into real-time battles with thousands of soldiers.
 

@@ -61,7 +61,7 @@ function done(parts: G[]): G {
   return g;
 }
 
-type Weapon = 'sword' | 'axe' | 'greataxe' | 'spear' | 'pike' | 'bow' | 'gun' | 'sling' | 'blades' | 'hammer' | 'staff' | 'greatsword' | 'lance';
+type Weapon = 'none' | 'club' | 'sword' | 'axe' | 'greataxe' | 'spear' | 'pike' | 'bow' | 'gun' | 'sling' | 'blades' | 'hammer' | 'staff' | 'greatsword' | 'lance';
 type Helm = 'none' | 'kettle' | 'full' | 'horned' | 'hood' | 'point' | 'plume' | 'hat' | 'skull';
 interface Fig {
   skin: number; cloth: number; clothTeam?: number; trousers?: number;
@@ -149,6 +149,8 @@ function figure(f: Fig): G[] {
       p.push(bx(0.05, 0.5, 0.05, lx, hip + 0.42, 0.34, WOOD, {}, 0.35), bx(0.05, 0.5, 0.05, lx, hip - 0.02, 0.5, WOOD, {}, -0.35), bx(0.02, 0.92, 0.02, lx, hip - 0.02, 0.3, BONE));
       break;
     case 'gun': p.push(bx(0.09, 0.12, 0.95, rx - 0.06, hip + th * 0.55, 0.1, IRON, {}), bx(0.1, 0.2, 0.32, rx - 0.06, hip + th * 0.42, -0.12, WOOD, {})); break;
+    case 'club': p.push(bx(0.12, 0.9, 0.12, rx, hand - 0.1, 0.16, WOOD, arm, 0.3), bx(0.26, 0.6, 0.26, rx, hand + 0.6, 0.38, 0x5a4028, arm, 0.3)); break;
+    case 'none': break;
     case 'sling': p.push(bx(0.03, 0.5, 0.03, rx, hand - 0.3, 0.1, LEATHER, arm), bx(0.1, 0.1, 0.1, rx, hand - 0.4, 0.1, 0x8b8f93, arm)); break;
   }
   return p;
@@ -197,6 +199,15 @@ const BUILD: Record<string, () => G[]> = {
   wolfriders: () => [...wolf(), ...figure({ skin: SKIN.orc, cloth: 0xffffff, clothTeam: 0.8, helm: 'skull', tusks: true, weapon: 'spear', shield: 'round', seat: 0.82, legH: 0.4, torsoW: 0.6 })],
   rabble: () => figure({ skin: SKIN.goblin, cloth: 0xffffff, clothTeam: 0.6, ears: true, helm: 'none', weapon: 'spear', shield: 'round', legH: 0.4, torsoW: 0.44, torsoH: 0.46, headS: 0.36 }),
   slingers: () => figure({ skin: SKIN.goblin, cloth: 0xffffff, clothTeam: 0.6, ears: true, helm: 'hood', weapon: 'sling', legH: 0.4, torsoW: 0.42, torsoH: 0.46, headS: 0.36 }),
+  trolls: () => figure({ skin: 0x5f8a54, cloth: 0xffffff, clothTeam: 0.8, trousers: 0x4a3a2c, tusks: true, ears: true, weapon: 'club', torsoW: 0.86, torsoH: 0.66, headS: 0.34, legH: 0.46 }),
+  treants: () => [...figure({ skin: 0x7a5a38, cloth: 0x6b4a2c, clothTeam: 0, trousers: 0x5a4028, weapon: 'none', torsoW: 0.74, torsoH: 0.8, headS: 0.36, legH: 0.6 }),
+    tag(new THREE.IcosahedronGeometry(0.62, 0).translate(0, 2.25, -0.05), 0x3f8a48), tag(new THREE.IcosahedronGeometry(0.4, 0).translate(0.45, 1.95, 0), 0x5aa860), tag(new THREE.IcosahedronGeometry(0.38, 0).translate(-0.45, 2, 0.1), 0x2d6b3a),
+    bx(0.5, 0.16, 0.34, 0, 1.0, 0, 0xffffff, { team: 1 }), bx(0.12, 0.7, 0.12, 0.62, 1.3, 0, 0x7a5a38, {}, 0, 0, -0.7), bx(0.12, 0.7, 0.12, -0.62, 1.3, 0, 0x7a5a38, {}, 0, 0, 0.7)],
+  golems: () => [...figure({ skin: 0x9a9ea6, cloth: 0x8a8f99, clothTeam: 0, trousers: 0x74787f, armour: 0x8a8f99, weapon: 'none', pauldrons: true, torsoW: 0.9, torsoH: 0.7, headS: 0.3, legH: 0.44 }),
+    tag(new THREE.OctahedronGeometry(0.16).translate(0, 0.95, 0.19), 0x5ff0ff), bx(0.56, 0.12, 0.36, 0, 0.5, 0, 0xffffff, { team: 1 }), bx(0.24, 0.3, 0.3, 0.56, 0.42, 0.04, 0x74787f, { part: 3, py: 1.08 }), bx(0.24, 0.3, 0.3, -0.56, 0.42, 0.04, 0x74787f)],
+  paladins: () => [...horse(0xe6e0d2, true, true), ...figure({ skin: SKIN.human, cloth: 0xffffff, armour: 0xe6c86a, helm: 'plume', helmCol: 0xe6c86a, weapon: 'lance', shield: 'tower', pauldrons: true, cape: true, seat: 1.25, legH: 0.42 })],
+  wargs: () => [...wolf(), ...figure({ skin: SKIN.goblin, cloth: 0xffffff, clothTeam: 0.7, ears: true, weapon: 'spear', seat: 0.82, legH: 0.34, torsoW: 0.42, torsoH: 0.42, headS: 0.34 })],
+  towerguard: () => figure({ skin: SKIN.human, cloth: 0xffffff, clothTeam: 0.8, helm: 'kettle', weapon: 'bow', quiver: true }),
   hero_warlord: () => figure({ skin: SKIN.human, cloth: 0xffffff, armour: 0x3d4250, helm: 'plume', helmCol: 0x3d4250, weapon: 'greatsword', cape: true, pauldrons: true, torsoW: 0.6 }),
   hero_archmage: () => figure({ skin: SKIN.elf, cloth: 0xffffff, robe: true, helm: 'hat', beard: 0xf2f2f2, weapon: 'staff', cape: true }),
   hero_paladin: () => [...figure({ skin: SKIN.human, cloth: 0xffffff, armour: 0xe6dcc0, helm: 'full', helmCol: 0xe6dcc0, weapon: 'hammer', shield: 'tower', cape: true, pauldrons: true, torsoW: 0.58 }), tag(new THREE.TorusGeometry(0.26, 0.035, 4, 10).rotateX(Math.PI / 2).translate(0, 1.72, 0), GOLD)],
@@ -212,7 +223,7 @@ export function soldierModel(key: string, far = false): G {
     let parts = (BUILD[key] ?? BUILD.footmen)();
     if (far) {
       const vol = (p: G) => { p.computeBoundingBox(); const b = p.boundingBox!; return (b.max.x - b.min.x) * (b.max.y - b.min.y + 0.3) * (b.max.z - b.min.z); };
-      const keep = /knights|wolfriders/.test(key) ? 15 : 9;
+      const keep = /knights|wolfriders|paladins|wargs/.test(key) ? 15 : 9;
       parts = parts.map((p) => ({ p, v: vol(p) })).sort((a, b) => b.v - a.v).slice(0, keep).map((x) => x.p);
     }
     g = done(parts);
