@@ -2,7 +2,7 @@
 // savage raids on a timer, rival nations, tributary cities and mission goals.
 import {
   ARMY_CAP, BUILDING, BUILDINGS, CITIES, CITY_DEF, FACTION, FACTIONS, GATE, GRID_H, GRID_W, HERO_CLASSES, HERO_NAMES, ITEM_NOUN, ITEM_PREFIX,
-  FORKS, FOUND_COST, HABITS, LAIRS, MAP, MAX_REGS, POST_BUILDINGS, RELICS, SETTLERS, SITES, SITE_KIND, isSite, NEIGHBOURS, RACES, RACE_IDS, RAID_UNITS, RARITIES, RES, SUPPLY_POP, TECH, TIER_COST, TIER_TECH, UNIT, UNITS, ownerName,
+  FORKS, FOUND_COST, HABITS, LAIRS, MAP, MAX_REGS, POST_DEFS, POST_H, POST_W, RELICS, SETTLERS, SITES, SITE_KIND, isSite, NEIGHBOURS, RACES, RACE_IDS, RAID_UNITS, RARITIES, RES, SUPPLY_POP, TECH, TIER_COST, TIER_TECH, UNIT, UNITS, ownerName,
   type Cost, type HeroClass, type RaceId, type Res,
 } from './data';
 import { award, heroSlots, loadLegacy, maxRarity, raceLevel, type Reward } from './legacy';
@@ -17,11 +17,11 @@ export interface Army {
   /** A rival's announced next move: the town it will march on, and when. */
   intent?: { to: string; day: number };
 }
-export interface Bld { id: number; def: string; x: number; y: number; w: number; h: number; pop: number }
+export interface Bld { id: number; def: string; x: number; y: number; w: number; h: number; pop: number; left?: number; total?: number; model?: string }
 /** `occ`: 0 empty, -1 road, otherwise a building id. */
 export interface Town { occ: number[]; bl: Bld[] }
 /** An outpost on a claimed site: the buildings on its plots and the villagers living there. */
-export interface Post { b: string[]; pop: number }
+export interface Post { town: Town; pop: number; arrive: number }
 export interface City { id: string; owner: string; garrison: Regiment[]; post?: Post }
 export interface FactionState { id: string; gold: number; war: boolean; truceUntil: number; alive: boolean; respawn: number; rest: number; rel: number; trade: boolean; ally: boolean; asked: number; passive: boolean; absent: boolean; team: number }
 export interface Lair { id: string; alive: boolean; guards: Regiment[]; regrow?: number }
@@ -53,7 +53,7 @@ export interface Game {
 }
 
 const SAVE_KEY = 'citadels-legions-slot-';
-const SAVE_V = 6;
+const SAVE_V = 7;
 export const SLOTS = [1, 2, 3];
 export const DAY_SECONDS = 4;
 const DM = DAY_SECONDS / 60; // minutes per strategic tick
@@ -359,7 +359,7 @@ export function stats(g: Game): Stats {
   for (const c of Object.values(g.cities)) {
     if (c.owner !== 'player' || c.id === g.home) continue;
     if (isSite(c.id)) {
-      s.landUpkeep += (c.post?.b.length ?? 0) * 1;
+      s.landUpkeep += c.post ? c.post.town.bl.filter((b) => b.def !== 'hall').length : 0;
       if (!linked.has(c.id)) { s.landCut++; continue; }
       const y = siteYield(g, c);
       net[y.res] += y.amount;
@@ -617,21 +617,31 @@ export function travelSecs(g: Game, army: Army, dest: string): number {
 
 // ---------- land ----------
 
-export const postSlots = (g: Game) => (g.age >= 3 ? 6 : 4);
 /** Nodes joined to the capital by an unbroken chain of your own towns and land. */
 export function supplied(g: Game): Set<string> {
   const seen = new Set([g.home]), q = [g.home];
   while (q.length) for (const n of nb(g, q.shift()!)) if (!seen.has(n) && g.cities[n].owner === 'player') { seen.add(n); q.push(n); }
   return seen;
 }
-export function siteYield(g: Game, c: City): { res: Res; amount: number; staffed: number; workers: number; gatherers: number } {
+export const emptyPost = (): Town => ({ occ: new Array(POST_W * POST_H).fill(0), bl: [] });
+/** Finished buildings of one kind at an outpost. */
+export const postDone = (c: City, def: string) => c.post?.town.bl.filter((b) => b.def === def && !b.left).length ?? 0;
+export const postBuilding = (c: City) => c.post?.town.bl.find((b) => (b.left ?? 0) > 0);
+/** Villagers busy building rather than working. */
+const builders = (c: City) => (postBuilding(c) ? Math.min(4, Math.floor(c.post!.pop)) : 0);
+export function siteYield(g: Game, c: City): { res: Res; amount: number; staffed: number; workers: number; gatherers: number; builders: number } {
   const k = SITE_KIND[CITY_DEF[c.id].site!];
-  const gatherers = c.post?.b.filter((x) => x === 'gatherer').length ?? 0;
-  const workers = Math.floor(c.post?.pop ?? 0);
+  const gatherers = postDone(c, 'gatherer');
+  const all = Math.floor(c.post?.pop ?? 0), bu = builders(c), workers = all - bu;
   const staffed = gatherers ? Math.min(1, workers / (6 * gatherers)) : 0;
-  return { res: k.res, amount: gatherers * k.out * staffed, staffed, workers, gatherers };
+  return { res: k.res, amount: gatherers * k.out * staffed, staffed, workers: all, gatherers, builders: bu };
 }
-export const postCap = (c: City) => 6 * (c.post?.b.filter((x) => x === 'house').length ?? 0);
+/** Room for villagers: the settlers' own camp, then 6 a house. */
+export const postCap = (c: City) => SETTLERS + 6 * postDone(c, 'house');
+export const postModel = (g: Game, c: City, def: string) => def === 'gatherer' ? SITE_KIND[CITY_DEF[c.id].site!].icon : def === 'house' ? raceHome(g.race) : POST_DEFS[def].model ?? def;
+const raceHome = (race: RaceId) => Object.values(BUILDING).find((d) => d.house?.race === race && d.age === 1)?.id ?? 'cottage';
+export const postName = (c: City, def: string) => def === 'gatherer' ? SITE_KIND[CITY_DEF[c.id].site!].gatherer : POST_DEFS[def].name;
+export const postMax = (g: Game, def: string) => def === 'house' ? (g.age >= 3 ? 4 : 3) : POST_DEFS[def].max;
 /** Whether a free site can be settled from here without an army: unguarded, and next to land or a town you hold. */
 export function foundBlock(g: Game, id: string): string | null {
   const c = g.cities[id];
@@ -643,39 +653,95 @@ export function foundBlock(g: Game, id: string): string | null {
   const short = canPay(g, FOUND_COST);
   return short ? `Not enough ${short}` : null;
 }
-/** Send settlers out: the site becomes yours with one house. */
+/** Seconds the settlers walk from your nearest holding. */
+export function settlerWalk(g: Game, id: string): number {
+  const H = CITY_DEF[id];
+  const d = Math.min(...nb(g, id).filter((n) => g.cities[n].owner === 'player').map((n) => Math.hypot(CITY_DEF[n].x - H.x, CITY_DEF[n].y - H.y)), 200);
+  return Math.round(Math.max(8, d / 12));
+}
+/** Send settlers out. They walk to the site, then build what you lay out for them. */
 export function foundOutpost(g: Game, id: string): string | null {
   const e = foundBlock(g, id);
   if (e) return e;
   pay(g, FOUND_COST);
   takePop(g, SETTLERS);
   const c = g.cities[id];
-  c.owner = 'player'; c.garrison = []; c.post = { b: ['house'], pop: SETTLERS };
+  c.owner = 'player'; c.garrison = [];
+  c.post = { town: emptyPost(), pop: SETTLERS, arrive: g.t + settlerWalk(g, id) };
   mark(g, 'land');
-  say(g, `Settlers found an outpost at ${CITY_DEF[id].name}.`, 'good');
+  say(g, `${SETTLERS} settlers set out for ${CITY_DEF[id].name}.`, 'good');
   return null;
 }
-export function postBuildBlock(g: Game, id: string, what: string): string | null {
-  const c = g.cities[id];
-  if (!c || c.owner !== 'player' || !c.post) return 'Not your outpost';
-  if (c.post.b.length >= postSlots(g)) return g.age >= 3 ? 'Every plot is used' : 'Every plot is used (more in the Kingdom age)';
-  if ((what === 'palisade' || what === 'tower') && c.post.b.includes(what)) return 'Already built';
-  const short = canPay(g, POST_BUILDINGS[what].cost);
+/** Gatherers that work the woods, rock or ore must stand at the edge of the clearing. */
+const needsEdge = (c: City, def: string) => def === 'gatherer' && ['wood', 'stone', 'ore'].includes(CITY_DEF[c.id].site!);
+export function postPlaceBlock(g: Game, id: string, def: string, x: number, y: number, w: number, h: number): string | null {
+  const c = g.cities[id], d = POST_DEFS[def];
+  if (!c || c.owner !== 'player' || !c.post || !d) return 'Not your outpost';
+  const t = c.post.town;
+  const hall = t.bl.some((b) => b.def === 'hall');
+  if (!hall && def !== 'hall') return 'Lay out the outpost hall first';
+  if (t.bl.filter((b) => b.def === def).length >= postMax(g, def)) return postMax(g, def) === 1 ? 'Already built' : def === 'house' && g.age < 3 ? 'At most 3 (4 in the Kingdom age)' : `At most ${postMax(g, def)}`;
+  if (x < 0 || y < 0 || x + w > POST_W || y + h > POST_H) return 'Outside the clearing';
+  for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (t.occ[j * POST_W + i] !== 0) return 'Something is in the way';
+  if (needsEdge(c, def) && x > 1 && y > 1 && x + w < POST_W - 1 && y + h < POST_H - 1) return `The ${postName(c, def).toLowerCase()} must stand at the edge, by the ${CITY_DEF[id].site === 'wood' ? 'trees' : 'rock'}`;
+  const short = canPay(g, d.cost);
   return short ? `Not enough ${short}` : null;
 }
-export function postBuild(g: Game, id: string, what: string): string | null {
-  const e = postBuildBlock(g, id, what);
+export function postPlace(g: Game, id: string, def: string, x: number, y: number, w: number, h: number, done = false): string | null {
+  const e = done ? null : postPlaceBlock(g, id, def, x, y, w, h);
   if (e) return e;
-  pay(g, POST_BUILDINGS[what].cost);
-  g.cities[id].post!.b.push(what);
-  mark(g, 'postbuild');
+  const c = g.cities[id], t = c.post!.town, d = POST_DEFS[def];
+  if (!done) pay(g, d.cost);
+  const b: Bld = { id: g.nextId++, def, x, y, w, h, pop: 0, model: postModel(g, c, def), ...(done ? {} : { left: d.secs, total: d.secs }) };
+  t.bl.push(b);
+  for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) t.occ[j * POST_W + i] = b.id;
+  if (!done) mark(g, 'postbuild');
   return null;
 }
-export function postRemove(g: Game, id: string, i: number) {
+/** Lay buildings out by themselves (rival outposts, older saves, tests). */
+export function autoPost(g: Game, c: City, defs: string[]) {
+  for (const def of defs) {
+    const d = POST_DEFS[def];
+    const edge = needsEdge(c, def);
+    let best: { x: number; y: number; s: number } | null = null;
+    for (let y = 0; y + d.h <= POST_H; y++) for (let x = 0; x + d.w <= POST_W; x++) {
+      if (edge && x > 1 && y > 1 && x + d.w < POST_W - 1 && y + d.h < POST_H - 1) continue;
+      let free = true;
+      for (let j = y; j < y + d.h && free; j++) for (let i = x; i < x + d.w && free; i++) if (c.post!.town.occ[j * POST_W + i] !== 0) free = false;
+      if (!free) continue;
+      const sc = Math.hypot(x + d.w / 2 - POST_W / 2, y + d.h / 2 - POST_H / 2) * (edge ? -1 : 1);
+      if (!best || sc < best.s) best = { x, y, s: sc };
+    }
+    if (best) postPlace(g, c.id, def, best.x, best.y, d.w, d.h, true);
+  }
+}
+/** Pull a building down; half its cost comes back. The hall stays. */
+export function postRemove(g: Game, id: string, bldId: number) {
   const c = g.cities[id];
   if (!c?.post || c.owner !== 'player') return;
-  c.post.b.splice(i, 1);
+  const t = c.post.town, b = t.bl.find((x) => x.id === bldId);
+  if (!b || b.def === 'hall') return;
+  for (const r of RES) g.res[r] += Math.floor((POST_DEFS[b.def].cost[r] ?? 0) * (b.left ? 1 : 0.5));
+  dropPostBld(t, b);
   c.post.pop = Math.min(c.post.pop, postCap(c));
+}
+function dropPostBld(t: Town, b: Bld) {
+  t.bl.splice(t.bl.indexOf(b), 1);
+  for (let i = 0; i < t.occ.length; i++) if (t.occ[i] === b.id) t.occ[i] = 0;
+}
+/** Villagers build one thing at a time, in the order you laid it out. Four builders work at the normal pace. */
+function postTick(g: Game, dt: number) {
+  for (const c of Object.values(g.cities)) {
+    if (!c.post || c.owner !== 'player' || g.t < c.post.arrive) continue;
+    const b = postBuilding(c);
+    if (!b) continue;
+    const n = Math.min(4, Math.floor(c.post.pop));
+    b.left = Math.max(0, (b.left ?? 0) - dt * (n / 4));
+    if (b.left <= 0) {
+      delete b.left; delete b.total;
+      say(g, `${CITY_DEF[c.id].name}: the ${postName(c, b.def).toLowerCase()} is finished.`, 'good');
+    }
+  }
 }
 function takePop(g: Game, n: number) {
   const homes = g.town.bl.filter((b) => BUILDING[b.def].house && b.pop > 0);
@@ -722,7 +788,7 @@ export function exposure(g: Game, id: string): { level: 'safe' | 'watch' | 'dang
 // ---------- defence ----------
 
 export function cityHasWalls(g: Game, city: City): boolean {
-  if (city.post) return city.post.b.includes('palisade');
+  if (city.post) return postDone(city, 'palisade') > 0;
   if (isSite(city.id)) return false;
   if (city.owner === 'player') return city.id === g.home && countOf(g.town, 'walls') > 0;
   return FACTIONS.some((f) => f.id === city.owner);
@@ -737,7 +803,7 @@ export function defenders(g: Game, cityId: string): { regs: Regiment[]; hero: He
     const towers = g.town.bl.filter((b) => (b.def === 'watchtower' || b.def === 'citadel') && ok.has(b.id));
     for (const b of towers) for (let i = 0; i < (b.def === 'citadel' ? 2 : 1); i++) regs.push({ id: -b.id * 2 - i, unit: 'towerguard', men: UNIT.towerguard.men, xp: 0, wt: has(g, 'masonry') ? 1 : 0, at: 0 });
   }
-  if (city.post?.b.includes('tower')) regs.push({ id: -1000 - city.id.length, unit: 'towerguard', men: UNIT.towerguard.men, xp: 0, wt: has(g, 'masonry') ? 1 : 0, at: 0 });
+  for (let i = 0; i < postDone(city, 'tower'); i++) regs.push({ id: -1000 - i, unit: 'towerguard', men: UNIT.towerguard.men, xp: 0, wt: has(g, 'masonry') ? 1 : 0, at: 0 });
   const heroes = arms.map((a) => a.hero).filter((h) => h.wounded <= 0).sort((a, b) => b.level - a.level);
   return { regs, hero: heroes[0] ?? null };
 }
@@ -864,6 +930,13 @@ function migrate(g: Game, slot: number): Game | null {
     g.v = 5;
   }
   if (g.v === 5) g.v = 6; // land arrived in v6; older maps simply have none
+  if (g.v === 6) { // v6 outposts were a list of plots: lay them out as finished buildings
+    for (const c of Object.values(g.cities) as City[]) {
+      const old = c.post as unknown as { b?: string[]; pop: number } | undefined;
+      if (old?.b) { c.post = { town: emptyPost(), pop: old.pop, arrive: 0 }; autoPost(g, c, ['hall', ...old.b]); }
+    }
+    g.v = 7;
+  }
   if (g.v !== SAVE_V) return null;
   g.slot = slot;
   if (g.raid.next === null) g.raid.next = Infinity; // JSON cannot store Infinity
@@ -955,8 +1028,8 @@ export function advice(g: Game): { title: string; hint: string } {
   const weak = sitesOf(g, 'player').find((c) => exposure(g, c.id).level === 'danger');
   if (weak) return { title: `${CITY_DEF[weak.id].name} is exposed`, hint: 'Station a regiment there, build a palisade, or accept the risk.' };
   if (s.landCut) return { title: 'Land cut off', hint: `${s.landCut} outpost${s.landCut > 1 ? 's are' : ' is'} not linked to your capital and sends nothing.` };
-  const idle = sitesOf(g, 'player').find((c) => c.post && !c.post.b.includes('gatherer'));
-  if (idle) return { title: `Put ${CITY_DEF[idle.id].name} to work`, hint: `Build a ${SITE_KIND[CITY_DEF[idle.id].site!].gatherer.toLowerCase()} there.` };
+  const idle = sitesOf(g, 'player').find((c) => c.post && g.t >= c.post.arrive && !c.post.town.bl.some((b) => b.def === 'gatherer'));
+  if (idle) return { title: `Put ${CITY_DEF[idle.id].name} to work`, hint: idle.post!.town.bl.length ? `Lay out a ${SITE_KIND[CITY_DEF[idle.id].site!].gatherer.toLowerCase()} there.` : 'The settlers have arrived: lay out the outpost hall.' };
   if (g.t > 240 && !g.done.land && !sitesOf(g, 'player').length) return { title: 'Claim land', hint: 'World map → a resource site next to your town → Found outpost.' };
   if (g.stash.length) return { title: 'Unused treasure', hint: 'Equip looted items on a hero in the Army tab.' };
   if (!g.research) return { title: 'Nothing is being researched', hint: 'Tap a building to see what it can teach.' };
@@ -1053,7 +1126,8 @@ function captureCity(g: Game, city: City, owner: string) {
   city.garrison = owner === 'player' && !land ? [mkReg(g, 'militia'), mkReg(g, 'militia'), ...(has(g, 'roadforts') ? [mkReg(g, 'militia'), mkReg(g, 'militia')] : [])] : [];
   if (land) {
     // land changes hands with its villagers scattered; buildings stand
-    city.post = { b: city.post?.b ?? (owner === 'player' ? [] : ['house', 'gatherer']), pop: owner === 'player' ? 0 : 6 };
+    if (city.post) { city.post.pop = owner === 'player' ? 2 : 6; city.post.arrive = 0; for (const b of city.post.town.bl) if (b.def === 'house') b.model = postModel(g, city, 'house'); }
+    else { city.post = { town: emptyPost(), pop: owner === 'player' ? SETTLERS : 6, arrive: 0 }; if (owner !== 'player') autoPost(g, city, ['hall', 'house', 'gatherer']); }
     if (old === 'player') say(g, `${CITY_DEF[city.id].name} is lost to ${ownerName(owner)}.`, 'bad');
     else if (owner === 'player') say(g, `${CITY_DEF[city.id].name} is yours. Build houses and a ${SITE_KIND[CITY_DEF[city.id].site!].gatherer.toLowerCase()} there.`, 'good');
     return;
@@ -1145,10 +1219,12 @@ function finishRaid(g: Game, army: Army, o: BattleOutcome) {
 function burnPost(g: Game, id: string, lines: string[]) {
   const c = g.cities[id];
   if (!c.post) return;
-  const i = c.post.b.findIndex((x) => x === 'gatherer');
-  const gone = c.post.b.splice(i >= 0 ? i : c.post.b.length - 1, 1)[0];
-  c.post.pop = Math.floor(c.post.pop * 0.3);
-  lines.push(`The ${gone === 'gatherer' ? SITE_KIND[CITY_DEF[id].site!].gatherer.toLowerCase() : POST_BUILDINGS[gone]?.name.toLowerCase() ?? 'building'} burns and most of the villagers flee.`);
+  const bl = c.post.town.bl.filter((b) => b.def !== 'hall');
+  const gone = bl.find((b) => b.def === 'gatherer') ?? bl[bl.length - 1];
+  c.post.pop = Math.max(1, Math.floor(c.post.pop * 0.3));
+  if (!gone) { lines.push('Most of the villagers flee.'); return; }
+  dropPostBld(c.post.town, gone);
+  lines.push(`The ${postName(c, gone.def).toLowerCase()} burns and most of the villagers flee.`);
 }
 function pillage(g: Game, lines: string[]) {
   for (const r of ['gold', 'food', 'wood'] as Res[]) g.res[r] = Math.floor(g.res[r] * 0.7);
@@ -1421,7 +1497,7 @@ function dayTick(g: Game) {
   for (const c of sitesOf(g, 'player')) {
     if (!c.post) continue;
     const cap = postCap(c);
-    if (c.post.pop < cap && linked.has(c.id) && !g.hungry) c.post.pop = Math.min(cap, c.post.pop + 0.3);
+    if (c.post.pop < cap && postDone(c, 'hall') && linked.has(c.id) && !g.hungry) c.post.pop = Math.min(cap, c.post.pop + 0.3);
     if (c.post.pop > cap) c.post.pop = cap;
   }
 
@@ -1507,6 +1583,7 @@ export function advance(g: Game, dt: number) {
   const secs = dt * g.speed, days = secs / DAY_SECONDS;
   g.t += secs;
   researchTick(g, secs);
+  postTick(g, secs);
   for (const a of [...g.armies]) {
     if (!a.path.length || !g.armies.includes(a)) continue;
     a.prog += (days * marchSpeed(a)) / edgeLen(a.at, a.path[0]);

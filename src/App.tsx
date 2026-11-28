@@ -10,6 +10,7 @@ import {
 } from './game/state';
 import { pauseAudio, saveSettings, setMode, settings, sfx, unlockAudio } from './ui/audio';
 import { CityView } from './ui/CityView';
+import { OutpostView } from './ui/OutpostView';
 import { MapView } from './ui/MapView';
 import { ART } from './ui/art';
 import { Icon } from './ui/Icon';
@@ -48,7 +49,8 @@ function battleSetup(g: Game): BattleSetup | null {
 
 export function App() {
   const g = useGame();
-  const [view, setView] = useState<'map' | 'city'>('city');
+  const [view, setView] = useState<'map' | 'city' | 'post'>('city');
+  const [postId, setPostId] = useState<string | null>(null);
   const [selCity, setSelCity] = useState<string | null>(null);
   const [selArmy, setSelArmy] = useState<number | null>(null);
   const [fighting, setFighting] = useState<BattleSetup | null>(null);
@@ -131,14 +133,14 @@ export function App() {
         </div>
         <div className="seg nav">
           <button className={view === 'city' ? 'on' : ''} onClick={() => setView('city')}>City</button>
-          <button className={view === 'map' ? 'on' : ''} onClick={() => setView('map')}>World</button>
+          <button className={view !== 'city' ? 'on' : ''} onClick={() => setView('map')}>World</button>
         </div>
       </header>
 
       <main className="main">
         <div className="view" key={view}>
-          {view === 'city' ? <CityView g={g} /> : (
-            <MapView g={g} selCity={selCity} selArmy={selArmy} onSelCity={setSelCity} onSelArmy={setSelArmy} onEnterCity={() => setView('city')} onDiplomacy={() => setPanel('diplomacy')} />
+          {view === 'city' ? <CityView g={g} /> : view === 'post' && postId ? <OutpostView g={g} id={postId} onMap={() => setView('map')} /> : (
+            <MapView g={g} selCity={selCity} selArmy={selArmy} onSelCity={setSelCity} onSelArmy={setSelArmy} onEnterCity={() => setView('city')} onEnterPost={(id) => { setPostId(id); setView('post'); }} onDiplomacy={() => setPanel('diplomacy')} />
           )}
         </div>
         {panel === 'ledger' && (

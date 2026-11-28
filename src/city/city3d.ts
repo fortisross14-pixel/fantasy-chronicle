@@ -5,9 +5,6 @@ import type { Town } from '../game/state';
 import { CameraRig, addLights, box, cone, cyl, lowPolyMat, makeRenderer, merge } from '../ui/three-util';
 import { buildingModel } from './buildings';
 
-const wx = (tx: number) => (tx - GRID_W / 2) * TILE;
-const wz = (ty: number) => (ty - GRID_H / 2) * TILE;
-const HW = (GRID_W * TILE) / 2, HH = (GRID_H * TILE) / 2;
 
 const BIOME: Record<Biome, { ground: number; plot: number; sky: number; tree: number; trees: number; peaks: number }> = {
   plains: { ground: 0x6f9a4c, plot: 0x86ad5a, sky: 0xa9cbe6, tree: 0x3d7a40, trees: 110, peaks: 0 },
@@ -22,6 +19,8 @@ const BIOME: Record<Biome, { ground: number; plot: number; sky: number; tree: nu
 const STONE = 0xa4a29c, DSTONE = 0x74767c, RED = 0xb0503c;
 
 export interface Ghost { x: number; y: number; w: number; h: number; ok: boolean; radius: number }
+/** Options for a smaller clearing such as an outpost: its grid, whether it has a city gate, and what grows at its edge. */
+export interface SceneOpts { w: number; h: number; gate: boolean; wild?: 'wood' | 'stone' | 'ore' | 'food' | 'gold' }
 export interface View { sel: number | null; ghost: Ghost | null; bad: Set<number>; heat: Map<number, number> | null; reach: { x: number; y: number; r: number } | null; pop: number }
 
 export class CityScene {
@@ -45,9 +44,17 @@ export class CityScene {
   private pop = 0;
   private raf = 0;
 
-  constructor(canvas: HTMLCanvasElement, biome: Biome) {
+  private gw: number; private gh: number; private hw: number; private hh: number;
+  private wx(tx: number) { return (tx - this.gw / 2) * TILE; }
+  private wz(ty: number) { return (ty - this.gh / 2) * TILE; }
+  /** Outposts: villagers walk freely between these points instead of along roads. */
+  private spots: { x: number; z: number; r: number }[] | null = null;
+  private free: { x: number; z: number; t: number; v: number }[] = [];
+
+  constructor(canvas: HTMLCanvasElement, biome: Biome, opts: SceneOpts = { w: GRID_W, h: GRID_H, gate: true }) {
+    this.gw = opts.w; this.gh = opts.h; this.hw = (opts.w * TILE) / 2; this.hh = (opts.h * TILE) / 2;
     const b = BIOME[biome];
-    this.rig = new CameraRig(canvas, { dist: 92, pitch: 0.92, yaw: Math.PI, z: 6, minDist: 22, maxDist: 190, bounds: HW + 6, boundsZ: HH + 6 });
+    this.rig = new CameraRig(canvas, { dist: opts.gate ? 92 : 96, pitch: 0.92, yaw: Math.PI, z: 6, minDist: 22, maxDist: 190, bounds: this.hw + 6, boundsZ: this.hh + 6 });
     const r = makeRenderer(canvas, this.rig);
     this.renderer = r.renderer;
     this.disposeR = r.dispose;
@@ -59,7 +66,7 @@ export class CityScene {
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera;
-    sc.left = -HW - 20; sc.right = HW + 20; sc.top = HH + 30; sc.bottom = -HH - 30; sc.near = 10; sc.far = 420;
+    sc.left = -this.hw - 20; sc.right = this.hw + 20; sc.top = this.hh + 30; sc.bottom = -this.hh - 30; sc.near = 10; sc.far = 420;
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.5;
     this.mat.side = THREE.DoubleSide;
@@ -86,15 +93,15 @@ export class CityScene {
     cx.strokeRect(0, 0, 64, 64);
     const tex = new THREE.CanvasTexture(cv);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(GRID_W, GRID_H);
+    tex.repeat.set(this.gw, this.gh);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const field = new THREE.Mesh(new THREE.PlaneGeometry(GRID_W * TILE, GRID_H * TILE), new THREE.MeshLambertMaterial({ map: tex }));
+    const field = new THREE.Mesh(new THREE.PlaneGeometry(this.gw * TILE, this.gh * TILE), new THREE.MeshLambertMaterial({ map: tex }));
     field.rotation.x = -Math.PI / 2;
     field.position.y = -0.02;
     field.receiveShadow = true;
     this.scene.add(field);
 
-    this.roads = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 0.16, TILE), new THREE.MeshLambertMaterial({ flatShading: true }), GRID_W * GRID_H);
+    this.roads = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 0.16, TILE), new THREE.MeshLambertMaterial({ flatShading: true }), this.gw * this.gh);
     this.roads.count = 0;
     this.roads.receiveShadow = true;
     this.scene.add(this.roads);
@@ -114,7 +121,7 @@ export class CityScene {
     let n = 0;
     for (let i = 0; i < 6000 && n < b.trees; i++) {
       const x = (Math.random() - 0.5) * 560, z = (Math.random() - 0.5) * 500;
-      if (Math.abs(x) < HW + 10 && Math.abs(z) < HH + 10) continue;
+      if (Math.abs(x) < this.hw + 10 && Math.abs(z) < this.hh + 10) continue;
       if (biome === 'coast' && z < -110) continue;
       d.position.set(x, 0, z);
       const s = 0.7 + Math.random() * 1.1;
@@ -139,9 +146,10 @@ export class CityScene {
     }
     // the gate on the south edge
     const gate = new THREE.Mesh(merge([box(1.6, 6, 1.6, -2.4, 0, 0, DSTONE), box(1.6, 6, 1.6, 2.4, 0, 0, DSTONE), box(6.4, 1.2, 1.8, 0, 6, 0, STONE), cone(1.6, 2, -2.4, 7.2, 0, RED), cone(1.6, 2, 2.4, 7.2, 0, RED)]), this.mat);
-    gate.position.set(wx((GATE % GRID_W) + 0.5), 0, HH + 1);
+    gate.position.set(this.wx((GATE % this.gw) + 0.5), 0, this.hh + 1);
     gate.castShadow = true;
-    this.scene.add(gate);
+    if (opts.gate) this.scene.add(gate);
+    if (!opts.gate) this.edge(opts.wild, b.tree);
 
     this.walkers = new THREE.InstancedMesh(merge([box(0.5, 0.75, 0.36, 0, 0.42, 0, 0xffffff), box(0.2, 0.42, 0.22, -0.13, 0, 0, 0x5a4a3c), box(0.2, 0.42, 0.22, 0.13, 0, 0, 0x5a4a3c), box(0.32, 0.32, 0.32, 0, 1.18, 0, 0xe6c2a0)]), lowPolyMat(), 60);
     this.walkers.count = 0;
@@ -151,15 +159,15 @@ export class CityScene {
     this.scene.add(this.walkers);
 
     const tileAt = (x: number, z: number) => {
-      const tx = Math.floor(x / TILE + GRID_W / 2), ty = Math.floor(z / TILE + GRID_H / 2);
-      return tx >= 0 && ty >= 0 && tx < GRID_W && ty < GRID_H ? ty * GRID_W + tx : null;
+      const tx = Math.floor(x / TILE + this.gw / 2), ty = Math.floor(z / TILE + this.gh / 2);
+      return tx >= 0 && ty >= 0 && tx < this.gw && ty < this.gh ? ty * this.gw + tx : null;
     };
     this.rig.onTap = (x, z) => this.onTap(tileAt(x, z));
     this.rig.onDrag = (x, z) => { const i = tileAt(x, z); return !!this.onPaint && i !== null && this.onPaint(i); };
     let last = performance.now();
     const loop = (now: number) => {
       if (!document.hidden) {
-        this.walk(Math.min(0.1, (now - last) / 1000), now / 1000);
+        if (this.spots) this.wander(Math.min(0.1, (now - last) / 1000), now / 1000); else this.walk(Math.min(0.1, (now - last) / 1000), now / 1000);
         this.rig.update(Math.min(0.1, (now - last) / 1000));
         this.renderer.render(this.scene, this.rig.cam);
       }
@@ -167,6 +175,54 @@ export class CityScene {
       this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
+  }
+
+  /** What grows at the edge of an outpost clearing: dense woods, rock, or ore-streaked crags. */
+  private edge(wild: SceneOpts['wild'], treeCol: number) {
+    const d = new THREE.Object3D();
+    const tree = merge([cyl(0.5, 2.6, 0, 0, 0, 0x6b4a2c, 5), cone(2.8, 6, 0, 2, 0, treeCol, 6, 0), cone(2, 4.4, 0, 5.4, 0, treeCol, 6, 0.5)]);
+    const rock = merge([box(3, 2.2, 2.6, 0, 0, 0, 0x8c8a84), box(2, 1.6, 1.8, 1.2, 1.6, 0.4, 0xa4a29c)]);
+    const ore = merge([box(3, 2.4, 2.6, 0, 0, 0, 0x6c6460), box(0.8, 0.6, 0.8, 0.6, 2.2, 0.3, 0xc27a3a), box(0.6, 0.5, 0.6, -0.8, 1.8, -0.6, 0xd8a050)]);
+    const geo = wild === 'stone' ? rock : wild === 'ore' ? ore : tree;
+    const n = wild === 'wood' ? 420 : wild === 'stone' || wild === 'ore' ? 160 : 120;
+    const inst = new THREE.InstancedMesh(geo, this.mat, n);
+    let k = 0;
+    for (let i = 0; i < 8000 && k < n; i++) {
+      const x = (Math.random() - 0.5) * (this.hw * 2 + 70), z = (Math.random() - 0.5) * (this.hh * 2 + 70);
+      const out = Math.max(Math.abs(x) - this.hw, Math.abs(z) - this.hh);
+      if (out < 0.5 || out > (wild === 'wood' ? 34 : 24)) continue;
+      if (z > this.hh - 2) continue; // keep the near side open so nothing hides the clearing
+      d.position.set(x, 0, z);
+      const sc = 0.7 + Math.random() * 0.8;
+      d.scale.set(sc, sc, sc); d.rotation.y = Math.random() * 6; d.updateMatrix();
+      inst.setMatrixAt(k++, d.matrix);
+    }
+    inst.count = k; inst.castShadow = true;
+    this.scene.add(inst);
+  }
+
+  private wander(dt: number, t: number) {
+    const spots = this.spots!;
+    const want = spots.length ? Math.min(40, Math.floor(this.pop)) : 0;
+    while (this.free.length < want) { const s = spots[Math.floor(Math.random() * spots.length)]; this.free.push({ x: s.x + (Math.random() - 0.5) * 6, z: s.z + (Math.random() - 0.5) * 6, t: Math.floor(Math.random() * spots.length), v: 3 + Math.random() * 2 }); }
+    this.free.length = Math.min(this.free.length, want);
+    const d = new THREE.Object3D();
+    this.free.forEach((f, i) => {
+      const s = spots[f.t % spots.length];
+      // each villager works its own side of the building
+      const ang = i * 2.4 + 0.6, gx = s.x + Math.cos(ang) * s.r, gz = s.z + Math.sin(ang) * s.r;
+      const dx = gx - f.x, dz = gz - f.z, dist = Math.hypot(dx, dz);
+      if (dist < 1.5) { if (Math.random() < dt * 0.5) f.t = Math.floor(Math.random() * spots.length); }
+      else { f.x += (dx / dist) * f.v * dt; f.z += (dz / dist) * f.v * dt; }
+      const busy = dist < 1.5;
+      d.position.set(f.x, 0.16 + Math.abs(Math.sin(t * (busy ? 5 : 9) + i)) * (busy ? 0.3 : 0.08), f.z);
+      d.rotation.y = busy ? Math.atan2(s.x - f.x, s.z - f.z) : Math.atan2(dx, dz);
+      d.scale.setScalar(1.8); // the clearing is seen from further away than city streets
+      d.updateMatrix();
+      this.walkers.setMatrixAt(i, d.matrix);
+    });
+    this.walkers.count = this.free.length;
+    this.walkers.instanceMatrix.needsUpdate = true;
   }
 
   private walk(dt: number, t: number) {
@@ -178,14 +234,14 @@ export class CityScene {
     this.folk.forEach((f, i) => {
       f.k += dt * f.v;
       if (f.k >= 1) {
-        const x = f.b % GRID_W;
-        const opts = [x > 0 ? f.b - 1 : -1, x < GRID_W - 1 ? f.b + 1 : -1, f.b - GRID_W, f.b + GRID_W].filter(road);
+        const x = f.b % this.gw;
+        const opts = [x > 0 ? f.b - 1 : -1, x < this.gw - 1 ? f.b + 1 : -1, f.b - this.gw, f.b + this.gw].filter(road);
         const fwd = opts.filter((n) => n !== f.a), pool = fwd.length ? fwd : opts;
         const next = pool.length ? pool[Math.floor(Math.random() * pool.length)] : f.b;
         f.a = f.b; f.b = next; f.k = 0;
         if (!road(f.a)) f.a = f.b = this.roadTiles[0];
       }
-      const ax = wx((f.a % GRID_W) + 0.5), az = wz(Math.floor(f.a / GRID_W) + 0.5), bx = wx((f.b % GRID_W) + 0.5), bz = wz(Math.floor(f.b / GRID_W) + 0.5);
+      const ax = this.wx((f.a % this.gw) + 0.5), az = this.wz(Math.floor(f.a / this.gw) + 0.5), bx = this.wx((f.b % this.gw) + 0.5), bz = this.wz(Math.floor(f.b / this.gw) + 0.5);
       const dx = bx - ax, dz = bz - az;
       d.position.set(ax + dx * f.k + (dz !== 0 ? f.side * 0.6 : 0), 0.16 + Math.abs(Math.sin(t * 9 + i)) * 0.08, az + dz * f.k + (dx !== 0 ? f.side * 0.6 : 0));
       d.rotation.y = Math.atan2(dx, dz);
@@ -197,15 +253,21 @@ export class CityScene {
   }
 
   /** Bring the scene in line with the town and the current selection. */
-  sync(town: Town, v: View) {
+  sync(town: Town, v: View, outpost = false) {
     this.occ = town.occ;
     this.pop = v.pop;
+    if (outpost) {
+      // villagers crowd a construction site; otherwise they work the gatherers and stroll between buildings
+      const site = town.bl.find((b) => (b.left ?? 0) > 0);
+      const at = (b: { x: number; y: number; w: number; h: number }) => ({ x: this.wx(b.x + b.w / 2), z: this.wz(b.y + b.h / 2), r: (Math.max(b.w, b.h) * TILE) / 2 + 1.2 });
+      this.spots = site ? [at(site)] : town.bl.length ? town.bl.map(at) : [{ x: 0, z: 0, r: 2 }];
+    }
     // roads
     const d = new THREE.Object3D(), c = new THREE.Color();
     this.roadTiles = [];
     town.occ.forEach((o, i) => { if (o === -1) this.roadTiles.push(i); });
     this.roadTiles.forEach((i, k) => {
-      d.position.set(wx((i % GRID_W) + 0.5), 0.06, wz(Math.floor(i / GRID_W) + 0.5));
+      d.position.set(this.wx((i % this.gw) + 0.5), 0.06, this.wz(Math.floor(i / this.gw) + 0.5));
       d.updateMatrix();
       this.roads.setMatrixAt(k, d.matrix);
       this.roads.setColorAt(k, c.setHex(0xa89d86).multiplyScalar(0.92 + ((i * 37) % 9) * 0.02));
@@ -222,10 +284,10 @@ export class CityScene {
       if (b.def === 'walls') walls = true;
       let e = this.built.get(b.id);
       if (!e) {
-        const mesh = new THREE.Mesh(buildingModel(BUILDING[b.def].model ?? b.def), this.mat);
+        const mesh = new THREE.Mesh(buildingModel(b.model ?? BUILDING[b.def]?.model ?? b.def), this.mat);
         const sx = (b.w * TILE) / 9.4, sz = (b.h * TILE) / 9.4;
         mesh.scale.set(sx, (sx + sz) / 2, sz);
-        mesh.position.set(wx(b.x + b.w / 2), 0, wz(b.y + b.h / 2));
+        mesh.position.set(this.wx(b.x + b.w / 2), 0, this.wz(b.y + b.h / 2));
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         const plate = new THREE.Mesh(new THREE.BoxGeometry(b.w * TILE, 0.1, b.h * TILE), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false }));
@@ -236,8 +298,13 @@ export class CityScene {
       }
       const heat = v.heat?.get(b.id);
       const m = e.plate.material as THREE.MeshBasicMaterial;
-      e.plate.visible = v.sel === b.id || v.bad.has(b.id) || heat !== undefined;
-      if (v.sel === b.id) m.color.set(0xffd24a);
+      const sx = (b.w * TILE) / 9.4, sz = (b.h * TILE) / 9.4;
+      const grow = b.left && b.total ? 0.12 + 0.88 * (1 - b.left / b.total) : 1;
+      e.mesh.scale.set(sx, ((sx + sz) / 2) * grow, sz);
+      if (b.def === 'palisade' && !b.left) walls = true;
+      e.plate.visible = v.sel === b.id || v.bad.has(b.id) || heat !== undefined || grow < 1;
+      if (grow < 1 && v.sel !== b.id) m.color.set(0xe0a040);
+      else if (v.sel === b.id) m.color.set(0xffd24a);
       else if (v.bad.has(b.id)) m.color.set(0xe0483a);
       else if (heat !== undefined) m.color.setHSL(0.02 + heat * 0.31, 0.85, 0.5);
     }
@@ -252,16 +319,17 @@ export class CityScene {
     this.ghost.visible = !!g;
     if (g) {
       this.ghost.scale.set(g.w * TILE, 1, g.h * TILE);
-      this.ghost.position.set(wx(g.x + g.w / 2), 0.3, wz(g.y + g.h / 2));
+      this.ghost.position.set(this.wx(g.x + g.w / 2), 0.3, this.wz(g.y + g.h / 2));
       (this.ghost.material as THREE.MeshBasicMaterial).color.set(g.ok ? 0x66ff88 : 0xff5a4a);
     }
     const reach = v.reach ?? (g && g.radius ? { x: g.x + g.w / 2, y: g.y + g.h / 2, r: g.radius } : null);
     this.ring.visible = !!reach;
-    if (reach) { this.ring.position.set(wx(reach.x), 0.5, wz(reach.y)); this.ring.scale.set(reach.r * TILE, 1, reach.r * TILE); }
+    if (reach) { this.ring.position.set(this.wx(reach.x), 0.5, this.wz(reach.y)); this.ring.scale.set(reach.r * TILE, 1, reach.r * TILE); }
 
     if (walls && !this.wall) {
-      const parts: THREE.BufferGeometry[] = [box(HW * 2 + 6, 4.5, 1.6, 0, 0, -HH - 2, STONE), box(HW - 4, 4.5, 1.6, -HW / 2 - 4, 0, HH + 2, STONE), box(HW - 4, 4.5, 1.6, HW / 2 + 4, 0, HH + 2, STONE), box(1.6, 4.5, HH * 2 + 6, -HW - 2, 0, 0, STONE), box(1.6, 4.5, HH * 2 + 6, HW + 2, 0, 0, STONE)];
-      for (const x of [-HW - 2, HW + 2]) for (const z of [-HH - 2, HH + 2]) parts.push(box(5, 8, 5, x, 0, z, DSTONE), cone(4.2, 3.6, x, 8, z, RED));
+      const W = outpost ? 0x8a6038 : STONE, T = outpost ? 0x6b4a2c : DSTONE;
+      const parts: THREE.BufferGeometry[] = [box(this.hw * 2 + 6, 4.5, 1.6, 0, 0, -this.hh - 2, W), box(this.hw - 4, 4.5, 1.6, -this.hw / 2 - 4, 0, this.hh + 2, W), box(this.hw - 4, 4.5, 1.6, this.hw / 2 + 4, 0, this.hh + 2, W), box(1.6, 4.5, this.hh * 2 + 6, -this.hw - 2, 0, 0, W), box(1.6, 4.5, this.hh * 2 + 6, this.hw + 2, 0, 0, W)];
+      for (const x of [-this.hw - 2, this.hw + 2]) for (const z of [-this.hh - 2, this.hh + 2]) parts.push(box(5, 8, 5, x, 0, z, T), cone(4.2, 3.6, x, 8, z, outpost ? 0x8a6038 : RED));
       this.wall = new THREE.Mesh(merge(parts), this.mat);
       this.wall.castShadow = true;
       this.scene.add(this.wall);

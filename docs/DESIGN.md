@@ -167,11 +167,12 @@ Rates are per minute at full staffing.
 
 The world map holds **resource sites** as well as towns: woodland, stone hills, ore seams, fields and trade crossings. Each map shows the sites that border its towns.
 
-- **Claiming.** Tap a free site that borders your land and found an outpost: 50 wood, 20 gold and 4 settlers taken from the capital. The city needs at least 24 people. A site held by wild folk or a rival must be taken with an army.
-- **Building.** An outpost has 4 plots (6 from the Kingdom age): houses (room for 6 villagers), the gatherer (woodcutter, quarry, mine, farmstead or trading post), a palisade and a watchtower.
-- **Working.** Villagers move in over time. A gatherer needs 6 to work at full pace. Output: wood 16, food 14, gold 12, stone 11, ore 10 a minute.
+- **Claiming.** Tap a free site that borders your land and send 4 settlers (50 wood, 20 gold; the city needs at least 24 people). They walk there, 8 seconds or more. A site held by wild folk or a rival must be taken with an army.
+- **Building it yourself.** The outpost opens as an empty clearing, ringed by what the site holds (trees, rock or ore). Lay out the outpost hall first, then houses, then the gatherer. The settlers build one thing at a time, in the order you laid it out; four villagers build at the normal pace (hall 30 s, house 18 s, gatherer 30 s, tower 25 s, palisade 45 s). A woodcutter, quarry or mine must stand at the edge of the clearing, by the trees or rock.
+- **Limits.** 3 houses (4 from the Kingdom age), 2 gatherers, 1 palisade, 2 watchtowers.
+- **Working.** Once the hall stands, villagers move in up to 4 plus 6 a house. Villagers busy building do not gather. A gatherer needs 6 to work at full pace. Output: wood 16, food 14, gold 12, stone 11, ore 10 a minute. Then go back to the map and let them work.
 - **Supply.** What a site makes reaches the capital only while an unbroken chain of your own towns and land links it home. A cut-off site sends nothing.
-- **Upkeep.** 1 gold a minute per outpost building.
+- **Upkeep.** 1 gold a minute per outpost building, the hall excepted.
 - **Danger.** Each outpost is rated Safe, Guarded or Exposed: the strongest hostile army within two roads, and raiders when a raid is under three minutes away, against its defenders.
   - Raiders prefer an outpost they can beat over the city.
   - An undefended outpost that is raided loses a building and most of its villagers. The land stays yours.

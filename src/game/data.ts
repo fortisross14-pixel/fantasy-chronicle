@@ -290,12 +290,16 @@ export const SITE_KIND: Record<SiteKind, { name: string; res: Res; out: number; 
   food: { name: 'Fields', res: 'food', out: 14, gatherer: 'Farmstead', icon: 'farm' },
   gold: { name: 'Crossroads', res: 'gold', out: 12, gatherer: 'Trading post', icon: 'market' },
 };
-/** Buildings an outpost can hold. A site has 4 plots, 6 from the Kingdom age. */
-export const POST_BUILDINGS: Record<string, { name: string; cost: Cost; desc: string; icon: string }> = {
-  house: { name: 'Houses', cost: { wood: 30 }, desc: 'Room for 6 villagers.', icon: 'cottage' },
-  gatherer: { name: 'Gatherer', cost: { wood: 45, gold: 10 }, desc: 'Needs 6 villagers to work at full pace.', icon: 'lumber' },
-  palisade: { name: 'Palisade', cost: { wood: 90 }, desc: 'Attackers must break a gate to get in.', icon: 'walls' },
-  tower: { name: 'Watchtower', cost: { wood: 35, stone: 35 }, desc: 'A band of archers defends the outpost.', icon: 'watchtower' },
+/** The clearing an outpost is built in, in tiles. */
+export const POST_W = 26, POST_H = 18;
+/** Buildings an outpost can hold, built by its villagers one at a time. `secs` is the time four villagers take. */
+export interface PostDef { name: string; w: number; h: number; cost: Cost; secs: number; max: number; desc: string; icon: string; model?: string }
+export const POST_DEFS: Record<string, PostDef> = {
+  hall: { name: 'Outpost hall', w: 6, h: 6, cost: {}, secs: 30, max: 1, desc: 'The heart of the outpost. Build it first.', icon: 'townhall', model: 'townhall' },
+  house: { name: 'House', w: 4, h: 4, cost: { wood: 30 }, secs: 18, max: 4, desc: 'Room for 6 more villagers.', icon: 'cottage' },
+  gatherer: { name: 'Gatherer', w: 6, h: 6, cost: { wood: 45, gold: 10 }, secs: 30, max: 2, desc: 'Six villagers work it at full pace.', icon: 'lumber' },
+  palisade: { name: 'Palisade', w: 3, h: 3, cost: { wood: 90 }, secs: 45, max: 1, desc: 'A wooden wall: attackers must break a gate.', icon: 'walls', model: 'walls' },
+  tower: { name: 'Watchtower', w: 3, h: 3, cost: { wood: 35, stone: 35 }, secs: 25, max: 2, desc: 'Each adds a band of archers.', icon: 'watchtower', model: 'watchtower' },
 };
 export const SETTLERS = 4;
 export const FOUND_COST: Cost = { wood: 50, gold: 20 };
