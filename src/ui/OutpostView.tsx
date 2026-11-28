@@ -161,7 +161,7 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
                 return (
                   <button key={key} className={tool === key ? 'on' : ''} disabled={locked || full} onClick={() => { setTool(tool === key ? null : key); setSpot(null); setSel(null); }}>
                     <Thumb b={postModel(g, c, key)} size={38} />
-                    <span><b>{postName(c, key)}{max > 1 ? ` · ${n}/${max}` : ''}</b><em>{full ? (post.town.bl.some((b) => b.def === key && b.left) ? 'Under way' : 'Built') : locked ? `Build the ${POST_DEFS[first].name.toLowerCase()} first` : `${costText(D.cost) || 'Free'} · ${D.secs}s${GATHER_KIND[key] && yieldShare(id, GATHER_KIND[key]) < 1 ? ' · 60% here' : ''}`}</em></span>
+                    <span><b>{postName(c, key)}{max >= 99 ? (n ? ` · ${n}` : '') : max > 1 ? ` · ${n}/${max}` : ''}</b><em>{full ? (post.town.bl.some((b) => b.def === key && b.left) ? 'Under way' : 'Built') : locked ? `Build the ${POST_DEFS[first].name.toLowerCase()} first` : `${costText(D.cost) || 'Free'} · ${D.secs}s${GATHER_KIND[key] && yieldShare(id, GATHER_KIND[key]) < 1 ? ' · 60% here' : ''}`}</em></span>
                   </button>
                 );
               })}

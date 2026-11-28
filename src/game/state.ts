@@ -1,7 +1,7 @@
 // Game state and rules: one city on a fine grid, resource chains, ages and research,
 // savage raids on a timer, rival nations, tributary cities and mission goals.
 import { adjacency } from './geo';
-import { TRADE_LOT, TRADE_PRICE, FOUND, HOUSE_TIERS, LANDS, PROV_SIZE, QUARTERS, type ProvKind, type ProvSize, type SiteKind } from './data';
+import { GATHER_CREW, TRADE_LOT, TRADE_PRICE, FOUND, HOUSE_TIERS, LANDS, PROV_SIZE, QUARTERS, type ProvKind, type ProvSize, type SiteKind } from './data';
 import {
  BUILDING, BUILDINGS, CITIES, CITY_DEF, FACTION, FACTIONS, GATE, GRID_H, GRID_W, HERO_CLASSES, HERO_NAMES, ITEM_NOUN, ITEM_PREFIX,
   FORKS, FOUND_COST, HABITS, LAIRS, MAP, MAX_REGS, POST_DEFS, POST_H, POST_W, RELICS, SETTLERS, SITES, SITE_KIND, SUBURB_TAX, GATHER_KIND, isSite, RACES, RACE_IDS, RAID_UNITS, RARITIES, RES, TECH, TIER_COST, TIER_TECH, UNIT, UNITS, ownerName,
@@ -442,7 +442,7 @@ export function stats(g: Game): Stats {
   for (const c of Object.values(g.cities)) {
     if (c.owner !== 'player' || c.id === g.home) continue;
     if (isSite(c.id)) {
-        s.landUpkeep += c.post ? c.post.town.bl.filter((b) => b.def !== 'hall' && b.def !== 'square' && b.def !== 'townhouse').length : 0;
+        s.landUpkeep += c.post ? c.post.town.bl.filter((b) => b.def !== 'hall' && b.def !== 'square' && b.def !== 'townhouse' && b.def !== 'house').length : 0;
       if (!linked.has(c.id)) { s.landCut++; continue; }
       const y = siteYield(g, c);
       for (const r of RES) net[r] += y.out[r] ?? 0;
@@ -827,7 +827,9 @@ export function supplied(g: Game): Set<string> {
 export function clearing(c: City): { w: number; h: number } {
   const d = postDims(c.id), n = c.post?.town.occ.length ?? 0;
   if (!n || n === d.w * d.h) return d;
-  return n === POST_W * POST_H ? { w: POST_W, h: POST_H } : n === 30 * 20 ? { w: 30, h: 20 } : n === 26 * 18 ? { w: 26, h: 18 } : d;
+  // grids of earlier versions, largest first
+  const old = [[52, 36], [40, 28], [30, 20], [28, 20], [26, 18]].find(([w, h]) => w * h === n);
+  return old ? { w: old[0], h: old[1] } : d;
 }
 /** A province's size, and its clearing in tiles. */
 export const provSize = (id: string): ProvSize => CITY_DEF[id]?.size ?? 'medium';
@@ -850,10 +852,10 @@ export function siteYield(g: Game, c: City): { out: Partial<Record<Res, number>>
   const done = c.post?.town.bl.filter((b) => !b.left && isGather(b.def)) ?? [];
   const all = Math.floor(c.post?.pop ?? 0), bu = builders(c), free = all - bu;
   const gatherers = done.length;
-  const staffed = gatherers ? Math.min(1, free / (12 * gatherers)) : 0;
+  const staffed = gatherers ? Math.min(1, free / (GATHER_CREW * gatherers)) : 0;
   const out: Partial<Record<Res, number>> = {};
   for (const b of done) { const kind = GATHER_KIND[b.def], k = SITE_KIND[kind]; out[k.res] = (out[k.res] ?? 0) + k.out * staffed * yieldShare(c.id, kind); }
-  const idle = Math.max(0, free - 12 * gatherers);
+  const idle = Math.max(0, free - GATHER_CREW * gatherers);
   const town = postKind(c) === 'town';
   const tax = town ? (postDone(c, 'square') ? all * 0.075 * (1 + 0.15 * (townTier(c) - 1)) + 5 * postDone(c, 'tavern') + 12 * postDone(c, 'market') : 0) : postDone(c, 'hall') ? idle * SUBURB_TAX : 0;
   if (tax) out.gold = (out.gold ?? 0) + tax;
@@ -861,7 +863,7 @@ export function siteYield(g: Game, c: City): { out: Partial<Record<Res, number>>
   return { out, total, staffed, workers: all, gatherers, builders: bu, tax, idle };
 }
 /** Room for villagers: the settlers' own camp, then 6 a house. */
-export const postCap = (c: City) => (postKind(c) === 'town' ? FOUND.town.settlers + Math.round(24 * HOUSE_TIERS[townTier(c) - 1]) * postDone(c, 'townhouse') : SETTLERS + 12 * postDone(c, 'house'));
+export const postCap = (c: City) => (postKind(c) === 'town' ? FOUND.town.settlers + Math.round(24 * HOUSE_TIERS[townTier(c) - 1]) * postDone(c, 'townhouse') : SETTLERS + 20 * postDone(c, 'house'));
 export const postModel = (g: Game, _c: City, def: string) => (def === 'house' || def === 'townhouse' ? raceHome(g.race) : POST_DEFS[def].model ?? def);
 const raceHome = (race: RaceId) => Object.values(BUILDING).find((d) => d.house?.race === race && d.age === 1)?.id ?? 'cottage';
 export const postName = (_c: City, def: string) => POST_DEFS[def]?.name ?? def;
@@ -874,9 +876,9 @@ export const firstOf = (c: City) => (postKind(c) === 'town' ? 'square' : 'hall')
 export function postMaxOf(g: Game, c: City, def: string): number {
   const kind = postKind(c), sz = PROV_SIZE[provSize(c.id)];
   if (kind === 'town' ? OUTPOST_ONLY.has(def) : TOWN_ONLY.has(def)) return 0;
-  if (def === 'house') return sz.houses + (g.age >= 3 ? 2 : 0);
+  if (def === 'house') return 99; // only the room in the clearing limits an outpost
   if (def === 'townhouse') return sz.townHouses;
-  if (def in GATHER_KIND) return kind === 'town' ? 1 : sz.gather;
+  if (def in GATHER_KIND) return kind === 'town' ? 1 : 99;
   return POST_DEFS[def].max;
 }
 export const postMax = (g: Game, def: string, c?: City) => (c ? postMaxOf(g, c, def) : def === 'house' ? (g.age >= 3 ? 6 : 4) : POST_DEFS[def].max);
@@ -1809,7 +1811,7 @@ function dayTick(g: Game) {
   for (const c of sitesOf(g, 'player')) {
     if (!c.post) continue;
     const cap = postCap(c);
-    if (c.post.pop < cap && postDone(c, firstOf(c)) && linked.has(c.id) && !g.hungry) c.post.pop = Math.min(cap, c.post.pop + (postKind(c) === 'town' ? 2 : 0.8));
+    if (c.post.pop < cap && postDone(c, firstOf(c)) && linked.has(c.id) && !g.hungry) c.post.pop = Math.min(cap, c.post.pop + (postKind(c) === 'town' ? 2 : 1.6));
     if (c.post.pop > cap) c.post.pop = cap;
   }
 

@@ -205,15 +205,7 @@ The world map is split into provinces. Every place owns the ground nearest to it
 
 - **Your capital** is one province: entering it opens the city.
 - **Rival capitals** are the only towns on the map at the start. Everything else is **empty land**, unguarded, waiting to be settled. The free towns of older versions are now large provinces.
-- **Size.** Each province is small, medium or large. Size sets its clearing (28×20, 40×28 or 52×36 tiles) and how much can stand there:
-
-| Size | Outpost houses | Gatherers of each kind | Town houses |
-|---|---|---|---|
-| Small | 3 | 1 | 10 |
-| Medium | 5 | 2 | 20 |
-| Large | 8 | 3 | 36 |
-
-  Two more outpost houses are allowed from the Kingdom age.
+- **Size.** Each province is small, medium or large. Size sets its clearing: 36×26, 48×34 or 60×42 tiles, against the city's 64×48. In an outpost, only that room limits how many houses and yards stand there. A town has room for 10, 20 or 36 town houses.
 - **Resources.** Each province has two or three of its own, shown as icons on the map: woodland, stone hills, ore seam, fields or crossroads. Wood and food can be gathered anywhere; where they are not the land's own, they come at 60%.
 - **Crossing.** Armies may march across empty, unclaimed land without stopping or claiming it. Rivals claim land by making it the goal of a march.
 
@@ -227,15 +219,16 @@ Tap a free province that borders yours and choose what to found. The settlers wa
 | Cost | 50 wood, 20 gold | 150 wood, 60 gold, 20 stone |
 | City needs | 60 people | 80 people |
 | Build first | Outpost hall | Town square |
-| Then | houses, gatherers (woodcutter, quarry, mine, farmstead, trading post), barracks, palisade, watchtowers | town houses, well, tavern, market, temple, one of each gatherer, barracks, palisade, watchtowers |
-| People | 10 plus 12 a house | 20 plus 24 a house: ×1.5 with a well and a tavern, ×2 with a market and a temple as well |
-| Gives | what the gatherers make; idle villagers pay 0.125 gold each | every resident pays tax (0.075 gold, more as homes grow); the tavern adds 5 gold and the market 12; residents eat |
+| Then | as many houses and large yards as fit (lumberjacks, quarry, mine, large farm, trading post), barracks, palisade, watchtowers | town houses, well, tavern, market, temple, one of each gatherer, barracks, palisade, watchtowers |
+| People | 10 plus 20 a house | 20 plus 24 a house: ×1.5 with a well and a tavern, ×2 with a market and a temple as well |
+| Gives | what the gatherers make; idle villagers pay nothing (taxes come from towns) | every resident pays tax (0.075 gold, more as homes grow); the tavern adds 5 gold and the market 12; residents eat |
 
 - **Entering.** **Enter the province** opens its clearing, with its resources at the edge: trees, rock, ore or wheat. **Back to the map** leaves it.
 - **Builders.** Ten villagers build at the normal pace. Woodcutters, quarries and mines stand at the edge, by the trees or rock.
-- **Working.** A gatherer needs 12 workers for full pace. Output a minute per gatherer: wood 16, food 14, gold 12, stone 11, ore 10.
+- **Working.** Outposts are where resources come from in bulk. Each yard (8×8; a large farm is 8×10) needs 20 villagers for full pace. Output a minute per yard: wood 40, food 36, gold 24, stone 24, ore 20. Five lumberjack yards and five houses send 200 wood a minute. A town keeps one yard of each kind.
+- **The city stays urban.** It may keep at most 3 farms, 2 lumber camps, 2 quarries and 2 mines (and 2 hunters). For more, found an outpost.
 - **Supply.** A province's output reaches the capital only while an unbroken chain of your own provinces links it home.
-- **Upkeep.** 1 gold a minute per building, except the hall, the town square and town houses.
+- **Upkeep.** 1 gold a minute per building, except the hall, the town square and houses.
 - **Goal.** Each map asks you to settle about a third of its provinces (at least 3), alongside breaking its rivals.
 
 ### Defence

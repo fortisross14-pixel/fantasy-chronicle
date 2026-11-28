@@ -72,14 +72,14 @@ export const BUILDINGS: BuildingDef[] = [
 
   // food
   B({ id: 'hunter', name: "Hunter's Lodge", glyph: '🦌', cat: 'food', age: 1, w: 5, h: 5, cost: { wood: 35 }, jobs: 6, out: { food: 11 }, max: 2, desc: '+11 food a minute. At most two.' }),
-  B({ id: 'farm', name: 'Farm', glyph: '🌾', cat: 'food', age: 1, w: 6, h: 8, cost: { wood: 40 }, jobs: 10, out: { food: 9 }, desc: '+9 food a minute, doubled when a Mill grinds its grain.' }),
+  B({ id: 'farm', name: 'Farm', glyph: '🌾', cat: 'food', age: 1, w: 6, h: 8, cost: { wood: 40 }, jobs: 10, out: { food: 9 }, max: 3, desc: '+9 food a minute, doubled when a Mill grinds its grain. At most 3 in the city: large farms belong in outposts.' }),
   B({ id: 'mill', name: 'Windmill', glyph: '🌬️', cat: 'food', age: 2, w: 5, h: 5, cost: { wood: 70, stone: 30 }, jobs: 6, desc: 'Grinds the grain of up to three farms: their food doubles.' }),
   B({ id: 'bakery', name: 'Bakery', glyph: '🥖', cat: 'food', age: 3, w: 5, h: 5, cost: { wood: 80, stone: 60 }, jobs: 6, desc: 'Bakes the flour of one mill: +50% more food from its farms.' }),
 
   // industry
-  B({ id: 'lumber', name: 'Lumber Camp', glyph: '🪓', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 35 }, jobs: 10, out: { wood: 24 }, desc: '+24 wood a minute.' }),
-  B({ id: 'quarry', name: 'Quarry', glyph: '🪨', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 55 }, jobs: 10, out: { stone: 13 }, appeal: { dwarf: 0.1 }, radius: 8, desc: '+13 stone a minute.' }),
-  B({ id: 'mine', name: 'Mine', glyph: '⛏️', cat: 'industry', age: 2, w: 6, h: 6, cost: { wood: 90, stone: 30 }, jobs: 12, out: { ore: 12 }, appeal: { dwarf: 0.2, goblin: 0.1, elf: -0.2 }, radius: 8, desc: '+12 ore a minute. Ore must be smelted.' }),
+  B({ id: 'lumber', name: 'Lumber Camp', glyph: '🪓', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 35 }, jobs: 10, out: { wood: 24 }, max: 2, desc: '+24 wood a minute. At most 2 in the city: lumberjacks belong in outposts.' }),
+  B({ id: 'quarry', name: 'Quarry', glyph: '🪨', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 55 }, jobs: 10, out: { stone: 13 }, max: 2, appeal: { dwarf: 0.1 }, radius: 8, desc: '+13 stone a minute. At most 2 in the city.' }),
+  B({ id: 'mine', name: 'Mine', glyph: '⛏️', cat: 'industry', age: 2, w: 6, h: 6, cost: { wood: 90, stone: 30 }, jobs: 12, out: { ore: 12 }, max: 2, appeal: { dwarf: 0.2, goblin: 0.1, elf: -0.2 }, radius: 8, desc: '+12 ore a minute, at most 2 in the city. Ore must be smelted.' }),
   B({ id: 'smelter', name: 'Smelter', glyph: '🔥', cat: 'industry', age: 2, w: 5, h: 6, cost: { wood: 70, stone: 50 }, jobs: 8, uses: { ore: 12 }, out: { iron: 12 }, appeal: { elf: -0.15 }, radius: 7, desc: 'Turns 12 ore into 12 iron a minute.' }),
   B({ id: 'forge', name: 'Forge', glyph: '⚒️', cat: 'industry', age: 2, w: 6, h: 6, cost: { wood: 80, stone: 60 }, jobs: 8, uses: { iron: 8 }, out: { arms: 8 }, appeal: { dwarf: 0.25, elf: -0.1 }, radius: 8, desc: 'Turns 8 iron into 8 arms a minute. Troops need arms.' }),
 
@@ -290,18 +290,18 @@ export interface CityDef {
 export type SiteKind = 'wood' | 'stone' | 'ore' | 'food' | 'gold';
 /** What a worked site of each kind gives at full staffing, per gatherer, per minute. */
 export const SITE_KIND: Record<SiteKind, { name: string; res: Res; out: number; gatherer: string; icon: string; def: string }> = {
-  wood: { name: 'Woodland', res: 'wood', out: 16, gatherer: 'Woodcutter', icon: 'lumber', def: 'woodcutter' },
-  stone: { name: 'Stone hills', res: 'stone', out: 11, gatherer: 'Quarry', icon: 'quarry', def: 'quarry' },
-  ore: { name: 'Ore seam', res: 'ore', out: 10, gatherer: 'Mine', icon: 'mine', def: 'mine' },
-  food: { name: 'Fields', res: 'food', out: 14, gatherer: 'Farmstead', icon: 'farm', def: 'farmstead' },
-  gold: { name: 'Crossroads', res: 'gold', out: 12, gatherer: 'Trading post', icon: 'market', def: 'tradepost' },
+  wood: { name: 'Woodland', res: 'wood', out: 40, gatherer: 'Woodcutter', icon: 'lumber', def: 'woodcutter' },
+  stone: { name: 'Stone hills', res: 'stone', out: 24, gatherer: 'Quarry', icon: 'quarry', def: 'quarry' },
+  ore: { name: 'Ore seam', res: 'ore', out: 20, gatherer: 'Mine', icon: 'mine', def: 'mine' },
+  food: { name: 'Fields', res: 'food', out: 36, gatherer: 'Farmstead', icon: 'farm', def: 'farmstead' },
+  gold: { name: 'Crossroads', res: 'gold', out: 24, gatherer: 'Trading post', icon: 'market', def: 'tradepost' },
 };
 /** Provinces come in three sizes: the size of their clearing, and how much can be built there. */
 export type ProvSize = 'small' | 'medium' | 'large';
 export const PROV_SIZE: Record<ProvSize, { name: string; w: number; h: number; houses: number; gather: number; townHouses: number }> = {
-  small: { name: 'Small', w: 28, h: 20, houses: 3, gather: 1, townHouses: 10 },
-  medium: { name: 'Medium', w: 40, h: 28, houses: 5, gather: 2, townHouses: 20 },
-  large: { name: 'Large', w: 52, h: 36, houses: 8, gather: 3, townHouses: 36 },
+  small: { name: 'Small', w: 36, h: 26, houses: 3, gather: 1, townHouses: 10 },
+  medium: { name: 'Medium', w: 48, h: 34, houses: 5, gather: 2, townHouses: 20 },
+  large: { name: 'Large', w: 60, h: 42, houses: 8, gather: 3, townHouses: 36 },
 };
 /** The largest clearing (older code and tests use these). */
 export const POST_W = 40, POST_H = 28;
@@ -312,20 +312,23 @@ export const FOUND: Record<ProvKind, { name: string; settlers: number; cost: Cos
   town: { name: 'Town', settlers: 20, cost: { wood: 150, gold: 60, stone: 20 }, need: 80, desc: 'Homes, a well, a tavern and a market: people settle and pay taxes.' },
 };
 /** Gold a minute paid by each villager who has no work: a province of houses is a suburb. */
-export const SUBURB_TAX = 0.125;
+/** Idle villagers in an outpost pay nothing: taxes come from towns. */
+export const SUBURB_TAX = 0;
+/** Villagers one outpost yard needs to work at full pace. */
+export const GATHER_CREW = 20;
 /** The building that works each kind of land. */
 export const GATHER_KIND: Record<string, SiteKind> = { woodcutter: 'wood', quarry: 'stone', mine: 'ore', farmstead: 'food', tradepost: 'gold' };
 /** Buildings an outpost can hold, built by its villagers one at a time. `secs` is the time four villagers take. */
 export interface PostDef { name: string; w: number; h: number; cost: Cost; secs: number; max: number; desc: string; icon: string; model?: string }
 export const POST_DEFS: Record<string, PostDef> = {
   hall: { name: 'Outpost hall', w: 6, h: 6, cost: {}, secs: 30, max: 1, desc: 'The heart of the outpost. Build it first.', icon: 'townhall', model: 'townhall' },
-  house: { name: 'House', w: 4, h: 4, cost: { wood: 30 }, secs: 18, max: 8, desc: 'Room for 12 villagers. Those without work pay tax.', icon: 'cottage' },
+  house: { name: 'House', w: 4, h: 4, cost: { wood: 30 }, secs: 18, max: 99, desc: 'Room for 20 villagers. Those without work pay tax.', icon: 'cottage' },
   barracks: { name: 'Barracks', w: 8, h: 6, cost: { wood: 80, stone: 20 }, secs: 40, max: 1, desc: 'Quarters 2 regiments and trains infantry who guard this province.', icon: 'barracks', model: 'barracks' },
-  woodcutter: { name: 'Woodcutter', w: 6, h: 6, cost: { wood: 30, gold: 10 }, secs: 30, max: 2, desc: 'Fells the woods at the edge. Six villagers work it at full pace.', icon: 'lumber', model: 'lumber' },
-  quarry: { name: 'Quarry', w: 6, h: 6, cost: { wood: 45, gold: 10 }, secs: 30, max: 2, desc: 'Cuts the rock at the edge. Six villagers work it at full pace.', icon: 'quarry', model: 'quarry' },
-  mine: { name: 'Mine', w: 6, h: 6, cost: { wood: 60, gold: 15 }, secs: 35, max: 2, desc: 'Digs the ore seam at the edge. Six villagers work it at full pace.', icon: 'mine', model: 'mine' },
-  farmstead: { name: 'Farmstead', w: 6, h: 6, cost: { wood: 40 }, secs: 25, max: 2, desc: 'Fields and a barn. Six villagers work it at full pace.', icon: 'farm', model: 'farm' },
-  tradepost: { name: 'Trading post', w: 6, h: 6, cost: { wood: 50, gold: 20 }, secs: 30, max: 2, desc: 'Trades with passing caravans. Six villagers work it at full pace.', icon: 'market', model: 'market' },
+  woodcutter: { name: 'Lumberjacks', w: 8, h: 8, cost: { wood: 40, gold: 15 }, secs: 30, max: 99, desc: 'A large lumber yard at the edge of the woods: 40 wood a minute with 20 villagers.', icon: 'lumber', model: 'lumber' },
+  quarry: { name: 'Quarry', w: 8, h: 8, cost: { wood: 60, gold: 15 }, secs: 35, max: 99, desc: 'Cuts the rock at the edge: 24 stone a minute with 20 villagers.', icon: 'quarry', model: 'quarry' },
+  mine: { name: 'Mine', w: 8, h: 8, cost: { wood: 80, gold: 20 }, secs: 40, max: 99, desc: 'Digs the ore seam at the edge: 20 ore a minute with 20 villagers.', icon: 'mine', model: 'mine' },
+  farmstead: { name: 'Large farm', w: 8, h: 10, cost: { wood: 50 }, secs: 30, max: 99, desc: 'Wide fields and a barn: 36 food a minute with 20 villagers.', icon: 'farm', model: 'farm' },
+  tradepost: { name: 'Trading post', w: 8, h: 8, cost: { wood: 60, gold: 25 }, secs: 35, max: 99, desc: 'Trades with passing caravans: 24 gold a minute with 20 villagers.', icon: 'market', model: 'market' },
   square: { name: 'Town square', w: 8, h: 8, cost: {}, secs: 40, max: 1, desc: 'The heart of the town. Build it first.', icon: 'townhall', model: 'townhall' },
   townhouse: { name: 'Town house', w: 4, h: 4, cost: { wood: 25 }, secs: 12, max: 36, desc: 'Home for 24. Grows with a well and a tavern, then a market and a temple.', icon: 'cottage' },
   well: { name: 'Well', w: 3, h: 3, cost: { stone: 20 }, secs: 10, max: 2, desc: 'Fresh water: homes grow to the next step with a tavern.', icon: 'well', model: 'well' },
