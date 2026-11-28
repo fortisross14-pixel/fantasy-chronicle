@@ -20,7 +20,7 @@ const STONE = 0xa4a29c, DSTONE = 0x74767c, RED = 0xb0503c;
 
 export interface Ghost { x: number; y: number; w: number; h: number; ok: boolean; radius: number }
 /** Options for a smaller clearing such as an outpost: its grid, whether it has a city gate, and what grows at its edge. */
-export interface SceneOpts { w: number; h: number; gate: boolean; wild?: 'wood' | 'stone' | 'ore' | 'food' | 'gold' }
+export interface SceneOpts { w: number; h: number; gate: boolean; wild?: ('wood' | 'stone' | 'ore' | 'food' | 'gold')[] }
 export interface View { sel: number | null; ghost: Ghost | null; bad: Set<number>; heat: Map<number, number> | null; reach: { x: number; y: number; r: number } | null; pop: number }
 
 export class CityScene {
@@ -178,27 +178,32 @@ export class CityScene {
   }
 
   /** What grows at the edge of an outpost clearing: dense woods, rock, or ore-streaked crags. */
+  /** What grows at the edge of a province clearing: each kind of land takes its own stretch of the edge. */
   private edge(wild: SceneOpts['wild'], treeCol: number) {
+    const kinds = wild?.length ? wild : ['wood' as const];
     const d = new THREE.Object3D();
     const tree = merge([cyl(0.5, 2.6, 0, 0, 0, 0x6b4a2c, 5), cone(2.8, 6, 0, 2, 0, treeCol, 6, 0), cone(2, 4.4, 0, 5.4, 0, treeCol, 6, 0.5)]);
     const rock = merge([box(3, 2.2, 2.6, 0, 0, 0, 0x8c8a84), box(2, 1.6, 1.8, 1.2, 1.6, 0.4, 0xa4a29c)]);
     const ore = merge([box(3, 2.4, 2.6, 0, 0, 0, 0x6c6460), box(0.8, 0.6, 0.8, 0.6, 2.2, 0.3, 0xc27a3a), box(0.6, 0.5, 0.6, -0.8, 1.8, -0.6, 0xd8a050)]);
-    const geo = wild === 'stone' ? rock : wild === 'ore' ? ore : tree;
-    const n = wild === 'wood' ? 420 : wild === 'stone' || wild === 'ore' ? 160 : 120;
-    const inst = new THREE.InstancedMesh(geo, this.mat, n);
-    let k = 0;
-    for (let i = 0; i < 8000 && k < n; i++) {
+    const wheat = merge([box(5, 0.5, 3.4, 0, 0, 0, 0xd8b850), box(5, 0.6, 0.3, 0, 0.2, 1.8, 0x8a6a3c)]);
+    const geo = { wood: tree, stone: rock, ore, food: wheat, gold: tree };
+    const sets = kinds.map((k) => ({ k, inst: new THREE.InstancedMesh(geo[k], this.mat, 420), n: 0 }));
+    for (let i = 0; i < 9000; i++) {
       const x = (Math.random() - 0.5) * (this.hw * 2 + 70), z = (Math.random() - 0.5) * (this.hh * 2 + 70);
       const out = Math.max(Math.abs(x) - this.hw, Math.abs(z) - this.hh);
-      if (out < 0.5 || out > (wild === 'wood' ? 34 : 24)) continue;
+      if (out < 0.5 || out > 30) continue;
       if (z > this.hh - 2) continue; // keep the near side open so nothing hides the clearing
+      // the far edge is split into stretches, one per kind of land, left to right
+      const t = (Math.atan2(-z, x) + Math.PI) / (2 * Math.PI);
+      const set = sets[Math.min(sets.length - 1, Math.floor((1 - t) * sets.length))];
+      const cap = set.k === 'wood' ? 420 : set.k === 'gold' ? 60 : 150;
+      if (set.n >= cap) continue;
       d.position.set(x, 0, z);
       const sc = 0.7 + Math.random() * 0.8;
-      d.scale.set(sc, sc, sc); d.rotation.y = Math.random() * 6; d.updateMatrix();
-      inst.setMatrixAt(k++, d.matrix);
+      d.scale.set(sc, sc, sc); d.rotation.y = set.k === 'food' ? Math.round(Math.random()) * Math.PI / 2 : Math.random() * 6; d.updateMatrix();
+      set.inst.setMatrixAt(set.n++, d.matrix);
     }
-    inst.count = k; inst.castShadow = true;
-    this.scene.add(inst);
+    for (const st of sets) { st.inst.count = st.n; st.inst.castShadow = true; this.scene.add(st.inst); }
   }
 
   private wander(dt: number, t: number) {

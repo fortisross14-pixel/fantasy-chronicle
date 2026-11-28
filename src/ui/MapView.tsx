@@ -1,10 +1,11 @@
 import { memo, useMemo, useState } from 'react';
 import { CITIES, CITY_DEF, FACTION, FACTIONS, FOUND_COST, HERO_CLASSES, LAIRS, MAP, MAP_H, MAP_W, RACES, RES, SETTLERS, SITES, SITE_KIND, UNIT, RACE_IDS, ROADS, SAVAGE_COLOR, isSite, ownerColor, ownerName } from '../game/data';
 import {
-  armiesAt, armyPos, exposure, foundBlock, foundOutpost, postCap, settlerWalk, siteYield, sitesOf, stationReg, supplied, townsOf, unstationReg, armyPower, attackLair, friendly, travelSecs, LAIR_MARCH, cityHasWalls, clock, costText, defenders, defencePower, goals, moveTargets, orderMove, peaceCost, regsPower, suePeace,
+  armiesAt, armyPos, exposure, kindsOf, foundBlock, foundOutpost, postCap, settlerWalk, siteYield, sitesOf, stationReg, supplied, townsOf, unstationReg, armyPower, attackLair, friendly, travelSecs, LAIR_MARCH, cityHasWalls, clock, costText, defenders, defencePower, goals, moveTargets, orderMove, peaceCost, regsPower, suePeace,
   type Army, type Game,
 } from '../game/state';
 import { ART } from './art';
+import { provinceCells } from '../game/geo';
 import { sfx } from './audio';
 import { ICON_PATH, Icon } from './Icon';
 import { act } from './store';
@@ -140,6 +141,7 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
   const lairs = LAIRS.filter((l) => g.lairs[l.id]);
   const raidIn = g.raid.next - g.t;
   const from = LAIRS.find((l) => l.id === g.raid.from);
+  const cells = provinceCells(Object.keys(g.cities));
 
   const stationed: Record<string, number> = {};
   const tokens = g.armies.filter((a) => a.owner !== 'savage').map((a) => {
@@ -160,6 +162,18 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
         <PanZoom w={MAP_W} h={MAP_H} fx={home.x} fy={home.y}>
         {ART.map ? <img className="map-art painted" src={`${import.meta.env.BASE_URL}art/map.webp`} alt="" draggable={false} /> : <MapArt on={Object.keys(g.cities).join(',')} />}
         <svg className="map-live" viewBox={`0 0 ${MAP_W} ${MAP_H}`} preserveAspectRatio="none" onClick={() => { onSelCity(null); onSelArmy(null); setSelLair(null); }}>
+          <defs><clipPath id="provclip"><path d={LAND} /></clipPath></defs>
+          <g clipPath="url(#provclip)">
+            {Object.entries(cells).map(([id, d]) => {
+              const ct = g.cities[id];
+              const own = ct.owner, isT = targets.includes(id), sel = selCity === id;
+              return (
+                <path key={id} d={d} className={`prov ${isT ? 'target' : ''} ${sel ? 'sel' : ''}`}
+                  style={{ fill: own === 'neutral' ? '#fff' : ownerColor(own), fillOpacity: own === 'neutral' ? 0.04 : own === 'player' ? 0.34 : 0.26 }}
+                  onClick={(e) => { e.stopPropagation(); onSelCity(id); setSelLair(null); }} />
+              );
+            })}
+          </g>
           {army && army.path.length > 0 && <path d={`M${armyPos(army).x},${armyPos(army).y} L${army.path.map((c) => `${CITY_DEF[c].x},${CITY_DEF[c].y}`).join(' L')}`} fill="none" stroke="#f3ead6" strokeWidth="5" strokeDasharray="2 12" strokeLinecap="round" className="march" />}
           {lairs.map((l) => {
             const alive = g.lairs[l.id].alive;
@@ -176,20 +190,22 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
             );
           })}
           {SITES.filter((c) => g.cities[c.id]).map((c) => {
-            const ct = g.cities[c.id], k = SITE_KIND[c.site!];
+            const ct = g.cities[c.id], kinds = kindsOf(c.id);
             const col = ct.owner === 'neutral' ? '#e9dfc4' : ownerColor(ct.owner);
-            const isTarget = targets.includes(c.id);
             const bl = ct.post?.town.bl ?? [], slots = bl.length;
             const danger = ct.owner === 'player' && exposure(g, c.id).level === 'danger';
             return (
               <g key={c.id} transform={`translate(${c.x} ${c.y})`} className="city-node" onClick={(e) => { e.stopPropagation(); onSelCity(c.id); setSelLair(null); }}>
                 <circle r="40" fill="transparent" />
-                {isTarget && <circle r="30" fill="none" stroke={ct.owner === 'player' ? '#fff' : '#ffdf6a'} strokeWidth="4" strokeDasharray="8 7" className="pulse" />}
-                {selCity === c.id && <circle r="27" fill="none" stroke="#fff" strokeWidth="4" />}
-                {danger && <circle r="25" fill="none" stroke="#e0503c" strokeWidth="3" className="pulse" />}
-                <circle r="19" fill="#0c181e" stroke={col} strokeWidth={ct.owner === 'neutral' ? 2 : 4} strokeDasharray={ct.owner === 'neutral' ? '4 3' : undefined} />
-                <path d={ICON_PATH[k.res]} transform="translate(-12 -12)" fill={ct.owner === 'neutral' ? '#cdb074' : '#f3ead6'} fillRule="evenodd" />
-                {slots > 0 && Array.from({ length: slots }, (_, i) => <rect key={i} x={-((slots * 9) / 2) + i * 9 + 1} y="23" width="7" height="7" rx="1.5" fill={bl[i].left ? '#0c181e' : col} stroke="#cdb074" strokeWidth="1" />)}
+
+                {danger && <circle r="36" fill="none" stroke="#e0503c" strokeWidth="3" className="pulse" />}
+                {kinds.map((k, i) => (
+                  <g key={k} transform={`translate(${(i - (kinds.length - 1) / 2) * 34} 0)`}>
+                    <circle r="16" fill="#0c181e" stroke={col} strokeWidth={ct.owner === 'neutral' ? 2 : 3.5} strokeDasharray={ct.owner === 'neutral' ? '4 3' : undefined} />
+                    <path d={ICON_PATH[SITE_KIND[k].res]} transform="translate(-9.6 -9.6) scale(0.8)" fill={ct.owner === 'neutral' ? '#cdb074' : '#f3ead6'} fillRule="evenodd" />
+                  </g>
+                ))}
+                {slots > 0 && Array.from({ length: slots }, (_, i) => <rect key={i} x={-((slots * 9) / 2) + i * 9 + 1} y="20" width="7" height="7" rx="1.5" fill={bl[i].left ? '#0c181e' : col} stroke="#cdb074" strokeWidth="1" />)}
                 <g transform={`translate(0 ${slots ? 42 : 34})`}>
                   <path d={`M${-(c.name.length * 4.4 + 10)},-11 H${c.name.length * 4.4 + 10} V9 H${-(c.name.length * 4.4 + 10)} Z`} className="plate" style={{ opacity: 0.85 }} />
                   <text y="4" textAnchor="middle" className="city-label small site-label">{c.name}</text>
@@ -256,6 +272,9 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
 }
 
 function fmt(n: number) { return Math.round(n).toLocaleString(); }
+const LAND = landPath();
+const yieldText = (out: Partial<Record<string, number>>) => Object.entries(out).filter(([, v]) => (v ?? 0) >= 0.5).map(([r, v]) => `+${Math.round(v!)} ${r}`).join(' · ') || 'nothing yet';
+const kindNames = (id: string) => kindsOf(id).map((k) => SITE_KIND[k].name.toLowerCase()).join(' and ');
 
 function LairCard({ g, id }: { g: Game; id: string }) {
   const l = LAIRS.find((x) => x.id === id)!, st = g.lairs[id];
@@ -308,13 +327,13 @@ function MarchCard({ g, army, cityId, onDone }: { g: Game; army: Army; cityId: s
   const walls = cityHasWalls(g, city);
   return (
     <div className="card accent">
-      <span className="eyebrow">{own ? 'March' : ally ? 'Allied passage' : isSite(cityId) && city.owner === 'neutral' && !theirs ? 'Claim by force' : 'Attack'}</span>
+      <span className="eyebrow">{own ? 'March' : ally ? 'Allied passage' : isSite(cityId) && city.owner === 'neutral' && !theirs ? 'Enter the province' : 'Attack'}</span>
       <h3>{CITY_DEF[cityId].name}</h3>
       <div className="rows">
         <div><Icon n="army" size={18} /><span>Arrives in {Number.isFinite(secs) ? clock(secs) : '—'}</span><em>at normal speed</em></div>
         {!own && !ally && <div><Icon n="shield" size={18} /><span>{field ? 'Field battle, then the walls' : walls ? 'Siege: break a gate' : 'Straight assault'}</span><em>{ownerName(city.owner)}</em></div>}
         {!own && !ally && !isSite(cityId) && <div><Icon n="gold" size={18} /><span>{costText(CITY_DEF[cityId].tribute)} a minute</span><em>if taken</em></div>}
-        {!own && !ally && isSite(cityId) && <div><Icon n={SITE_KIND[CITY_DEF[cityId].site!].res} size={18} /><span>{SITE_KIND[CITY_DEF[cityId].site!].name}</span><em>{city.post ? `${city.post.town.bl.length} buildings stand` : 'empty land'}</em></div>}
+        {!own && !ally && isSite(cityId) && <div><Icon n={SITE_KIND[CITY_DEF[cityId].site!].res} size={18} /><span>{kindNames(cityId)}</span><em>{city.post ? `${city.post.town.bl.length} buildings stand` : 'empty land'}</em></div>}
       </div>
       {ally && <p className="hint">Your ally's town. You may pass through, stand here and refill your ranks.</p>}
       {!own && !ally && <div className="versus"><div><b>{fmt(mine)}</b><span>you</span></div><i>vs</i><div><b>{fmt(theirs)}</b><span>them</span></div></div>}
@@ -401,14 +420,14 @@ function Territory({ g }: { g: Game }) {
   const linked = supplied(g);
   return (
     <div className="card">
-      <span className="eyebrow">Your land</span>
-      {!mine.length && <p className="hint">Woods, quarries, fields and mines lie between the towns. Tap one next to your land and found an outpost: a few houses and a woodcutter, mine or farm. Every outpost is one more place to defend.</p>}
+      <span className="eyebrow">Your provinces</span>
+      {!mine.length && <p className="hint">Tap a free province next to yours and send settlers. Work its woods, rock or fields, or fill it with houses as a suburb that pays tax.</p>}
       {mine.map((c) => {
         const y = siteYield(g, c), ex = exposure(g, c.id), cut = !linked.has(c.id);
         return (
           <div className="rival" key={c.id}>
-            <Icon n={y.res} size={20} />
-            <div><b>{CITY_DEF[c.id].name}</b><span className={cut ? 'warn' : EXPO[ex.level][1]}>{cut ? 'Cut off from the capital' : `+${y.amount.toFixed(0)} ${y.res} a minute · ${EXPO[ex.level][0]}`}</span></div>
+            <Icon n={SITE_KIND[CITY_DEF[c.id].site!].res} size={20} />
+            <div><b>{CITY_DEF[c.id].name}</b><span className={cut ? 'warn' : EXPO[ex.level][1]}>{cut ? 'Cut off from the capital' : `${yieldText(y.out)} · ${EXPO[ex.level][0]}`}</span></div>
           </div>
         );
       })}
@@ -423,7 +442,7 @@ function SiteCard({ g, id, onEnter, onSelArmy }: { g: Game; id: string; onEnter:
   const err = (e: string | null | undefined) => { if (e) window.alert(e); else sfx('build'); };
   const head = (
     <>
-      <span className="eyebrow" style={{ color: c.owner === 'neutral' ? undefined : ownerColor(c.owner) }}>{k.name} · {mine ? 'your land' : c.owner === 'neutral' ? 'unclaimed' : ownerName(c.owner)}</span>
+      <span className="eyebrow" style={{ color: c.owner === 'neutral' ? undefined : ownerColor(c.owner) }}>Province · {mine ? 'yours' : c.owner === 'neutral' ? 'unclaimed' : ownerName(c.owner)}</span>
       <h3>{def.name}</h3>
     </>
   );
@@ -433,7 +452,10 @@ function SiteCard({ g, id, onEnter, onSelArmy }: { g: Game; id: string; onEnter:
     return (
       <div className="card accent">
         {head}
-        <div className="big-row"><b>{k.out}</b><span>{k.res} a minute per {k.gatherer.toLowerCase()}</span></div>
+        <div className="rows">
+          {kindsOf(id).map((kk) => <div key={kk}><Icon n={SITE_KIND[kk].res} size={18} /><span>{SITE_KIND[kk].name}</span><em>up to {SITE_KIND[kk].out} {SITE_KIND[kk].res} per {SITE_KIND[kk].gatherer.toLowerCase()}</em></div>)}
+          <div><Icon n="gold" size={18} /><span>Suburb</span><em>idle villagers pay tax</em></div>
+        </div>
         {c.owner === 'neutral' ? (
           <>
             {men > 0 && <p className="warn">{fmt(men)} wild folk hold it. Drive them out with an army.</p>}
@@ -452,13 +474,13 @@ function SiteCard({ g, id, onEnter, onSelArmy }: { g: Game; id: string; onEnter:
     <div className="card accent">
       {head}
       <div className="rows">
-        <div><Icon n={y.res} size={18} /><span>{cut ? 'Nothing reaches the capital' : `+${y.amount.toFixed(1)} ${y.res} a minute`}</span><em>{walking ? `arrive in ${clock(post.arrive - g.t)}` : y.builders ? 'building' : y.gatherers ? `${Math.round(y.staffed * 100)}% staffed` : `no ${k.gatherer.toLowerCase()}`}</em></div>
+        <div><Icon n={k.res} size={18} /><span>{cut ? 'Nothing reaches the capital' : yieldText(y.out)}</span><em>{walking ? `arrive in ${clock(post.arrive - g.t)}` : y.builders ? 'building' : y.gatherers ? `${Math.round(y.staffed * 100)}% staffed` : 'nothing worked'}</em></div>
         <div><Icon n="people" size={18} /><span>{Math.floor(post.pop)} villagers</span><em>room for {postCap(c)}</em></div>
         <div><Icon n="shield" size={18} /><span>{EXPO[ex.level][0]}</span><em>{ex.who ? `${ex.who} ${fmt(ex.threat)} vs ${fmt(ex.guard)}` : 'no threat near'}</em></div>
       </div>
       {cut && <p className="warn">Cut off: link it to the capital with your own land or towns.</p>}
       {ex.level === 'danger' && <p className="warn">If they come, it burns. Leave a regiment here, or build a palisade and tower.</p>}
-      <button className="primary big" onClick={onEnter}>Go to the outpost</button>
+      <button className="primary big" onClick={onEnter}>Enter the province</button>
       {arms.map((a) => (
         <div key={a.id} className="sub">
           <span className="dim">{a.hero.name}'s army is here · guards {c.garrison.length}</span>

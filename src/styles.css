@@ -343,3 +343,11 @@ button.plain::before { display: none; }
 .post-q > span { flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .post-q i { display: block; height: 6px; background: #0008; border: 1px solid var(--line); } .post-q u { display: block; height: 100%; background: linear-gradient(90deg, #c7902f, #f1c766); }
 .post-q em { font-style: normal; color: var(--muted); font-size: 0.85rem; }
+
+/* provinces */
+.prov { stroke: #f6e8c2; stroke-opacity: 0.55; stroke-width: 2.5; stroke-linejoin: round; cursor: pointer; transition: fill-opacity 200ms; }
+.prov:hover { fill-opacity: 0.42 !important; }
+.prov.sel { stroke: #fff; stroke-opacity: 1; stroke-width: 5; }
+.prov.target { stroke: #ffdf6a; stroke-opacity: 1; stroke-width: 4; stroke-dasharray: 12 8; animation: provpulse 1.4s ease-in-out infinite; }
+@keyframes provpulse { 50% { stroke-opacity: 0.35; } }
+.yield-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; color: var(--gold); } .yield-row span { display: inline-flex; gap: 4px; align-items: center; } .yield-row em { color: var(--muted); font-style: normal; font-size: 0.85rem; }

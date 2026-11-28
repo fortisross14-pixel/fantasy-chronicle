@@ -1,9 +1,9 @@
-// An outpost on claimed land: a small clearing where the settlers build, then work.
+// A province you hold: a clearing where settlers build, then work its land or live as a suburb.
 import { useEffect, useRef, useState } from 'react';
 import { CityScene, type Ghost } from '../city/city3d';
 import { CITY_DEF, POST_DEFS, POST_H, POST_W, SITE_KIND } from '../game/data';
 import {
-  clock, costText, exposure, postBuilding, postCap, postMax, postModel, postName, postPlace, postPlaceBlock, postRemove, siteYield, supplied,
+  clock, costText, exposure, kindsOf, postBuilding, postCap, postMax, postModel, postName, postPlace, postPlaceBlock, postRemove, siteYield, supplied,
   type Game,
 } from '../game/state';
 import { sfx } from './audio';
@@ -11,7 +11,7 @@ import { Icon } from './Icon';
 import { act } from './store';
 import { Thumb } from './thumbs';
 
-const ORDER = ['hall', 'house', 'gatherer', 'palisade', 'tower'];
+
 const EXPO = { safe: 'Safe', watch: 'Guarded', danger: 'Exposed' } as const;
 
 export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () => void }) {
@@ -44,7 +44,7 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
   };
 
   useEffect(() => {
-    const sc = new CityScene(canvasRef.current!, def.biome, { w: POST_W, h: POST_H, gate: false, wild: def.site });
+    const sc = new CityScene(canvasRef.current!, def.biome, { w: POST_W, h: POST_H, gate: false, wild: kindsOf(id) });
     sceneRef.current = sc;
     sc.onTap = (tile) => {
       const L = live.current;
@@ -86,7 +86,7 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
     <div className="city-wrap">
       <div className="city-stage">
         <canvas ref={canvasRef} />
-        <div className="city-title"><h2>{def.name}</h2><span>{k.name} · {Math.floor(post.pop)} villagers</span></div>
+        <div className="city-title"><h2>{def.name}</h2><span>{kindsOf(id).map((x) => SITE_KIND[x].name).join(' · ')} · {Math.floor(post.pop)} villagers</span></div>
         {tool && (
           <div className="stage-hint">
             {spot === null ? `Tap where the ${postName(c, tool).toLowerCase()} should stand` : 'Tap it again to build'}
@@ -106,10 +106,11 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
       <aside className="side wide">
         <div className="scroll">
           <div className="card accent">
-            <span className="eyebrow">Outpost · {walking ? 'settlers on the way' : cut ? 'cut off' : EXPO[ex.level]}</span>
-            <div className="big-row"><b>{cut ? '0' : `+${y.amount.toFixed(0)}`}</b><span>{k.res} a minute to your capital</span></div>
+            <span className="eyebrow">Province · {walking ? 'settlers on the way' : cut ? 'cut off' : EXPO[ex.level]}</span>
+            <div className="big-row"><b>{cut ? '0' : `+${Math.round(y.total)}`}</b><span>a minute to your capital</span></div>
+            {!cut && y.total > 0 && <div className="yield-row">{Object.entries(y.out).filter(([, v]) => (v ?? 0) >= 0.5).map(([r, v]) => <span key={r}><Icon n={r} size={16} />+{Math.round(v!)}</span>)}{y.tax > 0 && <em>incl. {Math.round(y.tax)} tax</em>}</div>}
             <div className="rows">
-              <div><Icon n="people" size={18} /><span>{Math.floor(post.pop)} villagers · room for {postCap(c)}</span><em>{y.builders ? `${y.builders} building` : y.gatherers ? `${Math.round(y.staffed * 100)}% staffed` : 'idle'}</em></div>
+              <div><Icon n="people" size={18} /><span>{Math.floor(post.pop)} villagers · room for {postCap(c)}</span><em>{y.builders ? `${y.builders} building` : y.idle ? `${y.idle} idle, paying tax` : y.gatherers ? `${Math.round(y.staffed * 100)}% staffed` : 'idle'}</em></div>
             </div>
             {cut && <p className="warn">No chain of your land links it to the capital.</p>}
             {ex.level === 'danger' && !walking && <p className="warn">{ex.who} nearby could burn it. Guard it from the map.</p>}
@@ -132,7 +133,7 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
             <div className="card">
               <div className="selcard">
                 <Thumb b={selB.model ?? selB.def} size={72} />
-                <div><h3>{postName(c, selB.def)}</h3><p className="hint">{selB.left ? 'Under construction' : selB.def === 'gatherer' ? `Up to ${k.out} ${k.res} a minute` : POST_DEFS[selB.def].desc}</p></div>
+                <div><h3>{postName(c, selB.def)}</h3><p className="hint">{selB.left ? 'Under construction' : POST_DEFS[selB.def].desc}</p></div>
               </div>
               {selB.def !== 'hall' && <button className="danger" onClick={() => { act((gg) => postRemove(gg, id, selB.id)); setSel(null); }}>{selB.left ? 'Cancel · full refund' : 'Pull down · half refund'}</button>}
             </div>
@@ -141,7 +142,7 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
           <div className="card">
             <span className="eyebrow">Lay out</span>
             <div className="post-build">
-              {ORDER.map((key) => {
+              {['hall', 'house', ...kindsOf(id).map((x) => SITE_KIND[x].def), 'palisade', 'tower'].map((key) => {
                 const D = POST_DEFS[key];
                 const n = post.town.bl.filter((b) => b.def === key).length, max = postMax(g, key);
                 const locked = !hasHall && key !== 'hall';
@@ -154,7 +155,7 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
                 );
               })}
             </div>
-            <p className="dim">{key0(c.post.town.bl.length, k.gatherer, ['wood', 'stone', 'ore'].includes(def.site!))}</p>
+            <p className="dim">{key0(c.post.town.bl.length, k.gatherer, true)}</p>
           </div>
           <button className="primary big" onClick={onMap}><Icon n="arrow" size={18} />Back to the map</button>
         </div>
@@ -165,5 +166,5 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
 
 /** The next step, in one short line. */
 function key0(n: number, gatherer: string, edge: boolean) {
-  return n === 0 ? `First the hall, then houses, then the ${gatherer.toLowerCase()}.` : `Villagers build one thing at a time.${edge ? ` The ${gatherer.toLowerCase()} must stand at the edge of the clearing.` : ''}`;
+  return n === 0 ? `First the hall, then houses, then a ${gatherer.toLowerCase()}.` : `Villagers build one thing at a time.${edge ? ' Woodcutters, quarries and mines stand at the edge. Villagers without work pay tax.' : ''}`;
 }

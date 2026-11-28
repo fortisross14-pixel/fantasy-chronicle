@@ -163,20 +163,36 @@ Rates are per minute at full staffing.
 
 **How this was checked.** A simple automated player was run through several missions to catch dead ends and crashes; it finishes the first mission in about 14 minutes. It plays badly, so the later-game pacing still needs a human to judge. Every map was also run for twenty minutes with an idle player, and a full conquest of the first map was forced through to confirm the two-stage assault, the win and the legacy award.
 
-## Land between the towns
+## Provinces
 
-The world map holds **resource sites** as well as towns: woodland, stone hills, ore seams, fields and trade crossings. Each map shows the sites that border its towns.
+The world map is split into provinces. Each town owns one, and so does each stretch of land between the towns. Every place owns the ground nearest to it, out to about 330 map units. Provinces that share a border touch, and armies move from one province to a bordering one. There are no roads.
 
-- **Claiming.** Tap a free site that borders your land and send 4 settlers (50 wood, 20 gold; the city needs at least 24 people). They walk there, 8 seconds or more. A site held by wild folk or a rival must be taken with an army.
-- **Building it yourself.** The outpost opens as an empty clearing, ringed by what the site holds (trees, rock or ore). Lay out the outpost hall first, then houses, then the gatherer. The settlers build one thing at a time, in the order you laid it out; four villagers build at the normal pace (hall 30 s, house 18 s, gatherer 30 s, tower 25 s, palisade 45 s). A woodcutter, quarry or mine must stand at the edge of the clearing, by the trees or rock.
-- **Limits.** 3 houses (4 from the Kingdom age), 2 gatherers, 1 palisade, 2 watchtowers.
-- **Working.** Once the hall stands, villagers move in up to 4 plus 6 a house. Villagers busy building do not gather. A gatherer needs 6 to work at full pace. Output: wood 16, food 14, gold 12, stone 11, ore 10 a minute. Then go back to the map and let them work.
-- **Supply.** What a site makes reaches the capital only while an unbroken chain of your own towns and land links it home. A cut-off site sends nothing.
-- **Upkeep.** 1 gold a minute per outpost building, the hall excepted.
-- **Danger.** Each outpost is rated Safe, Guarded or Exposed: the strongest hostile army within two roads, and raiders when a raid is under three minutes away, against its defenders.
-  - Raiders prefer an outpost they can beat over the city.
-  - An undefended outpost that is raided loses a building and most of its villagers. The land stays yours.
-  - Rivals at war march on weak outposts like any town. A captured outpost keeps its buildings for the new owner.
-- **Defence.** Leave a regiment of a passing army as a guard (up to four). A palisade makes attackers break a gate. A watchtower adds a band of archers.
-- **Rivals** claim land too, up to two sites plus two per town they hold, and earn gold from it. When a nation falls, its land goes free.
-- **Sites are not towns.** They do not count toward "hold every town", tribute demands, peace prices or a nation's survival.
+- **Your capital** is one province: entering it opens the city.
+- **Towns** are provinces taken in battle. They pay tribute.
+- **Land provinces** each hold two kinds of resource, drawn as icons on the map: woodland, stone hills, ore seam, fields or crossroads.
+- **Crossing.** Armies may march across empty, unclaimed land without stopping or claiming it. Rivals claim land by making it the goal of a march.
+
+### Settling a province
+
+- **Claiming.** Tap a free province that borders yours and send 4 settlers (50 wood, 20 gold; the city needs at least 24 people). They walk there, 8 seconds or more. A province held by wild folk or a rival must be taken with an army first.
+- **Entering.** **Enter the province** opens its clearing. What grows at the edge matches its resources: trees, rock, ore or wheat. **Back to the map** leaves it.
+- **Building.** Lay out the outpost hall first. After that, you choose:
+  - houses (up to 4, or 6 from the Kingdom age)
+  - up to 2 of each gatherer the province has: woodcutter, quarry, mine, farmstead or trading post
+  - a palisade
+  - up to 2 watchtowers
+
+  The settlers build one thing at a time, in the order you laid it out. Four villagers build at the normal pace. Woodcutters, quarries and mines stand at the edge, by the trees or rock.
+- **Working.** Once the hall stands, villagers move in up to 4 plus 6 a house. Villagers who are building do not gather, and a gatherer needs 6 to work at full pace. Output a minute per gatherer: wood 16, food 14, gold 12, stone 11, ore 10.
+- **Suburbs.** Villagers who have no work pay 0.25 gold a minute each. A province of houses alone is a suburb.
+- **Supply.** A province's output reaches the capital only while an unbroken chain of your own provinces links it home.
+- **Upkeep.** 1 gold a minute per building, the hall excepted.
+
+### Defence
+
+- **Exposure.** Each province is rated Safe, Guarded or Exposed: the strongest hostile army within two borders, and raiders when a raid is under three minutes away, against its defenders.
+- **Raiders** prefer a province they can beat over the city. An undefended province that is raided loses a building and most of its villagers. The land stays yours.
+- **Rivals** at war march on weak provinces. A captured province keeps its buildings.
+- **Guards.** Leave a regiment of a passing army as a guard (up to four). A palisade makes attackers break a gate. Each watchtower adds a band of archers.
+- **Rival land.** Rivals claim land too, up to two provinces plus two per town they hold. When a nation falls, its land goes free.
+- **Not towns.** Land provinces do not count toward "hold every town", tribute demands, peace prices or a nation's survival.

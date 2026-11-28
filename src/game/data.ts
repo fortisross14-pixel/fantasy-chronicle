@@ -276,28 +276,37 @@ export interface CityDef {
   /** A river runs past it: field battles here have a bridge and a ford. */
   river?: boolean;
   /** Set for land that can be claimed and worked, not a town. */
-  site?: SiteKind;
+  /** Land provinces: the main kind, and every kind worked there. */
+  site?: SiteKind; kinds?: SiteKind[];
 }
 
 // ---------- Land: resource sites between the towns ----------
 
 export type SiteKind = 'wood' | 'stone' | 'ore' | 'food' | 'gold';
 /** What a worked site of each kind gives at full staffing, per gatherer, per minute. */
-export const SITE_KIND: Record<SiteKind, { name: string; res: Res; out: number; gatherer: string; icon: string }> = {
-  wood: { name: 'Woodland', res: 'wood', out: 16, gatherer: 'Woodcutter', icon: 'lumber' },
-  stone: { name: 'Stone hills', res: 'stone', out: 11, gatherer: 'Quarry', icon: 'quarry' },
-  ore: { name: 'Ore seam', res: 'ore', out: 10, gatherer: 'Mine', icon: 'mine' },
-  food: { name: 'Fields', res: 'food', out: 14, gatherer: 'Farmstead', icon: 'farm' },
-  gold: { name: 'Crossroads', res: 'gold', out: 12, gatherer: 'Trading post', icon: 'market' },
+export const SITE_KIND: Record<SiteKind, { name: string; res: Res; out: number; gatherer: string; icon: string; def: string }> = {
+  wood: { name: 'Woodland', res: 'wood', out: 16, gatherer: 'Woodcutter', icon: 'lumber', def: 'woodcutter' },
+  stone: { name: 'Stone hills', res: 'stone', out: 11, gatherer: 'Quarry', icon: 'quarry', def: 'quarry' },
+  ore: { name: 'Ore seam', res: 'ore', out: 10, gatherer: 'Mine', icon: 'mine', def: 'mine' },
+  food: { name: 'Fields', res: 'food', out: 14, gatherer: 'Farmstead', icon: 'farm', def: 'farmstead' },
+  gold: { name: 'Crossroads', res: 'gold', out: 12, gatherer: 'Trading post', icon: 'market', def: 'tradepost' },
 };
 /** The clearing an outpost is built in, in tiles. */
-export const POST_W = 26, POST_H = 18;
+export const POST_W = 30, POST_H = 20;
+/** Gold a minute paid by each villager who has no work: a province of houses is a suburb. */
+export const SUBURB_TAX = 0.25;
+/** The building that works each kind of land. */
+export const GATHER_KIND: Record<string, SiteKind> = { woodcutter: 'wood', quarry: 'stone', mine: 'ore', farmstead: 'food', tradepost: 'gold' };
 /** Buildings an outpost can hold, built by its villagers one at a time. `secs` is the time four villagers take. */
 export interface PostDef { name: string; w: number; h: number; cost: Cost; secs: number; max: number; desc: string; icon: string; model?: string }
 export const POST_DEFS: Record<string, PostDef> = {
   hall: { name: 'Outpost hall', w: 6, h: 6, cost: {}, secs: 30, max: 1, desc: 'The heart of the outpost. Build it first.', icon: 'townhall', model: 'townhall' },
-  house: { name: 'House', w: 4, h: 4, cost: { wood: 30 }, secs: 18, max: 4, desc: 'Room for 6 more villagers.', icon: 'cottage' },
-  gatherer: { name: 'Gatherer', w: 6, h: 6, cost: { wood: 45, gold: 10 }, secs: 30, max: 2, desc: 'Six villagers work it at full pace.', icon: 'lumber' },
+  house: { name: 'House', w: 4, h: 4, cost: { wood: 30 }, secs: 18, max: 6, desc: 'Room for 6 villagers. Those without work pay tax.', icon: 'cottage' },
+  woodcutter: { name: 'Woodcutter', w: 6, h: 6, cost: { wood: 30, gold: 10 }, secs: 30, max: 2, desc: 'Fells the woods at the edge. Six villagers work it at full pace.', icon: 'lumber', model: 'lumber' },
+  quarry: { name: 'Quarry', w: 6, h: 6, cost: { wood: 45, gold: 10 }, secs: 30, max: 2, desc: 'Cuts the rock at the edge. Six villagers work it at full pace.', icon: 'quarry', model: 'quarry' },
+  mine: { name: 'Mine', w: 6, h: 6, cost: { wood: 60, gold: 15 }, secs: 35, max: 2, desc: 'Digs the ore seam at the edge. Six villagers work it at full pace.', icon: 'mine', model: 'mine' },
+  farmstead: { name: 'Farmstead', w: 6, h: 6, cost: { wood: 40 }, secs: 25, max: 2, desc: 'Fields and a barn. Six villagers work it at full pace.', icon: 'farm', model: 'farm' },
+  tradepost: { name: 'Trading post', w: 6, h: 6, cost: { wood: 50, gold: 20 }, secs: 30, max: 2, desc: 'Trades with passing caravans. Six villagers work it at full pace.', icon: 'market', model: 'market' },
   palisade: { name: 'Palisade', w: 3, h: 3, cost: { wood: 90 }, secs: 45, max: 1, desc: 'A wooden wall: attackers must break a gate.', icon: 'walls', model: 'walls' },
   tower: { name: 'Watchtower', w: 3, h: 3, cost: { wood: 35, stone: 35 }, secs: 25, max: 2, desc: 'Each adds a band of archers.', icon: 'watchtower', model: 'watchtower' },
 };
@@ -305,30 +314,23 @@ export const SETTLERS = 4;
 export const FOUND_COST: Cost = { wood: 50, gold: 20 };
 
 const sb = { human: 1, elf: 1, dwarf: 1, orc: 1, goblin: 1 };
-const site = (id: string, name: string, x: number, y: number, kind: SiteKind): CityDef => ({ id, name, x, y, biome: 'plains', bias: sb, owner: 'neutral', tribute: {}, site: kind });
+const site = (id: string, name: string, x: number, y: number, kind: SiteKind, also: SiteKind): CityDef => ({ id, name, x, y, biome: 'plains', bias: sb, owner: 'neutral', tribute: {}, site: kind, kinds: [kind, also] });
 export const SITES: CityDef[] = [
-  site('oakvale', 'Oakvale', 395, 450, 'wood'),
-  site('redfields', 'Redfields', 590, 535, 'food'),
-  site('brightmeadow', 'Brightmeadow', 380, 690, 'food'),
-  site('greystone', 'Greystone', 690, 410, 'stone'),
-  site('saltmarsh', 'Salt Marsh', 490, 790, 'gold'),
-  site('fenwood', 'Fenwood', 830, 770, 'wood'),
-  site('wolfpine', 'Wolfpine', 1010, 630, 'wood'),
-  site('dustfields', 'Dustfields', 1230, 470, 'food'),
-  site('cinderpit', 'Cinder Pit', 1170, 590, 'ore'),
-  site('irondeep', 'Irondeep', 965, 250, 'ore'),
-  site('highpass', 'High Pass', 715, 215, 'stone'),
-  site('goldcrest', 'Goldcrest', 1300, 260, 'gold'),
-  site('frostpine', 'Frostpine', 430, 150, 'wood'),
-  site('ironhill', 'Ironhill', 470, 270, 'ore'),
-  site('ashgrove', 'Ashgrove', 130, 420, 'wood'),
-];
-const SITE_ROADS: [string, string][] = [
-  ['oakvale', 'highmoor'], ['oakvale', 'greenhollow'], ['redfields', 'highmoor'], ['redfields', 'ashford'], ['brightmeadow', 'highmoor'], ['brightmeadow', 'saltcliff'],
-  ['greystone', 'ashford'], ['greystone', 'stonegate'], ['saltmarsh', 'saltcliff'], ['saltmarsh', 'sunport'], ['fenwood', 'sunport'], ['fenwood', 'mirefen'],
-  ['wolfpine', 'wolfden'], ['wolfpine', 'mirefen'], ['dustfields', 'wolfden'], ['dustfields', 'dunmarch'], ['cinderpit', 'wolfden'], ['cinderpit', 'kragmaw'],
-  ['irondeep', 'stonegate'], ['irondeep', 'karakdurn'], ['highpass', 'frostwatch'], ['highpass', 'stonegate'], ['goldcrest', 'karakdurn'], ['goldcrest', 'dunmarch'],
-  ['frostpine', 'frostwatch'], ['frostpine', 'silvermere'], ['ironhill', 'greenhollow'], ['ironhill', 'frostwatch'], ['ashgrove', 'thornwood'], ['ashgrove', 'greenhollow'],
+  site('oakvale', 'Oakvale', 395, 450, 'wood', 'food'),
+  site('redfields', 'Redfields', 590, 535, 'food', 'gold'),
+  site('brightmeadow', 'Brightmeadow', 380, 690, 'food', 'wood'),
+  site('greystone', 'Greystone', 690, 410, 'stone', 'ore'),
+  site('saltmarsh', 'Salt Marsh', 490, 790, 'gold', 'food'),
+  site('fenwood', 'Fenwood', 830, 770, 'wood', 'food'),
+  site('wolfpine', 'Wolfpine', 1010, 630, 'wood', 'stone'),
+  site('dustfields', 'Dustfields', 1230, 470, 'food', 'gold'),
+  site('cinderpit', 'Cinder Pit', 1170, 590, 'ore', 'stone'),
+  site('irondeep', 'Irondeep', 965, 250, 'ore', 'stone'),
+  site('highpass', 'High Pass', 715, 215, 'stone', 'wood'),
+  site('goldcrest', 'Goldcrest', 1300, 260, 'gold', 'ore'),
+  site('frostpine', 'Frostpine', 430, 150, 'wood', 'stone'),
+  site('ironhill', 'Ironhill', 470, 270, 'ore', 'wood'),
+  site('ashgrove', 'Ashgrove', 130, 420, 'wood', 'food'),
 ];
 export const isSite = (id: string) => !!SITES.find((x) => x.id === id);
 const bias = (human: number, elf: number, dwarf: number, orc: number, goblin: number): Record<RaceId, number> => ({ human, elf, dwarf, orc, goblin });
@@ -354,21 +356,8 @@ export const CITIES: CityDef[] = [
 ];
 export const CITY_DEF: Record<string, CityDef> = Object.fromEntries([...CITIES, ...SITES].map((c) => [c.id, c]));
 
-export const ROADS: [string, string][] = [
-  ['silvermere', 'greenhollow'], ['silvermere', 'frostwatch'], ['greenhollow', 'thornwood'], ['greenhollow', 'highmoor'],
-  ['greenhollow', 'frostwatch'], ['thornwood', 'highmoor'], ['thornwood', 'saltcliff'], ['highmoor', 'saltcliff'],
-  ['highmoor', 'ashford'], ['highmoor', 'sunport'], ['saltcliff', 'sunport'], ['frostwatch', 'stonegate'],
-  ['stonegate', 'ashford'], ['stonegate', 'karakdurn'], ['stonegate', 'wolfden'], ['ashford', 'wolfden'],
-  ['ashford', 'sunport'], ['ashford', 'mirefen'], ['sunport', 'mirefen'], ['mirefen', 'kragmaw'],
-  ['wolfden', 'kragmaw'], ['wolfden', 'karakdurn'], ['karakdurn', 'dunmarch'], ['dunmarch', 'kragmaw'], ['wolfden', 'dunmarch'],
-  ...SITE_ROADS,
-];
-export const NEIGHBOURS: Record<string, string[]> = (() => {
-  const n: Record<string, string[]> = {};
-  for (const c of [...CITIES, ...SITES]) n[c.id] = [];
-  for (const [a, b] of ROADS) { n[a].push(b); n[b].push(a); }
-  return n;
-})();
+/** Kept for older references: towns that were joined by roads. Borders between provinces now decide who touches whom. */
+export const ROADS: [string, string][] = [];
 
 export interface FactionDef { id: string; name: string; color: string; units: string[]; heroClass: HeroClass; heroName: string }
 export const PLAYER_COLOR = '#3f7fe0';
