@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CityScene, type Ghost } from '../city/city3d';
 import {
   AGES, ARMOUR_TIERS, BUILDING, BUILDINGS, CATS, CITY_DEF, GATE, GRID_W, HERO_CLASSES, MAX_REGS, RACES, RACE_IDS, RARITIES, TECH, TECHS, UNIT, UNITS, WEAPON_TIERS,
-  type HeroClass, type RaceId,
+  type BuildingCat, type HeroClass, type RaceId,
 } from '../game/data';
 import {
   HERO_COST, TAX_NAMES, armiesAt, armyCap, bldOf, canRecruit, costText, countOf, demolish, disband, equip, equipBlock, equipItem, has, heroStat, hireHero,
@@ -12,9 +12,10 @@ import {
 } from '../game/state';
 import { heroSlots } from '../game/legacy';
 import { sfx } from './audio';
+import { Icon } from './Icon';
+import { Thumb } from './thumbs';
 import { act } from './store';
 
-const KIND: Record<string, string> = { sword: '⚔', spear: '🔱', bow: '🏹', cav: '🐎' };
 type Tab = 'build' | 'people' | 'army' | 'research';
 const TABS: [Tab, string][] = [['build', 'Build'], ['people', 'People'], ['army', 'Army'], ['research', 'Research']];
 const ageWord = (n: number) => AGES[n];
@@ -23,6 +24,7 @@ export function CityView({ g }: { g: Game }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<CityScene | null>(null);
   const [tab, setTab] = useState<Tab>('build');
+  const [cat, setCat] = useState<BuildingCat>('housing');
   const [tool, setTool] = useState<string | null>(null);
   const [turned, setTurned] = useState(false);
   const [spot, setSpot] = useState<number | null>(null); // tile the ghost is centred on
@@ -122,23 +124,27 @@ export function CityView({ g }: { g: Game }) {
         {!tool && s.unlinked > 0 && <div className="stage-hint warnbox">{s.unlinked} building{s.unlinked > 1 ? 's' : ''} in red touch no road and do nothing</div>}
         {g.research && <div className="research-chip">📜 {TECH[g.research.id].name}<i><u style={{ width: `${(1 - g.research.left / g.research.total) * 100}%` }} /></i></div>}
         <div className="b-cam">
-          <button aria-label="Zoom in" onClick={() => sceneRef.current?.rig.zoomBy(0.8)}>＋</button>
-          <button aria-label="Zoom out" onClick={() => sceneRef.current?.rig.zoomBy(1.25)}>−</button>
-          <button aria-label="Turn left" onClick={() => sceneRef.current?.rig.turnBy(0.4)}>⟲</button>
-          <button aria-label="Turn right" onClick={() => sceneRef.current?.rig.turnBy(-0.4)}>⟳</button>
+          <button aria-label="Zoom in" onClick={() => sceneRef.current?.rig.zoomBy(0.8)}><Icon n="plus" size={18} /></button>
+          <button aria-label="Zoom out" onClick={() => sceneRef.current?.rig.zoomBy(1.25)}><Icon n="minus" size={18} /></button>
+          <button aria-label="Turn left" onClick={() => sceneRef.current?.rig.turnBy(0.4)}><Icon n="turnl" size={18} /></button>
+          <button aria-label="Turn right" onClick={() => sceneRef.current?.rig.turnBy(-0.4)}><Icon n="turnr" size={18} /></button>
         </div>
         {note && <div className="b-msg">{note}</div>}
       </div>
       <aside className="side wide">
-        <div className="tabs">{TABS.map(([t, n]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{n}</button>)}</div>
+        <div className="tabs">{TABS.map(([t, n]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}><Icon n={t} size={18} />{n}</button>)}</div>
 
         {tab === 'build' && (
           <div className="scroll">
             {selB && (
               <div className="card accent">
-                <span className="eyebrow">Selected</span>
-                <h3>{BUILDING[selB.def].glyph} {BUILDING[selB.def].name}</h3>
-                {BUILDING[selB.def].house ? <div className="big-row"><b>{Math.round(selB.pop)}</b><span>of {houseCap(g, selB)} living here</span></div> : <p className="hint">{BUILDING[selB.def].desc}</p>}
+                <div className="selcard">
+                  <Thumb b={selB.def} size={96} />
+                  <div>
+                    <h3>{BUILDING[selB.def].name}</h3>
+                    {BUILDING[selB.def].house ? <div className="big-row"><b>{Math.round(selB.pop)}</b><span>of {houseCap(g, selB)} living here</span></div> : <p className="hint">{BUILDING[selB.def].desc}</p>}
+                  </div>
+                </div>
                 {TECHS.filter((t) => t.at === selB.def && !has(g, t.id) && t.age <= g.age).map((t) => <TechRow key={t.id} g={g} id={t.id} run={run} />)}
                 {selB.def !== 'townhall' && <button className="danger" onClick={() => { act((gg) => demolish(gg, selB.y * GRID_W + selB.x)); setSel(null); }}>Demolish · half refund</button>}
               </div>
@@ -149,9 +155,11 @@ export function CityView({ g }: { g: Game }) {
                 <TechRow g={g} id={nextAge} run={run} />
               </div>
             )}
-            {CATS.map((c) => (
+            <div className="cats">
+              {CATS.map((c) => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => { setCat(c.id); if (c.id === 'road') pickTool('road'); }}><Icon n={c.id} size={26} />{c.name}</button>)}
+            </div>
+            {CATS.filter((c) => c.id === cat).map((c) => (
               <div key={c.id}>
-                <h4>{c.name}</h4>
                 <div className="grid2">
                   {BUILDINGS.filter((b) => b.cat === c.id && b.id !== 'townhall' && (!b.race || b.race === g.race) && (!b.house || b.house.race === g.race || racePop(g, b.house.race) > 0 || g.age >= 2)).map((b) => {
                     const sealed = !!b.lvl && g.lvl < b.lvl;
@@ -160,7 +168,7 @@ export function CityView({ g }: { g: Game }) {
                     const short = !locked && !full && (Object.keys(b.cost) as (keyof typeof b.cost)[]).some((r) => (b.cost[r] ?? 0) > g.res[r]);
                     return (
                       <button key={b.id} disabled={locked || full} className={`bcard ${tool === b.id ? 'on' : ''} ${short ? 'off' : ''}`} onClick={() => pickTool(b.id)}>
-                        <span className="bg">{b.glyph}</span>
+                        <span className="bg">{b.id === 'road' ? <Icon n="road" size={32} /> : <Thumb b={b.id} size={54} />}</span>
                         <span className="bn">{b.name}</span>
                         <span className="bc">{sealed ? `★ ${RACES[g.race].name} level ${b.lvl}` : locked ? `${ageWord(b.age)} age` : full ? 'Built' : `${b.race ? '★ ' : ''}${costText(b.cost)}`}</span>
                         <span className="bd">{b.desc}{b.id !== 'road' ? ` · ${b.w}×${b.h}` : ''}</span>
@@ -249,8 +257,8 @@ function ArmyTab({ g, flash }: { g: Game; flash: (t: string) => void }) {
         <span className="dim">Each regiment needs 25 of its people living here. Thinned regiments refill by themselves while they rest in the city.</span>
       </div>
       <div className="seg wrap">
-        {armies.map((a) => <button key={a.id} className={target === a.id ? 'on' : ''} onClick={() => setTarget(a.id)}>{HERO_CLASSES[a.hero.cls].glyph} {a.hero.name}</button>)}
-        <button className={!army ? 'on' : ''} onClick={() => setTarget('garrison')}>🏰 Garrison</button>
+        {armies.map((a) => <button key={a.id} className={target === a.id ? 'on' : ''} onClick={() => setTarget(a.id)}><Icon n="hero" size={16} />{a.hero.name}</button>)}
+        <button className={!army ? 'on' : ''} onClick={() => setTarget('garrison')}><Icon n="tower" size={16} />Garrison</button>
       </div>
       {away.length > 0 && <p className="dim pad">{away.map((a) => a.hero.name).join(', ')} {away.length > 1 ? 'are' : 'is'} away from the city.</p>}
       {army && <HeroCard g={g} army={army} />}
@@ -273,7 +281,7 @@ function ArmyTab({ g, flash }: { g: Game; flash: (t: string) => void }) {
           const locked = u.age > g.age || sealed;
           return (
             <button key={u.id} disabled={locked} className={`bcard ${err ? 'off' : ''}`} onClick={() => { if (!err) sfx('march'); run((gg) => (canRecruit(gg, u.id, list) ?? recruit(gg, u.id, list))); }}>
-              <span className="bg">{u.big ? '👹' : KIND[u.kind]}</span>
+              <span className="bg"><Thumb u={u.id} size={54} /></span>
               <span className="bn">{u.name}</span>
               <span className="bc">{sealed ? `★ ${RACES[g.race].name} level ${u.lvl}` : locked ? `${AGES[u.age]} age` : `${u.lvl ? '★ ' : ''}${costText(recruitCost(g, u.id))}`}</span>
               <span className="bd">{err && !locked && !err.startsWith('Not enough') ? err : `${u.men} ${u.needs ? RACES[u.race].plural.toLowerCase() : 'townsfolk'} · ${u.desc}`}</span>
@@ -289,7 +297,7 @@ function ArmyTab({ g, flash }: { g: Game; flash: (t: string) => void }) {
         <div className="grid2">
           {(Object.keys(HERO_CLASSES) as HeroClass[]).map((c) => (
             <button key={c} className="bcard" onClick={() => { run((gg) => hireHero(gg, c)); setHire(false); }}>
-              <span className="bg">{HERO_CLASSES[c].glyph}</span><span className="bn">{HERO_CLASSES[c].name}</span><span className="bd">{HERO_CLASSES[c].desc}</span>
+              <span className="bg"><Thumb u={`hero_${c}`} size={54} /></span><span className="bn">{HERO_CLASSES[c].name}</span><span className="bd">{HERO_CLASSES[c].desc}</span>
             </button>
           ))}
         </div>
@@ -303,7 +311,7 @@ function HeroCard({ g, army }: { g: Game; army: Army }) {
   return (
     <div className="card">
       <span className="eyebrow" style={{ color: RARITIES[h.rar ?? 0].color }}>{RARITIES[h.rar ?? 0].name} {cd.name} · level {h.level}</span>
-      <h3>{cd.glyph} {h.name}</h3>
+      <h3>{h.name}</h3>
       <div className="meter thin"><u style={{ width: `${(h.xp / (h.level * 100)) * 100}%`, background: '#d8ad61' }} /></div>
       {h.wounded > 0 && <p className="warn">Wounded: back in {Math.ceil((h.wounded * 4) / 60)} min.</p>}
       <div className="stats">
@@ -337,7 +345,7 @@ function RegRow({ g, r, open, onToggle, run, moveLabel, onMove, onDisband }: {
   return (
     <div className={`reg ${open ? 'open' : ''}`}>
       <button className="reg-head" onClick={onToggle}>
-        <span className="bg">{d.big ? '👹' : KIND[d.kind]}</span>
+        <span className="bg"><Thumb u={r.unit} size={48} /></span>
         <span className="rn"><b>{d.name}</b><span className="dim">{WEAPON_TIERS[r.wt]} · {ARMOUR_TIERS[r.at]}{lvl ? ` · ★${lvl}` : ''}</span></span>
         <span className="rm">{r.men}<small>/{d.men}</small></span>
       </button>

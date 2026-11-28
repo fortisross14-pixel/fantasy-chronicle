@@ -1,10 +1,12 @@
 import { memo, useMemo, useState } from 'react';
-import { CITIES, CITY_DEF, FACTION, FACTIONS, HERO_CLASSES, LAIRS, MAP, MAP_H, MAP_W, RACES, RACE_IDS, ROADS, SAVAGE_COLOR, ownerColor, ownerName } from '../game/data';
+import { CITIES, CITY_DEF, FACTION, FACTIONS, HERO_CLASSES, LAIRS, MAP, MAP_H, MAP_W, RACES, RES, RACE_IDS, ROADS, SAVAGE_COLOR, ownerColor, ownerName } from '../game/data';
 import {
   armiesAt, armyPos, armyPower, attackLair, cityHasWalls, clock, costText, defenders, defencePower, goals, moveTargets, orderMove, peaceCost, regsPower, suePeace,
   type Army, type Game,
 } from '../game/state';
+import { ART } from './art';
 import { sfx } from './audio';
+import { Icon } from './Icon';
 import { act } from './store';
 import { PanZoom } from './PanZoom';
 
@@ -152,10 +154,11 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
   return (
     <div className="map-wrap">
       <div className="map-stage">
+        <div className="map-title">{MAP[g.mission].name}</div>
         <PanZoom w={MAP_W} h={MAP_H} fx={home.x} fy={home.y}>
-        <MapArt on={Object.keys(g.cities).join(',')} />
+        {ART.maps.includes(g.mission) ? <img className="map-art painted" src={`${import.meta.env.BASE_URL}art/maps/${g.mission}.webp`} alt="" draggable={false} /> : <MapArt on={Object.keys(g.cities).join(',')} />}
         <svg className="map-live" viewBox={`0 0 ${MAP_W} ${MAP_H}`} preserveAspectRatio="none" onClick={() => { onSelCity(null); onSelArmy(null); setSelLair(null); }}>
-          {army && army.path.length > 0 && <path d={`M${armyPos(army).x},${armyPos(army).y} L${army.path.map((c) => `${CITY_DEF[c].x},${CITY_DEF[c].y}`).join(' L')}`} fill="none" stroke="#fff" strokeWidth="5" strokeDasharray="4 10" strokeLinecap="round" />}
+          {army && army.path.length > 0 && <path d={`M${armyPos(army).x},${armyPos(army).y} L${army.path.map((c) => `${CITY_DEF[c].x},${CITY_DEF[c].y}`).join(' L')}`} fill="none" stroke="#f3ead6" strokeWidth="5" strokeDasharray="2 12" strokeLinecap="round" className="march" />}
           {lairs.map((l) => {
             const alive = g.lairs[l.id].alive;
             return (
@@ -165,7 +168,8 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
                 <path d="M-22,14 L-12,-14 L-2,2 L8,-20 L22,14 Z" fill="#3a2a3a" stroke="#1c1420" strokeWidth="3" strokeLinejoin="round" />
                 <path d="M-6,14 V4 a6,6 0 0 1 12,0 V14 Z" fill="#12090f" />
                 {alive && <path d="M8,-20 V-40 H26 L21,-34 L26,-28 H8" fill={SAVAGE_COLOR} stroke="#1c1420" strokeWidth="2" />}
-                <text y="38" textAnchor="middle" className="city-label small">{alive ? l.name : 'Burnt lair'}</text>
+                <path d={`M${-(l.name.length * 4.6 + 12)},26 H${l.name.length * 4.6 + 12} V50 H${-(l.name.length * 4.6 + 12)} Z`} className="plate" style={{ stroke: '#8a63b8' }} />
+                <text y="44" textAnchor="middle" className="city-label small">{alive ? l.name : 'Burnt lair'}</text>
               </g>
             );
           })}
@@ -188,14 +192,18 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
                   <path d="M0,-46 H22 L16,-39 L22,-32 H0 Z" fill={col} stroke="#3d3420" strokeWidth="2" />
                   {capital && <path d="M0,-58 l3,6 6,1 -4.5,4 1,6 -5.5,-3 -5.5,3 1,-6 -4.5,-4 6,-1 Z" fill="#ffd45a" stroke="#3d3420" strokeWidth="1.5" />}
                 </g>
-                <text y="44" textAnchor="middle" className="city-label">{c.name}</text>
+                <g transform="translate(0 50)">
+                  <path d={`M${-(c.name.length * 6.2 + 26)},-15 H${c.name.length * 6.2 + 18} l8,8 V15 H${-(c.name.length * 6.2 + 18)} l-8,-8 Z`} className="plate" />
+                  <path d={`M${-(c.name.length * 6.2 + 16)},-9 h14 v10 l-7,7 l-7,-7 Z`} fill={col} stroke="#0c181e" strokeWidth="1" />
+                  <text x="8" y="7" textAnchor="middle" className="city-label">{c.name}</text>
+                </g>
               </g>
             );
           })}
           {raidK >= 0 && from && (
             <g transform={`translate(${from.x + (home.x - from.x) * raidK} ${from.y + (home.y - from.y) * raidK})`}>
               <path d="M-17,-19 H17 V2 Q17,16 0,23 Q-17,16 -17,2 Z" fill={SAVAGE_COLOR} stroke="#1c1710" strokeWidth="3" className="pulse" />
-              <text y="7" textAnchor="middle" fontSize="20">💀</text>
+              <path d="M0,-10 a9,8 0 0 1 9,8 c0,3 -1,5 -3,6 v4 h-12 v-4 c-2,-1 -3,-3 -3,-6 a9,8 0 0 1 9,-8 Z" fill="#f3ead6" /><circle cx="-3.500" cy="-1" r="2.200" fill="#2a1a3a" /><circle cx="3.500" cy="-1" r="2.200" fill="#2a1a3a" />
             </g>
           )}
           {tokens.map(({ a, x, y }) => (
@@ -203,7 +211,7 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
               <circle r="30" fill="transparent" />
               {selArmy === a.id && <circle r="27" fill="none" stroke="#fff" strokeWidth="4" />}
               <path d="M-17,-19 H17 V2 Q17,16 0,23 Q-17,16 -17,2 Z" fill={ownerColor(a.owner)} stroke="#1c1710" strokeWidth="3" />
-              <text y="7" textAnchor="middle" fontSize="20">{HERO_CLASSES[a.hero.cls].glyph}</text>
+              <path d="M0,-11 l3,7 7,1 -5,5 1,8 -6,-4 -6,4 1,-8 -5,-5 7,-1 Z" fill="#f3ead6" opacity="0.95" />
             </g>
           ))}
         </svg>
@@ -253,7 +261,7 @@ function ArmyCard({ army }: { army: Army }) {
   return (
     <div className="card">
       <span className="eyebrow">Your army</span>
-      <h3>{HERO_CLASSES[army.hero.cls].glyph} {army.hero.name}</h3>
+      <h3>{army.hero.name}</h3>
       <div className="big-row"><b>{fmt(men)}</b><span>soldiers in {army.regs.length} regiments</span></div>
       <p className="hint">{army.path.length ? `Marching to ${CITY_DEF[army.path[army.path.length - 1]].name}.` : army.regs.length ? 'Tap a ringed city to march there, or a lair to attack it.' : 'No soldiers yet. Recruit in your city.'}</p>
       {army.hero.wounded > 0 && <p className="warn">The hero is wounded.</p>}
@@ -276,7 +284,7 @@ function MarchCard({ g, army, cityId, onDone }: { g: Game; army: Army; cityId: s
       {!own && <p className={mine > theirs * 0.9 ? 'hint' : 'warn'}>{odds}{cityHasWalls(g, city) ? ' · walled city' : ''}</p>}
       {!own && <p className="dim">If taken it sends you {costText(CITY_DEF[cityId].tribute)} a minute.</p>}
       {!own && f && !f.war && <p className="warn">This starts a war with the {FACTION[city.owner].name}.</p>}
-      <button className="primary big" disabled={!own && army.regs.length === 0} onClick={() => { act((gg) => orderMove(gg, army, cityId)); sfx('march'); onDone(); }}>{own ? 'March here' : 'Send the army'}</button>
+      <button className="primary big" disabled={!own && army.regs.length === 0} onClick={() => { act((gg) => orderMove(gg, army, cityId)); sfx('march'); onDone(); }}>{own ? 'March here' : 'March army'}</button>
     </div>
   );
 }
@@ -291,12 +299,16 @@ function CityCard({ g, cityId, onEnter, onSelArmy }: { g: Game; cityId: string; 
   const home = cityId === g.home;
   return (
     <div className="card">
-      <span className="eyebrow" style={{ color: ownerColor(city.owner) }}>{home ? 'Your capital' : city.owner === 'player' ? 'Your tributary' : f?.team === 0 ? `${ownerName(city.owner)} · ally` : ownerName(city.owner)}</span>
       <h3>{def.name}</h3>
+      <span className="eyebrow" style={{ color: city.owner === 'neutral' ? undefined : ownerColor(city.owner) }}>{home ? 'Your capital' : city.owner === 'neutral' ? 'Free town' : city.owner === 'player' ? 'Your tributary' : f?.team === 0 ? `${ownerName(city.owner)} · ally` : ownerName(city.owner)}</span>
       <div className="big-row"><b>{fmt(men)}</b><span>defenders{cityHasWalls(g, city) ? ' behind walls' : ''}</span></div>
-      <p className="hint">{home ? `${likes} feel at home here.` : `${city.owner === 'player' ? 'Sends you' : 'Worth'} ${costText(def.tribute)} a minute.`}</p>
+      {home ? <p className="hint">{likes} feel at home here.</p> : (
+        <div className="rows">
+          {RES.filter((r) => def.tribute[r]).map((r) => <div key={r}><Icon n={r} size={20} /><span>{def.tribute[r]} {r} a minute</span><em>{city.owner === 'player' ? 'tribute' : 'if taken'}</em></div>)}
+        </div>
+      )}
       {home && <button className="primary big" onClick={onEnter}>Go to the city</button>}
-      {myArmies.map((a) => <button key={a.id} className="big" onClick={() => onSelArmy(a.id)}>{HERO_CLASSES[a.hero.cls].glyph} Move {a.hero.name}'s army</button>)}
+      {myArmies.map((a) => <button key={a.id} className="big" onClick={() => onSelArmy(a.id)}><Icon n="army" size={18} />Move {a.hero.name}'s army</button>)}
       {f && f.alive && (
         <div className="sub">
           <span className={f.war ? 'warn' : 'dim'}>{f.war ? 'At war with you' : g.day <= f.truceUntil ? 'Truce in force' : 'At peace with you'}</span>

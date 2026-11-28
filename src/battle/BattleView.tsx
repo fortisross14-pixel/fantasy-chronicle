@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '../ui/Icon';
 import { ABILITIES, HERO_CLASSES } from '../game/data';
 import type { BattleOutcome } from '../game/state';
 import { reducedMotion, setMode, settings, sfx, type Sfx } from '../ui/audio';
@@ -144,9 +145,9 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
         </div>
         <div className="b-ctrl">
           <span className="b-time">{mm}:{String(ss).padStart(2, '0')}</span>
-          <button aria-label="Pause" className={speed === 0 ? 'on' : ''} onClick={() => setSpeed(0)}>❚❚</button>
-          <button aria-label="Play" className={speed === 1 ? 'on' : ''} onClick={() => begin(1)}>▶</button>
-          <button aria-label="Fast" className={speed === 2 ? 'on' : ''} onClick={() => begin(2)}>▶▶</button>
+          <button aria-label="Pause" className={speed === 0 ? 'on' : ''} onClick={() => setSpeed(0)}><Icon n="pause" size={18} /></button>
+          <button aria-label="Play" className={speed === 1 ? 'on' : ''} onClick={() => begin(1)}><Icon n="play" size={18} /></button>
+          <button aria-label="Fast" className={speed === 2 ? 'on' : ''} onClick={() => begin(2)}><Icon n="fast" size={18} /></button>
           <button className="danger" onClick={() => { if (window.confirm('Withdraw and concede the battle?')) battle.withdraw(); }}>Withdraw</button>
         </div>
       </div>
@@ -166,10 +167,10 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
       {msg && <div className="b-msg">{msg}</div>}
 
       <div className="b-cam">
-        <button aria-label="Zoom in" onClick={() => rig?.zoomBy(0.8)}>＋</button>
-        <button aria-label="Zoom out" onClick={() => rig?.zoomBy(1.25)}>−</button>
-        <button aria-label="Turn left" onClick={() => rig?.turnBy(0.4)}>⟲</button>
-        <button aria-label="Turn right" onClick={() => rig?.turnBy(-0.4)}>⟳</button>
+        <button aria-label="Zoom in" onClick={() => rig?.zoomBy(0.8)}><Icon n="plus" size={18} /></button>
+        <button aria-label="Zoom out" onClick={() => rig?.zoomBy(1.25)}><Icon n="minus" size={18} /></button>
+        <button aria-label="Turn left" onClick={() => rig?.turnBy(0.4)}><Icon n="turnl" size={18} /></button>
+        <button aria-label="Turn right" onClick={() => rig?.turnBy(-0.4)}><Icon n="turnr" size={18} /></button>
       </div>
 
       {hero?.hero && !battle.deploying && (
@@ -214,7 +215,7 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
                   else { if (sel.length === 1 && sel[0] === u.id) rendRef.current?.focus(u); setSel([u.id]); }
                 }}
               >
-                <span className="ug">{u.isHero ? HERO_CLASSES[u.hero!.cls].glyph : KIND_GLYPH[u.kind]}</span>
+                <span className="ug"><Icon n={u.isHero ? 'hero' : u.kind === 'sword' ? 'army' : u.kind === 'spear' ? 'spear' : u.kind === 'bow' ? 'bow' : 'horse'} size={20} /></span>
                 <span className="un">{u.name}</span>
                 <span className="um">{u.isHero ? `${Math.ceil(k * 100)}%` : u.men}</span>
                 <span className="uhp"><i style={{ width: `${k * 100}%` }} /></span>

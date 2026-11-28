@@ -11,6 +11,8 @@ import {
 import { pauseAudio, saveSettings, setMode, settings, sfx, unlockAudio } from './ui/audio';
 import { CityView } from './ui/CityView';
 import { MapView } from './ui/MapView';
+import { ART } from './ui/art';
+import { Icon } from './ui/Icon';
 import { act, setGame, touch, useGame } from './ui/store';
 
 const fmt = (n: number) => Math.floor(n).toLocaleString();
@@ -100,28 +102,31 @@ export function App() {
   return (
     <div className="app">
       <header className="hud">
-        <button className="brand" aria-label="Menu" onClick={() => setPanel('menu')}>☰</button>
+        <button className="brand" aria-label="Menu" onClick={() => setPanel('menu')}><Icon n="crest" size={30} /></button>
+        <div className="place"><b>{CITY_DEF[g.home].name}</b><span>{['', 'I', 'II', 'III', 'IV'][g.age]} · {AGES[g.age]}</span></div>
         {shown.map((r) => (
-          <div className="res" key={r} title={RES_META[r].name}><span>{RES_META[r].glyph}</span><div><b>{fmt(g.res[r])}</b><i className={s.net[r] >= 0 ? 'good' : 'bad'}>{signed(s.net[r])}</i></div></div>
+          <div className="res" key={r} title={RES_META[r].name}><Icon n={r} size={24} /><div><em>{RES_META[r].name}</em><b>{fmt(g.res[r])}<i className={s.net[r] >= 0 ? 'good' : 'bad'}>{signed(s.net[r])}</i></b></div></div>
         ))}
-        <div className="res" title="People"><span>👥</span><div><b>{fmt(s.pop)}</b><i>/{s.cap}</i></div></div>
+        <div className="res" title="People"><Icon n="people" size={24} /><div><em>People</em><b>{fmt(s.pop)} / {s.cap}</b></div></div>
         <div className="grow" />
+        <button className={`raid ${Number.isFinite(raidIn) ? '' : 'calm'} ${raidIn < 45 ? 'soon' : ''}`} onClick={() => setPanel('goals')} title="Goals and raids">
+          <span>{Number.isFinite(raidIn) ? 'Next raid' : 'Time'}</span><b>{clock(Number.isFinite(raidIn) ? Math.max(0, raidIn) : g.t)}</b>
+        </button>
+        <div className="seg speed">
+          {[0, 1, 2].map((sp) => <button key={sp} aria-label={['Pause', 'Normal speed', 'Fast speed'][sp]} className={g.speed === sp ? 'on' : ''} onClick={() => act((gg) => { gg.speed = sp; })}><Icon n={['pause', 'play', 'fast'][sp]} size={20} /></button>)}
+        </div>
         <div className="seg nav">
           <button className={view === 'city' ? 'on' : ''} onClick={() => setView('city')}>City</button>
           <button className={view === 'map' ? 'on' : ''} onClick={() => setView('map')}>World</button>
         </div>
-        <button className={`raid ${raidIn < 60 ? 'soon' : ''}`} onClick={() => setPanel('goals')} title="Mission and raids">
-          <b>{clock(g.t)}</b><span>{Number.isFinite(raidIn) ? `💀 ${clock(Math.max(0, raidIn))}` : AGES[g.age]}</span>
-        </button>
-        <div className="seg speed">
-          {[0, 1, 2].map((sp) => <button key={sp} aria-label={['Pause', 'Normal speed', 'Fast speed'][sp]} className={g.speed === sp ? 'on' : ''} onClick={() => act((gg) => { gg.speed = sp; })}>{['❚❚', '▶', '▶▶'][sp]}</button>)}
-        </div>
       </header>
 
       <main className="main">
-        {view === 'city' ? <CityView g={g} /> : (
-          <MapView g={g} selCity={selCity} selArmy={selArmy} onSelCity={setSelCity} onSelArmy={setSelArmy} onEnterCity={() => setView('city')} onDiplomacy={() => setPanel('diplomacy')} />
-        )}
+        <div className="view" key={view}>
+          {view === 'city' ? <CityView g={g} /> : (
+            <MapView g={g} selCity={selCity} selArmy={selArmy} onSelCity={setSelCity} onSelArmy={setSelArmy} onEnterCity={() => setView('city')} onDiplomacy={() => setPanel('diplomacy')} />
+          )}
+        </div>
         {g.tut !== -3 && (
           <div className={`advisor ${goal ? 'goal' : ''}`}>
             <div>
@@ -129,7 +134,7 @@ export function App() {
               <b>{tip.title}</b>
               <span>{tip.hint}</span>
             </div>
-            <button aria-label="Hide advisor" onClick={() => act((gg) => { gg.tut = -3; })}>✕</button>
+            <button aria-label="Hide advisor" onClick={() => act((gg) => { gg.tut = -3; })}><Icon n="x" size={16} /></button>
           </div>
         )}
         <div className="toasts">{toasts.map((t) => <div key={t.id} className={`toast ${t.tone}`}>{t.text}</div>)}</div>
@@ -296,105 +301,190 @@ function skirmishSetup(siege = false): BattleSetup {
   };
 }
 
+/** Placeholder key art in the house style: a keep on a faceted cliff, gate lit from within. Replaced by painted art when supplied. */
+function TitleArt() {
+  if (ART.title) return <img src={`${import.meta.env.BASE_URL}art/title.webp`} alt="" />;
+  return (
+    <svg viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="ta-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0b1a24" /><stop offset="0.55" stopColor="#1d3c4c" /><stop offset="1" stopColor="#2f5562" /></linearGradient>
+        <radialGradient id="ta-glow" cx="50%" cy="50%" r="50%"><stop offset="0" stopColor="#ffdf9a" /><stop offset="0.5" stopColor="#f0a94a" stopOpacity="0.55" /><stop offset="1" stopColor="#f0a94a" stopOpacity="0" /></radialGradient>
+        <linearGradient id="ta-gate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#ffe9b0" /><stop offset="1" stopColor="#e39a3c" /></linearGradient>
+      </defs>
+      <rect width="1200" height="800" fill="url(#ta-sky)" />
+      <g fill="#16303c" opacity="0.8"><path d="M0 420 120 300 260 380 380 250 520 360 640 290 800 400 1200 330V800H0Z" /></g>
+      <g fill="#1a3a47" opacity="0.7"><path d="M0 520 180 430 330 480 470 410 620 470 760 440 1200 520V800H0Z" /></g>
+      {/* cliff */}
+      <path d="M300 800 380 610 470 560 560 430 690 380 1010 380 1120 470 1200 520V800Z" fill="#16262f" />
+      <path d="M380 610 470 560 500 640 430 700Z" fill="#22394a" /><path d="M470 560 560 430 600 520 500 640Z" fill="#2a4658" /><path d="M560 430 690 380 700 470 600 520Z" fill="#335466" />
+      <path d="M430 700 500 640 560 720 500 800 360 800Z" fill="#1b2f3c" /><path d="M500 640 600 520 660 610 560 720Z" fill="#243d4d" /><path d="M600 520 700 470 760 560 660 610Z" fill="#2c4a5c" />
+      <path d="M560 720 660 610 760 700 700 800 500 800Z" fill="#1f3543" /><path d="M660 610 760 560 880 640 760 700Z" fill="#27414f" /><path d="M760 700 880 640 1000 720 940 800 700 800Z" fill="#1a2c38" />
+      <path d="M1010 380 1120 470 1040 560 960 470Z" fill="#253f4e" /><path d="M1120 470 1200 520V690L1040 560Z" fill="#1d3340" /><path d="M880 640 1040 560 1200 690V800H940L1000 720Z" fill="#162731" />
+      {/* stair */}
+      <path d="M640 800 700 700 760 640 800 560 830 480 870 480 850 570 820 650 780 720 740 800Z" fill="#3a5564" /><path d="M700 700 760 640 790 660 735 722Z M800 560 830 480 858 492 832 574Z" fill="#4a6878" />
+      {/* keep */}
+      <path d="M700 380V250h50v-30h36v30h40V150h20v-22h22v22h26v-22h22v22h20v100h44v-34h34v34h46v130Z" fill="#24323d" />
+      <path d="M826 150h20v-22h22v22h26v-22h22v22h20v230H826Z" fill="#2d3e4a" /><path d="M936 150v230h-40V128h18v22Z" fill="#3a4e5b" />
+      <path d="M700 250h126v130H700Z" fill="#27353f" /><path d="M936 216h144v164H936Z" fill="#2a3a45" /><path d="M1036 216h44v164h-44Z" fill="#374a56" />
+      <path d="M860 90h44v38h-44Z" fill="#2d3e4a" /><path d="M882 90V44l40 14-40 14" fill="#1d5a8c" stroke="#0e2233" strokeWidth="2" />
+      {/* gate and light */}
+      <ellipse cx="882" cy="430" rx="190" ry="150" fill="url(#ta-glow)" opacity="0.75" />
+      <path d="M838 380V310a44 44 0 0 1 88 0v70Z" fill="url(#ta-gate)" /><path d="M838 380V310a44 44 0 0 1 88 0v70" fill="none" stroke="#18242c" strokeWidth="10" />
+      {/* banners */}
+      <g><path d="M770 262h40v96l-20 20-20-20Z" fill="#1d4f80" /><path d="M770 262h40v8h-40Z" fill="#cdb074" /><path d="M784 300v26h4v-12h4v12h4v-26h-3v6h-2v-6h-2v6h-2v-6Z" fill="#dcc189" /></g>
+      <g><path d="M952 262h40v96l-20 20-20-20Z" fill="#1d4f80" /><path d="M952 262h40v8h-40Z" fill="#cdb074" /><path d="M966 300v26h4v-12h4v12h4v-26h-3v6h-2v-6h-2v6h-2v-6Z" fill="#dcc189" /></g>
+      <g fill="#ffd98a" opacity="0.85"><rect x="720" y="300" width="6" height="12" /><rect x="1010" y="270" width="6" height="12" /><rect x="868" y="200" width="6" height="14" /><rect x="892" y="240" width="6" height="12" /></g>
+      <path d="M0 800V640l120-60 100 50 110-70 60 50-20 110-40 120Z" fill="#0d1a22" /><path d="M120 580 220 630 180 720 60 700Z" fill="#132530" />
+    </svg>
+  );
+}
+
+type Sheet = null | 'new' | 'legacy' | 'settings' | 'practice';
 function StartScreen({ onSkirmish, onBegin }: { onSkirmish: (siege: boolean) => void; onBegin: () => void }) {
   const [saves, setSaves] = useState(() => SLOTS.map((sl) => loadGame(sl)));
-  const [slot, setSlot] = useState<number | null>(() => (saves.every((x) => !x) ? SLOTS[0] : null));
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [, redraw] = useState(0);
   const L = loadLegacy();
+  const [slot, setSlot] = useState<number>(() => SLOTS[Math.max(0, saves.findIndex((x) => !x))]);
   const [race, setRace] = useState<RaceId>(L.first ?? 'human');
   const [map, setMap] = useState(MAPS[0].id);
   const [cls, setCls] = useState<HeroClass>('warlord');
   const lvl = raceLevel(L, race);
   const next = track(race).find((t) => t.lvl > lvl);
+  const latest = saves.filter((x): x is Game => !!x).sort((a, b) => b.t - a.t)[0];
+  const open = (sh: Sheet) => setSheet(sheet === sh ? null : sh);
+
+  const peoples = (
+    <div className="grid5">
+      {RACE_IDS.map((r) => {
+        const ok = raceOpen(L, r), lv = raceLevel(L, r);
+        const a = LEVEL_XP[lv - 1], b = LEVEL_XP[lv] ?? a;
+        return (
+          <button key={r} disabled={!ok} className={`pick ${race === r ? 'on' : ''}`} onClick={() => setRace(r)}>
+            <b style={{ color: RACES[r].color }}>{RACES[r].plural}</b>
+            {ok ? (
+              <>
+                <em>Level {lv}{lv >= MAX_LEVEL ? ' · max' : ''}</em>
+                <i className="xp"><u style={{ width: `${lv >= MAX_LEVEL ? 100 : ((L.xp[r] - a) / (b - a)) * 100}%`, background: RACES[r].color }} /></i>
+                <span>{RACES[r].perk}</span>
+              </>
+            ) : <span>{L.first === null ? 'Pick one of the three great peoples first.' : `Opens at ${RACE_WINS[r]} ${RACE_WINS[r] === 1 ? 'win' : 'wins'}.`}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+  const trackCard = (
+    <div className="card">
+      <span className="eyebrow">{RACES[race].plural} · level {lvl}</span>
+      <p className="hint">{heroSlots(lvl)} hero{heroSlots(lvl) > 1 ? 'es' : ''} · up to {RARITIES[maxRarity(lvl)].name.toLowerCase()} heroes{next ? ` · next at level ${next.lvl}: ${next.text}` : ' · everything unlocked'}</p>
+      <div className="track">{track(race).map((t) => <span key={t.lvl} className={t.lvl <= lvl ? 'got' : ''}>{t.lvl} · {t.text}</span>)}</div>
+    </div>
+  );
+
   return (
-    <div className="start">
-      <div className="start-in">
-        <span className="eyebrow">City-builder · conquest · real-time battles</span>
-        <h1>Citadels & Legions</h1>
-        <p className="lead">Build a city, break your rivals, and carry the glory into the next game. Every game you finish strengthens your people for good.</p>
-        <div className="grid3">
-          {SLOTS.map((sl, i) => {
-            const sv = saves[i];
-            return (
-              <div key={sl} className={`pick slot ${slot === sl ? 'on' : ''}`}>
-                <em>Save {sl}</em>
-                {sv ? (
-                  <>
-                    <b>{MAP[sv.mission].name}</b><span>{RACES[sv.race].plural} · {AGES[sv.age]} · {clock(sv.t)}</span>
-                    <button className="primary" onClick={() => { setGame(sv); onBegin(); }}>Continue</button>
-                    <button className="danger" onClick={() => { if (window.confirm(`Delete save ${sl}?`)) { clearSave(sl); setSaves(SLOTS.map((x) => loadGame(x))); } }}>Delete</button>
-                  </>
-                ) : (
-                  <>
-                    <b>Empty</b><span>Start a game here.</span>
-                    <button className={slot === sl ? 'on' : ''} onClick={() => setSlot(sl)}>New game</button>
-                  </>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        <h4>Your legacy · {L.wins} {L.wins === 1 ? 'win' : 'wins'} in {L.games} {L.games === 1 ? 'game' : 'games'}</h4>
-        <div className="grid5">
-          {RACE_IDS.map((r) => {
-            const open = raceOpen(L, r), lv = raceLevel(L, r);
-            const a = LEVEL_XP[lv - 1], b = LEVEL_XP[lv] ?? a;
-            return (
-              <button key={r} disabled={!open} className={`pick ${race === r ? 'on' : ''}`} onClick={() => setRace(r)}>
-                <b style={{ color: RACES[r].color }}>{RACES[r].plural}</b>
-                {open ? (
-                  <>
-                    <span>Level {lv}{lv >= MAX_LEVEL ? ' · max' : ''}</span>
-                    <i className="xp"><u style={{ width: `${lv >= MAX_LEVEL ? 100 : ((L.xp[r] - a) / (b - a)) * 100}%`, background: RACES[r].color }} /></i>
-                    <span>{RACES[r].perk}</span>
-                  </>
-                ) : <span>{L.first === null ? 'Choose one of the three great peoples first.' : `Unlocks at ${RACE_WINS[r]} ${RACE_WINS[r] === 1 ? 'win' : 'wins'}.`}</span>}
-              </button>
-            );
-          })}
-        </div>
-        {L.first === null && <p className="hint">Choose your first people. Win a game and the other two great peoples join you; dwarves and goblins come later.</p>}
-        <div className="card">
-          <span className="eyebrow">{RACES[race].plural} · level {lvl}</span>
-          <p className="hint">{heroSlots(lvl)} hero{heroSlots(lvl) > 1 ? 'es' : ''} · up to {RARITIES[maxRarity(lvl)].name.toLowerCase()} heroes{next ? ` · next at level ${next.lvl}: ${next.text}` : ' · everything unlocked'}</p>
-          <div className="track">{track(race).map((t) => <span key={t.lvl} className={t.lvl <= lvl ? 'got' : ''}>{t.lvl} · {t.text}</span>)}</div>
-        </div>
-
-        {slot !== null && (
+    <div className="title">
+      <div className="title-menu">
+        <div className="logo"><Icon n="crest" size={72} /><h1>Citadels<br />&amp; Legions</h1></div>
+        {latest ? (
           <>
-            <h4>Map</h4>
-            <div className="missions">
-              {MAPS.map((m) => {
-                const open = mapOpen(L, m), t = L.best[m.id];
-                return (
-                  <button key={m.id} disabled={!open} className={`pick ${map === m.id ? 'on' : ''}`} onClick={() => setMap(m.id)}>
-                    <em>{m.kind}{t ? ' · ✔' : ''}</em>
-                    <b>{m.name}</b>
-                    <span>{open ? m.brief : `Unlocks at ${m.wins} wins.`}</span>
-                    {open && <em>{m.cities.length} towns · worth ×{m.mult} legacy{t ? ` · best ${t} min` : ''}</em>}
-                  </button>
-                );
-              })}
-            </div>
-            <h4>Your hero</h4>
-            <div className="grid4">
-              {(Object.keys(HERO_CLASSES) as HeroClass[]).map((c) => (
-                <button key={c} className={`pick ${cls === c ? 'on' : ''}`} onClick={() => setCls(c)}>
-                  <b>{HERO_CLASSES[c].glyph} {HERO_CLASSES[c].name}</b><span>{HERO_CLASSES[c].desc}</span>
-                </button>
-              ))}
-            </div>
-            <button className="primary big wide" disabled={!raceOpen(L, race) || !mapOpen(L, MAP[map])} onClick={() => { const ng = newGame(map, race, cls, slot); saveGame(ng); setGame(ng); onBegin(); }}>Begin: {RACES[race].plural} on {MAP[map].name}</button>
+            <button className="primary cta" onClick={() => { setGame(latest); onBegin(); }}><span>Continue</span><Icon n="arrow" size={26} /></button>
+            <div className="cta-sub">{CITY_DEF[latest.home].name} · {MAP[latest.mission].name}</div>
+          </>
+        ) : (
+          <>
+            <button className="primary cta" onClick={() => setSheet('new')}><span>Begin</span><Icon n="arrow" size={26} /></button>
+            <div className="cta-sub">{L.first === null ? 'Choose your first people' : 'Start a new campaign'}</div>
           </>
         )}
-        <h4>Or just fight</h4>
-        <div className="grid2 wide">
-          <button className="big" onClick={() => onSkirmish(false)}>Open battle</button>
-          <button className="big" onClick={() => onSkirmish(true)}>Storm a walled city</button>
-        </div>
-        <InstallButton />
-        <p className="dim">Made for tablets and laptops.</p>
+        <button className={`tm ${sheet === 'new' ? 'on' : ''}`} onClick={() => open('new')}>New campaign</button>
+        <button className={`tm ${sheet === 'legacy' ? 'on' : ''}`} onClick={() => open('legacy')}>Legacy</button>
+        <button className={`tm ${sheet === 'practice' ? 'on' : ''}`} onClick={() => open('practice')}>Battle practice</button>
+        <button className={`tm rule ${sheet === 'settings' ? 'on' : ''}`} onClick={() => open('settings')}><Icon n="gear" size={22} />Settings</button>
+        <div className="title-foot"><InstallButton /><span className="dim">{L.wins} {L.wins === 1 ? 'win' : 'wins'} in {L.games} {L.games === 1 ? 'game' : 'games'} · made for tablets and laptops</span></div>
       </div>
+      <div className="title-art"><TitleArt /><div className="mist" /></div>
+
+      {sheet === 'new' && (
+        <div className="sheet" key="new">
+          <h2>New campaign</h2>
+          <h4>Save</h4>
+          <div className="grid3">
+            {SLOTS.map((sl, i) => {
+              const sv = saves[i];
+              return (
+                <div key={sl} className={`pick slot ${slot === sl ? 'on' : ''}`} onClick={() => setSlot(sl)}>
+                  <em>Save {sl}</em>
+                  {sv ? (
+                    <>
+                      <b>{MAP[sv.mission].name}</b><span>{RACES[sv.race].plural} · {AGES[sv.age]} · {clock(sv.t)}</span>
+                      <button onClick={() => { setGame(sv); onBegin(); }}>Continue</button>
+                      <button className="danger" onClick={() => { if (window.confirm(`Delete save ${sl}?`)) { clearSave(sl); setSaves(SLOTS.map((x) => loadGame(x))); } }}>Delete</button>
+                    </>
+                  ) : <><b>Empty</b><span>{slot === sl ? 'The new campaign goes here.' : 'Tap to use this slot.'}</span></>}
+                </div>
+              );
+            })}
+          </div>
+          <h4>Your people</h4>
+          {peoples}
+          {L.first === null && <p className="hint pad">Win a game and the other two great peoples join you. Dwarves and goblins come later.</p>}
+          <h4>Map</h4>
+          <div className="missions">
+            {MAPS.map((m) => {
+              const ok = mapOpen(L, m), t = L.best[m.id];
+              return (
+                <button key={m.id} disabled={!ok} className={`pick ${map === m.id ? 'on' : ''}`} onClick={() => setMap(m.id)}>
+                  <em>{m.kind}{t ? ' · won' : ''}</em>
+                  <b>{m.name}</b>
+                  <span>{ok ? m.brief : `Opens at ${m.wins} wins.`}</span>
+                  {ok && <em>{m.cities.length} towns · legacy ×{m.mult}{t ? ` · best ${t} min` : ''}</em>}
+                </button>
+              );
+            })}
+          </div>
+          <h4>Your hero</h4>
+          <div className="grid4">
+            {(Object.keys(HERO_CLASSES) as HeroClass[]).map((c) => (
+              <button key={c} className={`pick ${cls === c ? 'on' : ''}`} onClick={() => setCls(c)}>
+                <b>{HERO_CLASSES[c].name}</b><span>{HERO_CLASSES[c].desc}</span>
+              </button>
+            ))}
+          </div>
+          <h4>{RACES[race].plural} on {MAP[map].name}</h4>
+          <button className="primary big" disabled={!raceOpen(L, race) || !mapOpen(L, MAP[map])} onClick={() => { if (saves[SLOTS.indexOf(slot)] && !window.confirm(`Replace save ${slot}?`)) return; const ng = newGame(map, race, cls, slot); saveGame(ng); setGame(ng); onBegin(); }}>Begin the campaign<Icon n="arrow" /></button>
+        </div>
+      )}
+      {sheet === 'legacy' && (
+        <div className="sheet" key="legacy">
+          <h2>Legacy</h2>
+          <p className="hint">Every finished game strengthens the people you played, for good.</p>
+          <h4>{L.wins} {L.wins === 1 ? 'win' : 'wins'} in {L.games} {L.games === 1 ? 'game' : 'games'}</h4>
+          {peoples}
+          <h4>{RACES[race].plural}</h4>
+          {trackCard}
+          <h4>Maps</h4>
+          <div className="track">{MAPS.map((m) => <span key={m.id} className={mapOpen(L, m) ? 'got' : ''}>{m.kind} · {m.name}{mapOpen(L, m) ? '' : ` · ${m.wins} wins`}</span>)}</div>
+        </div>
+      )}
+      {sheet === 'practice' && (
+        <div className="sheet" key="practice">
+          <h2>Battle practice</h2>
+          <p className="hint">A single battle with a ready-made army. Nothing is saved and no legacy is earned.</p>
+          <h4>Choose a field</h4>
+          <div className="grid2">
+            <button className="pick" onClick={() => onSkirmish(false)}><b>Open battle</b><span>Two full armies meet in the field.</span></button>
+            <button className="pick" onClick={() => onSkirmish(true)}><b>Storm a walled city</b><span>Break the gate, then the guards.</span></button>
+          </div>
+        </div>
+      )}
+      {sheet === 'settings' && (
+        <div className="sheet" key="settings">
+          <h2>Settings</h2>
+          <h4>Sound and display</h4>
+          <SettingsRows onChange={() => redraw((n) => n + 1)} />
+        </div>
+      )}
     </div>
   );
 }

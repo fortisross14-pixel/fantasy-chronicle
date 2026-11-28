@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Icon } from './Icon';
 
 /** Drag to pan, pinch or wheel to zoom. Content has a fixed pixel size. */
 export function PanZoom({ w, h, fx, fy, children }: { w: number; h: number; fx: number; fy: number; children: ReactNode }) {
@@ -80,8 +81,8 @@ export function PanZoom({ w, h, fx, fy, children }: { w: number; h: number; fx: 
     <div ref={outer} className="panzoom">
       <div ref={inner} className="panzoom-inner" style={{ width: w, height: h }}>{children}</div>
       <div className="b-cam" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
-        <button aria-label="Zoom in" onClick={() => zoom.current(1.3)}>＋</button>
-        <button aria-label="Zoom out" onClick={() => zoom.current(1 / 1.3)}>−</button>
+        <button aria-label="Zoom in" onClick={() => zoom.current(1.3)}><Icon n="plus" size={18} /></button>
+        <button aria-label="Zoom out" onClick={() => zoom.current(1 / 1.3)}><Icon n="minus" size={18} /></button>
       </div>
     </div>
   );
