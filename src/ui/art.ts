@@ -17,6 +17,8 @@ export const ART = {
   victory: false,
   defeat: false,
   sheets: [] as Sheet[],
+  /** Single icons cut from the supplied grids, in public/art/icons/<id>.webp. */
+  icons: new Set<string>(["academy", "arena", "bakery", "bank", "banner", "barracks", "blackguard", "blackmarket", "bladedancers", "bloodarena", "brutes", "burrow", "chest", "chieftain", "citadel", "cottage", "crown", "deepvault", "eldertree", "farm", "firepots", "footmen", "forge", "golems", "granary", "grandtemple", "greatforge", "grove", "guildhall", "halberdiers", "hammerers", "hero_archmage", "hero_paladin", "hero_ranger", "hero_warlord", "hunter", "ironbreakers", "knights", "library", "logs", "longhouse", "lumber", "magetower", "market", "militia", "mill", "mine", "monument", "moonwell", "paladins", "quarry", "rabble", "range", "rangers", "runesmith", "scrapyard", "shield", "slingers", "smelter", "spearmen", "stables", "starbows", "stonehall", "stones", "swords", "tavern", "temple", "thunderers", "towerguard", "townhall", "treants", "treehouse", "trolls", "walls", "wardrums", "wargs", "warpens", "watchtower", "well", "wolfriders"]),
 };
 
 /** Where an icon sits in a supplied grid, if it has been supplied. */

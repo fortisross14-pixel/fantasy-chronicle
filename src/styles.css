@@ -298,3 +298,5 @@ button.plain::before { display: none; }
 .map-art:not(.painted) { filter: saturate(1.12) contrast(1.06) brightness(0.9); }
 .thumb.sprite { display: block; background-repeat: no-repeat; }
 .banner { width: calc(100% + 52px); margin: -28px -26px 4px; aspect-ratio: 16 / 9; object-fit: cover; display: block; max-width: none; }
+.ucard .ug { margin: -2px 0 -2px -2px; }
+.thumb { object-fit: contain; }

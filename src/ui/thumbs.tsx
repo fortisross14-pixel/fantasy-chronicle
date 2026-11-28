@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { soldierMaterial, soldierModel } from '../battle/models';
 import { buildingModel } from '../city/buildings';
 import { BUILDING, PLAYER_COLOR } from '../game/data';
-import { sprite } from './art';
+import { ART, sprite } from './art';
 import { lowPolyMat } from './three-util';
 
 let renderer: THREE.WebGLRenderer | null = null;
@@ -65,7 +65,9 @@ export function unitThumb(unit: string): string {
 }
 
 export function Thumb({ b, u, size = 56 }: { b?: string; u?: string; size?: number }) {
-  const sp = sprite(b ?? u ?? '');
+  const id = b ?? u ?? '';
+  if (ART.icons.has(id)) return <img className="thumb" src={`${import.meta.env.BASE_URL}art/icons/${id}.webp`} width={size} height={size} alt="" draggable={false} loading="lazy" />;
+  const sp = sprite(id);
   if (sp) return <span className="thumb sprite" style={{ width: size, height: size, backgroundImage: `url(${sp.url})`, backgroundSize: sp.size, backgroundPosition: sp.pos }} />;
   const src = b ? buildingThumb(b) : u ? unitThumb(u) : '';
   return src ? <img className="thumb" src={src} width={size} height={size} alt="" draggable={false} /> : <span className="thumb none" style={{ width: size, height: size }} />;

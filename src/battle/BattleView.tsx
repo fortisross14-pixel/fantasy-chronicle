@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../ui/Icon';
+import { Thumb } from '../ui/thumbs';
 import { ABILITIES, HERO_CLASSES } from '../game/data';
 import type { BattleOutcome } from '../game/state';
 import { reducedMotion, setMode, settings, sfx, type Sfx } from '../ui/audio';
@@ -215,7 +216,7 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
                   else { if (sel.length === 1 && sel[0] === u.id) rendRef.current?.focus(u); setSel([u.id]); }
                 }}
               >
-                <span className="ug"><Icon n={u.isHero ? 'hero' : u.kind === 'sword' ? 'army' : u.kind === 'spear' ? 'spear' : u.kind === 'bow' ? 'bow' : 'horse'} size={20} /></span>
+                <span className="ug"><Thumb u={u.isHero && u.hero ? `hero_${u.hero.cls}` : u.src?.unit} size={34} /></span>
                 <span className="un">{u.name}</span>
                 <span className="um">{u.isHero ? `${Math.ceil(k * 100)}%` : u.men}</span>
                 <span className="uhp"><i style={{ width: `${k * 100}%` }} /></span>

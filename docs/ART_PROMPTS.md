@@ -51,6 +51,10 @@ Use this wording, then the list. Ask for a square picture.
 9. arena with red banners and spikes · 10. vault door set in a mountainside · 11. huge forge with three chimneys · 12. scrap yard with piles of junk
 13. shady market of tents and lanterns · 14. pile of logs · 15. stack of stone blocks · 16. treasure chest
 
+## Status
+
+The five icon grids are in: 80 icons cut out to `public/art/icons/`. Still missing: the four scenes (title, map, victory, defeat).
+
 ## Sending them back
 
 Attach the pictures in a message, in any size. Grids rarely come out in exactly the order asked for, so I check each cell and match it to the right unit or building before switching it on. If a grid comes out with the wrong number of cells, send it anyway and I will use what is there.
