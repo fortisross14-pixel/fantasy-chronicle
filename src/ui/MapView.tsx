@@ -156,7 +156,7 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
       <div className="map-stage">
         <div className="map-title">{MAP[g.mission].name}</div>
         <PanZoom w={MAP_W} h={MAP_H} fx={home.x} fy={home.y}>
-        {ART.maps.includes(g.mission) ? <img className="map-art painted" src={`${import.meta.env.BASE_URL}art/maps/${g.mission}.webp`} alt="" draggable={false} /> : <MapArt on={Object.keys(g.cities).join(',')} />}
+        {ART.map ? <img className="map-art painted" src={`${import.meta.env.BASE_URL}art/map.webp`} alt="" draggable={false} /> : <MapArt on={Object.keys(g.cities).join(',')} />}
         <svg className="map-live" viewBox={`0 0 ${MAP_W} ${MAP_H}`} preserveAspectRatio="none" onClick={() => { onSelCity(null); onSelArmy(null); setSelLair(null); }}>
           {army && army.path.length > 0 && <path d={`M${armyPos(army).x},${armyPos(army).y} L${army.path.map((c) => `${CITY_DEF[c].x},${CITY_DEF[c].y}`).join(' L')}`} fill="none" stroke="#f3ead6" strokeWidth="5" strokeDasharray="2 12" strokeLinecap="round" className="march" />}
           {lairs.map((l) => {

@@ -154,6 +154,7 @@ export function App() {
       {g.over && !g.report && (
         <div className="modal">
           <div className="b-card">
+            {(g.over === 'won' ? ART.victory : ART.defeat) && <img className="banner" src={`${import.meta.env.BASE_URL}art/${g.over === 'won' ? 'victory' : 'defeat'}.webp`} alt="" />}
             <h2 className={g.over === 'won' ? 'good' : 'bad'}>{g.over === 'won' ? `${m.name} is yours` : 'Your realm has fallen'}</h2>
             <p>{g.over === 'won' ? `Every rival is broken after ${clock(g.t)}.` : `You held out for ${clock(g.t)}.`}</p>
             {g.reward && (

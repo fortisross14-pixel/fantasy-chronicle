@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { soldierMaterial, soldierModel } from '../battle/models';
 import { buildingModel } from '../city/buildings';
 import { BUILDING, PLAYER_COLOR } from '../game/data';
-import { ART } from './art';
+import { sprite } from './art';
 import { lowPolyMat } from './three-util';
 
 let renderer: THREE.WebGLRenderer | null = null;
@@ -45,7 +45,6 @@ function shot(key: string, make: (scene: THREE.Scene) => THREE.Object3D, yaw: nu
 }
 
 export function buildingThumb(def: string): string {
-  if (ART.buildings.includes(def)) return `${import.meta.env.BASE_URL}art/buildings/${def}.webp`;
   const d = BUILDING[def];
   return shot(`b:${def}`, () => {
     const m = new THREE.Mesh(buildingModel(d?.model ?? def), Object.assign(lowPolyMat(), { side: THREE.DoubleSide }));
@@ -55,7 +54,6 @@ export function buildingThumb(def: string): string {
 }
 
 export function unitThumb(unit: string): string {
-  if (ART.units.includes(unit)) return `${import.meta.env.BASE_URL}art/units/${unit}.webp`;
   return shot(`u:${unit}`, () => {
     const geo = soldierModel(unit).clone();
     geo.setAttribute('iAnim', new THREE.InstancedBufferAttribute(new Float32Array(2), 2));
@@ -67,6 +65,8 @@ export function unitThumb(unit: string): string {
 }
 
 export function Thumb({ b, u, size = 56 }: { b?: string; u?: string; size?: number }) {
+  const sp = sprite(b ?? u ?? '');
+  if (sp) return <span className="thumb sprite" style={{ width: size, height: size, backgroundImage: `url(${sp.url})`, backgroundSize: sp.size, backgroundPosition: sp.pos }} />;
   const src = b ? buildingThumb(b) : u ? unitThumb(u) : '';
   return src ? <img className="thumb" src={src} width={size} height={size} alt="" draggable={false} /> : <span className="thumb none" style={{ width: size, height: size }} />;
 }
