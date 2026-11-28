@@ -51,3 +51,4 @@ export type IconName = keyof typeof P;
 export function Icon({ n, size = 20 }: { n: string; size?: number }) {
   return <svg className="ico" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fillRule="evenodd" d={P[n] ?? P.shield} /></svg>;
 }
+export const ICON_PATH = P;

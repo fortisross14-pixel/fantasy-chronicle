@@ -2,7 +2,7 @@
 // savage raids on a timer, rival nations, tributary cities and mission goals.
 import {
   ARMY_CAP, BUILDING, BUILDINGS, CITIES, CITY_DEF, FACTION, FACTIONS, GATE, GRID_H, GRID_W, HERO_CLASSES, HERO_NAMES, ITEM_NOUN, ITEM_PREFIX,
-  FORKS, HABITS, LAIRS, MAP, MAX_REGS, RELICS, NEIGHBOURS, RACES, RACE_IDS, RAID_UNITS, RARITIES, RES, SUPPLY_POP, TECH, TIER_COST, TIER_TECH, UNIT, UNITS, ownerName,
+  FORKS, FOUND_COST, HABITS, LAIRS, MAP, MAX_REGS, POST_BUILDINGS, RELICS, SETTLERS, SITES, SITE_KIND, isSite, NEIGHBOURS, RACES, RACE_IDS, RAID_UNITS, RARITIES, RES, SUPPLY_POP, TECH, TIER_COST, TIER_TECH, UNIT, UNITS, ownerName,
   type Cost, type HeroClass, type RaceId, type Res,
 } from './data';
 import { award, heroSlots, loadLegacy, maxRarity, raceLevel, type Reward } from './legacy';
@@ -20,7 +20,9 @@ export interface Army {
 export interface Bld { id: number; def: string; x: number; y: number; w: number; h: number; pop: number }
 /** `occ`: 0 empty, -1 road, otherwise a building id. */
 export interface Town { occ: number[]; bl: Bld[] }
-export interface City { id: string; owner: string; garrison: Regiment[] }
+/** An outpost on a claimed site: the buildings on its plots and the villagers living there. */
+export interface Post { b: string[]; pop: number }
+export interface City { id: string; owner: string; garrison: Regiment[]; post?: Post }
 export interface FactionState { id: string; gold: number; war: boolean; truceUntil: number; alive: boolean; respawn: number; rest: number; rel: number; trade: boolean; ally: boolean; asked: number; passive: boolean; absent: boolean; team: number }
 export interface Lair { id: string; alive: boolean; guards: Regiment[]; regrow?: number }
 /** `stage`: 'field' = their army meets you outside the walls; 'walls' = the guards remain. */
@@ -51,7 +53,7 @@ export interface Game {
 }
 
 const SAVE_KEY = 'citadels-legions-slot-';
-const SAVE_V = 5;
+const SAVE_V = 6;
 export const SLOTS = [1, 2, 3];
 export const DAY_SECONDS = 4;
 const DM = DAY_SECONDS / 60; // minutes per strategic tick
@@ -89,6 +91,9 @@ export function regPower(r: Regiment): number {
 }
 export const regsPower = (regs: Regiment[]) => regs.reduce((s, r) => s + regPower(r), 0);
 export const armyPower = (a: Army) => regsPower(a.regs) * (a.hero.wounded > 0 ? 1 : 1 + 0.03 * (a.hero.level + heroStat(a.hero, 'command')));
+/** Towns only (not claimed land). */
+export const townsOf = (g: Game, owner: string) => Object.values(g.cities).filter((c) => c.owner === owner && !isSite(c.id));
+export const sitesOf = (g: Game, owner: string) => Object.values(g.cities).filter((c) => c.owner === owner && isSite(c.id));
 /** Roads out of a city, on this map. */
 export const nb = (g: Game, id: string) => NEIGHBOURS[id].filter((n) => g.cities[n]);
 export function armiesAt(g: Game, cityId: string, owner?: string): Army[] {
@@ -219,6 +224,8 @@ export interface Stats {
   /** Net change per minute. Processed goods assume their inputs are in stock. */
   net: Record<Res, number>; tax: number; upkeep: number; eat: number;
   farms: number; milled: number; baked: number;
+  /** Gold a minute spent keeping outposts, and how many are cut off from the capital. */
+  landUpkeep: number; landCut: number;
 }
 const TAX_MULT = [0.6, 1, 1.5];
 const TAX_APPEAL = [0.15, 0, -0.2];
@@ -257,7 +264,7 @@ export function armyCap(g: Game): number {
 }
 export function tradeIncome(g: Game): number {
   let n = 0;
-  for (const f of Object.values(g.factions)) if (f.trade && f.alive) n += 10 + 4 * Object.values(g.cities).filter((c) => c.owner === f.id).length;
+  for (const f of Object.values(g.factions)) if (f.trade && f.alive) n += 10 + 4 * townsOf(g, f.id).length;
   return n;
 }
 
@@ -266,7 +273,7 @@ export function stats(g: Game): Stats {
   for (const r of RACE_IDS) races[r] = { pop: 0, cap: 0, appeal: 0, wish: '' };
   const net = {} as Record<Res, number>;
   for (const r of RES) net[r] = 0;
-  const s: Stats = { races, pop: 0, cap: 0, jobs: 0, workers: 0, eff: 1, unlinked: 0, effFood: 1, effWork: 1, effTown: 1, jobsBy: { food: 0, industry: 0, town: 0 }, net, tax: 0, upkeep: 0, eat: 0, farms: 0, milled: 0, baked: 0 };
+  const s: Stats = { races, pop: 0, cap: 0, jobs: 0, workers: 0, eff: 1, unlinked: 0, effFood: 1, effWork: 1, effTown: 1, jobsBy: { food: 0, industry: 0, town: 0 }, net, tax: 0, upkeep: 0, eat: 0, farms: 0, milled: 0, baked: 0, landUpkeep: 0, landCut: 0 };
   const { ok } = links(g.town);
   const missing: Record<RaceId, Record<string, number>> = { human: {}, elf: {}, dwarf: {}, orc: {}, goblin: {} };
   const cut: Record<RaceId, boolean> = { human: false, elf: false, dwarf: false, orc: false, goblin: false };
@@ -346,12 +353,22 @@ export function stats(g: Game): Stats {
   if (n.granary) s.eat *= 0.8;
   if (has(g, 'grainstores')) s.eat *= 0.85;
   net.food -= s.eat;
-  // tribute from cities you hold
+  // tribute from towns you hold, and the work of your land
+  const linked = supplied(g);
+  s.landUpkeep = 0; s.landCut = 0;
   for (const c of Object.values(g.cities)) {
     if (c.owner !== 'player' || c.id === g.home) continue;
+    if (isSite(c.id)) {
+      s.landUpkeep += (c.post?.b.length ?? 0) * 1;
+      if (!linked.has(c.id)) { s.landCut++; continue; }
+      const y = siteYield(g, c);
+      net[y.res] += y.amount;
+      continue;
+    }
     const tr = CITY_DEF[c.id].tribute;
     for (const r of RES) net[r] += tr[r] ?? 0;
   }
+  net.gold -= s.landUpkeep;
   return s;
 }
 
@@ -598,9 +615,115 @@ export function travelSecs(g: Game, army: Army, dest: string): number {
   return (len / marchSpeed(army)) * DAY_SECONDS;
 }
 
+// ---------- land ----------
+
+export const postSlots = (g: Game) => (g.age >= 3 ? 6 : 4);
+/** Nodes joined to the capital by an unbroken chain of your own towns and land. */
+export function supplied(g: Game): Set<string> {
+  const seen = new Set([g.home]), q = [g.home];
+  while (q.length) for (const n of nb(g, q.shift()!)) if (!seen.has(n) && g.cities[n].owner === 'player') { seen.add(n); q.push(n); }
+  return seen;
+}
+export function siteYield(g: Game, c: City): { res: Res; amount: number; staffed: number; workers: number; gatherers: number } {
+  const k = SITE_KIND[CITY_DEF[c.id].site!];
+  const gatherers = c.post?.b.filter((x) => x === 'gatherer').length ?? 0;
+  const workers = Math.floor(c.post?.pop ?? 0);
+  const staffed = gatherers ? Math.min(1, workers / (6 * gatherers)) : 0;
+  return { res: k.res, amount: gatherers * k.out * staffed, staffed, workers, gatherers };
+}
+export const postCap = (c: City) => 6 * (c.post?.b.filter((x) => x === 'house').length ?? 0);
+/** Whether a free site can be settled from here without an army: unguarded, and next to land or a town you hold. */
+export function foundBlock(g: Game, id: string): string | null {
+  const c = g.cities[id];
+  if (!c || !isSite(id)) return 'Not land that can be claimed';
+  if (c.owner !== 'neutral') return c.owner === 'player' ? 'Already yours' : `Held by ${ownerName(c.owner)}`;
+  if (c.garrison.length) return 'Guarded: march an army there';
+  if (!nb(g, id).some((n) => g.cities[n].owner === 'player') && !armiesAt(g, id, 'player').length) return 'Must border a town or land you hold';
+  if (racePop(g, null) < 24) return `Needs ${SETTLERS} settlers to spare (at least 24 people in the city)`;
+  const short = canPay(g, FOUND_COST);
+  return short ? `Not enough ${short}` : null;
+}
+/** Send settlers out: the site becomes yours with one house. */
+export function foundOutpost(g: Game, id: string): string | null {
+  const e = foundBlock(g, id);
+  if (e) return e;
+  pay(g, FOUND_COST);
+  takePop(g, SETTLERS);
+  const c = g.cities[id];
+  c.owner = 'player'; c.garrison = []; c.post = { b: ['house'], pop: SETTLERS };
+  mark(g, 'land');
+  say(g, `Settlers found an outpost at ${CITY_DEF[id].name}.`, 'good');
+  return null;
+}
+export function postBuildBlock(g: Game, id: string, what: string): string | null {
+  const c = g.cities[id];
+  if (!c || c.owner !== 'player' || !c.post) return 'Not your outpost';
+  if (c.post.b.length >= postSlots(g)) return g.age >= 3 ? 'Every plot is used' : 'Every plot is used (more in the Kingdom age)';
+  if ((what === 'palisade' || what === 'tower') && c.post.b.includes(what)) return 'Already built';
+  const short = canPay(g, POST_BUILDINGS[what].cost);
+  return short ? `Not enough ${short}` : null;
+}
+export function postBuild(g: Game, id: string, what: string): string | null {
+  const e = postBuildBlock(g, id, what);
+  if (e) return e;
+  pay(g, POST_BUILDINGS[what].cost);
+  g.cities[id].post!.b.push(what);
+  mark(g, 'postbuild');
+  return null;
+}
+export function postRemove(g: Game, id: string, i: number) {
+  const c = g.cities[id];
+  if (!c?.post || c.owner !== 'player') return;
+  c.post.b.splice(i, 1);
+  c.post.pop = Math.min(c.post.pop, postCap(c));
+}
+function takePop(g: Game, n: number) {
+  const homes = g.town.bl.filter((b) => BUILDING[b.def].house && b.pop > 0);
+  const total = homes.reduce((a, b) => a + b.pop, 0);
+  if (!total) return;
+  for (const b of homes) b.pop = Math.max(0, b.pop - (b.pop / total) * n);
+}
+/** Leave one regiment of an army to guard where it stands, or take one back. */
+export function stationReg(g: Game, army: Army, r: Regiment): string | null {
+  const c = g.cities[army.at];
+  if (!c || c.owner !== 'player' || army.path.length) return 'The army must stand in a place you hold';
+  if (c.garrison.length >= 4) return 'At most four regiments guard one place';
+  return transfer(army.regs, c.garrison, r) ? null : 'Could not move it';
+}
+export function unstationReg(g: Game, army: Army, r: Regiment): string | null {
+  const c = g.cities[army.at];
+  if (!c || army.path.length) return 'The army must stand there';
+  return transfer(c.garrison, army.regs, r) ? null : 'The army is full';
+}
+/** How exposed a place is: the strongest hostile force within two roads, against what defends it. */
+export function exposure(g: Game, id: string): { level: 'safe' | 'watch' | 'danger'; threat: number; guard: number; who: string } {
+  const guard = defencePower(g, id);
+  const near = new Set([id]);
+  let ring = [id];
+  for (let i = 0; i < 2; i++) { const nx: string[] = []; for (const r of ring) for (const n of nb(g, r)) if (!near.has(n)) { near.add(n); nx.push(n); } ring = nx; }
+  let threat = 0, who = '';
+  for (const a of g.armies) {
+    if (a.owner === 'player' || !near.has(a.at)) continue;
+    const f = g.factions[a.owner];
+    if (f && (f.team === 0 || !f.war)) continue;
+    const pw = armyPower(a);
+    if (pw > threat) { threat = pw; who = ownerName(a.owner); }
+  }
+  const H = CITY_DEF[id];
+  const lairNear = Object.values(g.lairs).some((l) => l.alive && (() => { const L = LAIRS.find((x) => x.id === l.id)!; return Math.hypot(L.x - H.x, L.y - H.y) < 420; })());
+  if (lairNear && Number.isFinite(g.raid.next) && g.raid.next - g.t < 180) {
+    const rp = regsPower(g.raid.plan.map((u) => ({ id: 0, unit: u, men: UNIT[u].men, xp: 0, wt: 0, at: 0 })));
+    if (rp > threat) { threat = rp; who = 'Raiders'; }
+  }
+  const level = threat === 0 ? 'safe' : guard >= threat * 1.1 ? 'watch' : 'danger';
+  return { level, threat, guard, who };
+}
+
 // ---------- defence ----------
 
 export function cityHasWalls(g: Game, city: City): boolean {
+  if (city.post) return city.post.b.includes('palisade');
+  if (isSite(city.id)) return false;
   if (city.owner === 'player') return city.id === g.home && countOf(g.town, 'walls') > 0;
   return FACTIONS.some((f) => f.id === city.owner);
 }
@@ -614,6 +737,7 @@ export function defenders(g: Game, cityId: string): { regs: Regiment[]; hero: He
     const towers = g.town.bl.filter((b) => (b.def === 'watchtower' || b.def === 'citadel') && ok.has(b.id));
     for (const b of towers) for (let i = 0; i < (b.def === 'citadel' ? 2 : 1); i++) regs.push({ id: -b.id * 2 - i, unit: 'towerguard', men: UNIT.towerguard.men, xp: 0, wt: has(g, 'masonry') ? 1 : 0, at: 0 });
   }
+  if (city.post?.b.includes('tower')) regs.push({ id: -1000 - city.id.length, unit: 'towerguard', men: UNIT.towerguard.men, xp: 0, wt: has(g, 'masonry') ? 1 : 0, at: 0 });
   const heroes = arms.map((a) => a.hero).filter((h) => h.wounded <= 0).sort((a, b) => b.level - a.level);
   return { regs, hero: heroes[0] ?? null };
 }
@@ -669,6 +793,10 @@ export function newGame(mapId: string, race: RaceId, heroCls: HeroClass, slot = 
       for (let i = 0; i < 4; i++) city.garrison.push(mkReg(g, f.units[i % f.units.length]));
       g.armies.push({ id: g.nextId++, owner, hero: mkHero(g, f.heroClass, f.heroName, 2), regs: [0, 1, 2].map((i) => mkReg(g, f.units[i % f.units.length])), at: id, path: [], prog: 0 });
     }
+  }
+  for (const st of SITES) {
+    if (!NEIGHBOURS[st.id].some((n) => m.cities.includes(n))) continue;
+    g.cities[st.id] = { id: st.id, owner: 'neutral', garrison: [] };
   }
   const H = CITY_DEF[home];
   const near = [...LAIRS].sort((a, b) => Math.hypot(a.x - H.x, a.y - H.y) - Math.hypot(b.x - H.x, b.y - H.y)).slice(0, m.lairs);
@@ -735,6 +863,7 @@ function migrate(g: Game, slot: number): Game | null {
     g.rev = 0;
     g.v = 5;
   }
+  if (g.v === 5) g.v = 6; // land arrived in v6; older maps simply have none
   if (g.v !== SAVE_V) return null;
   g.slot = slot;
   if (g.raid.next === null) g.raid.next = Infinity; // JSON cannot store Infinity
@@ -756,7 +885,7 @@ export function clearSave(slot: number) { try { localStorage.removeItem(SAVE_KEY
 export function goals(g: Game): { text: string; done: boolean }[] {
   const m = MAP[g.mission];
   const out = m.enemies.map((f) => ({ text: `Break the ${FACTION[f].name}`, done: !g.factions[f].alive }));
-  const mine = Object.values(g.cities).filter((c) => c.owner === 'player').length, total = m.cities.length - m.allies.length;
+  const mine = townsOf(g, 'player').length, total = m.cities.length - m.allies.length;
   if (m.keepAlly) for (const a of m.allies) out.push({ text: `Keep the ${FACTION[a].name} alive`, done: g.factions[a].alive });
   out.push({ text: `${m.bonus.name}: ${m.bonus.text} (+${m.bonus.xp} legacy)`, done: bonusDone(g) });
   out.push({ text: `Hold every town (${mine} / ${total})`, done: mine >= total });
@@ -777,7 +906,7 @@ export function bonusDone(g: Game): boolean {
 }
 function finishGame(g: Game, won: boolean) {
   g.over = won ? 'won' : 'lost';
-  const mine = Object.values(g.cities).filter((c) => c.owner === 'player').length;
+  const mine = townsOf(g, 'player').length;
   const m = MAP[g.mission];
   g.reward = award(g.race, m, won, mine, g.t / 60, won && bonusDone(g) ? m.bonus.xp : 0);
   saveGame(g);
@@ -823,6 +952,12 @@ export function advice(g: Game): { title: string; hint: string } {
   if (s.net.wood < 12) return { title: 'Wood is short', hint: 'Build another Lumber Camp.' };
   if (!g.research && g.age < 4 && !researchBlock(g, `age${g.age + 1}`)) return { title: 'Ready for the next age', hint: 'Tap the Town Hall and advance.' };
   if (s.pop > s.cap * 0.9) return { title: 'Homes are full', hint: 'Build more homes to grow.' };
+  const weak = sitesOf(g, 'player').find((c) => exposure(g, c.id).level === 'danger');
+  if (weak) return { title: `${CITY_DEF[weak.id].name} is exposed`, hint: 'Station a regiment there, build a palisade, or accept the risk.' };
+  if (s.landCut) return { title: 'Land cut off', hint: `${s.landCut} outpost${s.landCut > 1 ? 's are' : ' is'} not linked to your capital and sends nothing.` };
+  const idle = sitesOf(g, 'player').find((c) => c.post && !c.post.b.includes('gatherer'));
+  if (idle) return { title: `Put ${CITY_DEF[idle.id].name} to work`, hint: `Build a ${SITE_KIND[CITY_DEF[idle.id].site!].gatherer.toLowerCase()} there.` };
+  if (g.t > 240 && !g.done.land && !sitesOf(g, 'player').length) return { title: 'Claim land', hint: 'World map → a resource site next to your town → Found outpost.' };
   if (g.stash.length) return { title: 'Unused treasure', hint: 'Equip looted items on a hero in the Army tab.' };
   if (!g.research) return { title: 'Nothing is being researched', hint: 'Tap a building to see what it can teach.' };
   const next = goals(g).find((x) => !x.done);
@@ -876,7 +1011,7 @@ export function demandTribute(g: Game, fid: string): string | null {
   if (g.day < f.asked) return 'You asked too recently';
   f.asked = g.day + 120;
   if (playerPower(g) > factionPower(g, fid) * 1.5) {
-    const gold = 80 + 40 * Object.values(g.cities).filter((c) => c.owner === fid).length;
+    const gold = 80 + 40 * townsOf(g, fid).length;
     g.res.gold += gold;
     f.rel = Math.max(-100, f.rel - 25);
     say(g, `The ${FACTION[fid].name} pays ${gold} gold in tribute.`, 'good');
@@ -886,7 +1021,7 @@ export function demandTribute(g: Game, fid: string): string | null {
   return 'They laugh. Your armies do not frighten them.';
 }
 export function declareWarOn(g: Game, fid: string) { if (g.factions[fid].team !== 0) declareWar(g, fid, true); }
-export function peaceCost(g: Game, fid: string): number { return 150 + Object.values(g.cities).filter((c) => c.owner === fid).length * 80 + Math.floor(g.t / 20); }
+export function peaceCost(g: Game, fid: string): number { return 150 + townsOf(g, fid).length * 80 + Math.floor(g.t / 20); }
 export function suePeace(g: Game, fid: string): string | null {
   const f = g.factions[fid], cost = peaceCost(g, fid);
   if (MAP[g.mission].allies.length) return 'In this war there are no truces';
@@ -914,15 +1049,24 @@ function giveXp(g: Game, h: Hero, xp: number) {
 function captureCity(g: Game, city: City, owner: string) {
   const old = city.owner;
   city.owner = owner;
-  city.garrison = owner === 'player' ? [mkReg(g, 'militia'), mkReg(g, 'militia'), ...(has(g, 'roadforts') ? [mkReg(g, 'militia'), mkReg(g, 'militia')] : [])] : [];
+  const land = isSite(city.id);
+  city.garrison = owner === 'player' && !land ? [mkReg(g, 'militia'), mkReg(g, 'militia'), ...(has(g, 'roadforts') ? [mkReg(g, 'militia'), mkReg(g, 'militia')] : [])] : [];
+  if (land) {
+    // land changes hands with its villagers scattered; buildings stand
+    city.post = { b: city.post?.b ?? (owner === 'player' ? [] : ['house', 'gatherer']), pop: owner === 'player' ? 0 : 6 };
+    if (old === 'player') say(g, `${CITY_DEF[city.id].name} is lost to ${ownerName(owner)}.`, 'bad');
+    else if (owner === 'player') say(g, `${CITY_DEF[city.id].name} is yours. Build houses and a ${SITE_KIND[CITY_DEF[city.id].site!].gatherer.toLowerCase()} there.`, 'good');
+    return;
+  }
   if (owner === 'player' && city.id === 'ashford' && g.t < 900) mark(g, 'toll');
   if (owner === 'player') openingTown(g, city.id);
   if (owner === 'player') say(g, `${CITY_DEF[city.id].name} now sends you ${costText(CITY_DEF[city.id].tribute)} a minute.`, 'good');
   const f = g.factions[old];
-  if (f && !Object.values(g.cities).some((c) => c.owner === old)) {
+  if (f && !townsOf(g, old).length) {
     if (owner === 'player' && MAP[g.mission].enemies.some((e) => e !== old && g.factions[e].alive && g.factions[e].trade)) mark(g, 'kingmaker');
     f.alive = false; f.war = false; f.trade = false; f.ally = false;
     g.armies = g.armies.filter((a) => a.owner !== old);
+    for (const c of sitesOf(g, old)) { c.owner = 'neutral'; c.garrison = []; }
     say(g, `The ${FACTION[old].name} is destroyed.`, 'good');
   }
 }
@@ -987,14 +1131,24 @@ function finishLair(g: Game, army: Army, lair: Lair, o: BattleOutcome) {
 }
 
 function finishRaid(g: Game, army: Army, o: BattleOutcome) {
-  const home = g.cities[g.home], arms = armiesAt(g, g.home, 'player');
+  const at = g.pending?.cityId ?? g.home;
+  const home = g.cities[at], arms = armiesAt(g, at, 'player');
   prune(home.garrison); arms.forEach((a) => prune(a.regs));
   if (o.heroFell[1]) { const h = arms.map((a) => a.hero).sort((a, b) => b.level - a.level)[0]; if (h && !hasRelic(h, 'charm')) h.wounded = 20; }
   const lines = [`You lost ${o.lost[1]} soldiers. The raiders lost ${o.lost[0]}.`];
   spoils(g, arms.map((a) => a.hero), o.lost[0], !o.attackerWon, lines);
-  if (o.attackerWon) { pillage(g, lines); g.raid.lost++; } else g.raid.won++;
+  if (o.attackerWon) { if (at === g.home) pillage(g, lines); else burnPost(g, at, lines); g.raid.lost++; } else g.raid.won++;
   g.armies.splice(g.armies.indexOf(army), 1);
-  g.report = { title: o.attackerWon ? 'The raiders sack your city' : 'The raid is beaten off', won: !o.attackerWon, lines };
+  g.report = { title: o.attackerWon ? (at === g.home ? 'The raiders sack your city' : `Raiders burn ${CITY_DEF[at].name}`) : 'The raid is beaten off', won: !o.attackerWon, lines };
+}
+/** Raiders wreck an outpost: a building burns and most villagers flee. The land stays yours. */
+function burnPost(g: Game, id: string, lines: string[]) {
+  const c = g.cities[id];
+  if (!c.post) return;
+  const i = c.post.b.findIndex((x) => x === 'gatherer');
+  const gone = c.post.b.splice(i >= 0 ? i : c.post.b.length - 1, 1)[0];
+  c.post.pop = Math.floor(c.post.pop * 0.3);
+  lines.push(`The ${gone === 'gatherer' ? SITE_KIND[CITY_DEF[id].site!].gatherer.toLowerCase() : POST_BUILDINGS[gone]?.name.toLowerCase() ?? 'building'} burns and most of the villagers flee.`);
 }
 function pillage(g: Game, lines: string[]) {
   for (const r of ['gold', 'food', 'wood'] as Res[]) g.res[r] = Math.floor(g.res[r] * 0.7);
@@ -1112,7 +1266,7 @@ function relicPair(): string[] {
 function openingTick(g: Game) {
   if (g.opening || g.t > 420 || g.town.bl.length < 5) return;
   const H = CITY_DEF[g.home];
-  const town = nb(g, g.home).filter((c) => g.cities[c].owner === 'neutral').sort((a, b) => edgeLen(g.home, a) - edgeLen(g.home, b))[0];
+  const town = nb(g, g.home).filter((c) => g.cities[c].owner === 'neutral' && !isSite(c)).sort((a, b) => edgeLen(g.home, a) - edgeLen(g.home, b))[0];
   const lair = Object.values(g.lairs).filter((l) => l.alive).map((l) => LAIRS.find((x) => x.id === l.id)!).sort((a, b) => Math.hypot(a.x - H.x, a.y - H.y) - Math.hypot(b.x - H.x, b.y - H.y))[0];
   if (!town || !lair) { g.opening = { stage: 'done', town: '', lair: '', until: 0 }; return; }
   g.opening = { stage: 'brief', town, lair: lair.id, until: 0 };
@@ -1200,15 +1354,20 @@ function raidTick(g: Game) {
   const alive = Object.values(g.lairs).filter((l) => l.alive);
   g.raid.from = alive[g.raid.wave % alive.length].id;
   planRaid(g);
-  if (defenders(g, g.home).regs.length === 0) {
-    const lines = ['Nobody stood on the walls.'];
-    pillage(g, lines);
+  // raiders go for easy pickings: an outpost that cannot hold them is a likelier target than the city
+  const land = sitesOf(g, 'player').map((c) => ({ c, d: defencePower(g, c.id) })).sort((a, b) => a.d - b.d)[0];
+  const target = land && land.d < armyPower(army) * 0.8 && Math.random() < 0.6 ? land.c.id : g.home;
+  army.at = target;
+  if (defenders(g, target).regs.length === 0) {
+    const lines = target === g.home ? ['Nobody stood on the walls.'] : ['Nobody guarded it.'];
+    if (target === g.home) pillage(g, lines); else burnPost(g, target, lines);
     g.raid.lost++;
     g.armies.splice(g.armies.indexOf(army), 1);
-    g.report = { title: 'Raiders sack your undefended city', won: false, lines };
+    g.report = { title: target === g.home ? 'Raiders sack your undefended city' : `Raiders burn ${CITY_DEF[target].name}`, won: false, lines };
     return;
   }
-  g.pending = { armyId: army.id, cityId: g.home, playerAttacks: false, raid: true };
+  if (target !== g.home) say(g, `Raiders fall on ${CITY_DEF[target].name}!`, 'bad');
+  g.pending = { armyId: army.id, cityId: target, playerAttacks: false, raid: true };
 }
 function lairTick(g: Game) {
   for (const l of Object.values(g.lairs)) {
@@ -1258,12 +1417,19 @@ function dayTick(g: Game) {
   heal(g.cities[g.home].garrison, 0.04 * well);
   lairTick(g);
   openingTick(g);
+  const linked = supplied(g);
+  for (const c of sitesOf(g, 'player')) {
+    if (!c.post) continue;
+    const cap = postCap(c);
+    if (c.post.pop < cap && linked.has(c.id) && !g.hungry) c.post.pop = Math.min(cap, c.post.pop + 0.3);
+    if (c.post.pop > cap) c.post.pop = cap;
+  }
 
   for (const fd of FACTIONS) {
     const f = g.factions[fd.id];
     if (!f.alive) continue;
-    const cities = Object.values(g.cities).filter((c) => c.owner === f.id);
-    f.gold += (3 + 2 * cities.length + g.day * 0.012) * (f.team === 0 ? 1.4 : 1); // an ally is kept strong enough to matter
+    const cities = townsOf(g, f.id), land = sitesOf(g, f.id);
+    f.gold += (3 + 2 * cities.length + 0.8 * land.length + g.day * 0.012) * (f.team === 0 ? 1.4 : 1); // an ally is kept strong enough to matter
     let army = g.armies.find((a) => a.owner === f.id);
     if (!army && g.day >= f.respawn) {
       army = { id: g.nextId++, owner: f.id, hero: mkHero(g, fd.heroClass, fd.heroName, 2 + Math.floor(g.day / 200)), regs: [], at: cities[0].id, path: [], prog: 0 };
@@ -1277,7 +1443,7 @@ function dayTick(g: Game) {
     if (f.passive || f.team === 0) { if (f.passive) continue; }
     if (g.day % 30 === 0 && g.day >= 270 && !f.war && f.team !== 0 && g.day > f.truceUntil) {
       const borders = cities.some((c) => nb(g, c.id).some((n) => g.cities[n].owner === 'player'));
-      const fear = Object.values(g.cities).filter((c) => c.owner === 'player').length >= 4 ? 2 : 1;
+      const fear = townsOf(g, 'player').length >= 4 ? 2 : 1;
       const p = f.ally ? 0 : 0.15 * fear * clamp(1 - f.rel / 50, 0.1, 2.2) * (f.trade ? 0.4 : 1);
       if (borders && Math.random() < p) declareWar(g, f.id, false);
     }
@@ -1290,7 +1456,7 @@ function dayTick(g: Game) {
     const habit = f.team === 0 ? { ...HABITS[fd.id], edge: 1.15, town: true } : HABITS[fd.id];
     if (army && !army.intent && g.day % 10 === 0 && g.day >= f.rest && !army.path.length && army.regs.length >= 4) {
       const mine = armyPower(army);
-      const playerCities = Object.values(g.cities).filter((c) => c.owner === 'player').length;
+      const playerCities = townsOf(g, 'player').length;
       const options = nb(g, army.at)
         .filter((n) => {
           const o = g.cities[n].owner;
@@ -1301,7 +1467,7 @@ function dayTick(g: Game) {
             if (fd.id === 'hold' && armiesAt(g, n, 'player').length) return false; // strikes only where your army is not
             return true;
           }
-          if (o === 'neutral') return habit?.town !== false || Math.random() < 0.35;
+          if (o === 'neutral') return isSite(n) ? land.length < 2 + cities.length * 2 : habit?.town !== false || Math.random() < 0.35;
           const other = g.factions[o];
           if (!other || other.team === f.team) return false;
           if (f.team === 0 || other.team === 0) return true; // allies fight your enemies, and are fought by them
@@ -1324,7 +1490,8 @@ function dayTick(g: Game) {
   if (g.day % 20 === 0) {
     for (const c of Object.values(g.cities)) {
       if (c.owner === 'player') continue;
-      const cap = c.owner === 'neutral' ? 4 + Math.floor(g.day / 300) : 5 + Math.floor(g.day / 200);
+      if (isSite(c.id) && c.owner === 'neutral') continue;
+      const cap = isSite(c.id) ? 1 + Math.floor(g.day / 300) : c.owner === 'neutral' ? 4 + Math.floor(g.day / 300) : 5 + Math.floor(g.day / 200);
       const weak = c.garrison.find((r) => r.men < UNIT[r.unit].men);
       if (weak) weak.men = UNIT[weak.unit].men;
       else if (c.garrison.length < Math.min(MAX_REGS, cap)) c.garrison.push(mkReg(g, pick(c.owner === 'neutral' ? neutralUnits(c.id) : FACTION[c.owner].units)));

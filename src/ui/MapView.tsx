@@ -1,12 +1,13 @@
 import { memo, useMemo, useState } from 'react';
-import { CITIES, CITY_DEF, FACTION, FACTIONS, HERO_CLASSES, LAIRS, MAP, MAP_H, MAP_W, RACES, RES, UNIT, RACE_IDS, ROADS, SAVAGE_COLOR, ownerColor, ownerName } from '../game/data';
+import { CITIES, CITY_DEF, FACTION, FACTIONS, FOUND_COST, HERO_CLASSES, LAIRS, MAP, MAP_H, MAP_W, POST_BUILDINGS, RACES, RES, SETTLERS, SITES, SITE_KIND, UNIT, RACE_IDS, ROADS, SAVAGE_COLOR, isSite, ownerColor, ownerName } from '../game/data';
 import {
-  armiesAt, armyPos, armyPower, attackLair, friendly, travelSecs, LAIR_MARCH, cityHasWalls, clock, costText, defenders, defencePower, goals, moveTargets, orderMove, peaceCost, regsPower, suePeace,
+  armiesAt, armyPos, exposure, foundBlock, foundOutpost, postBuild, postBuildBlock, postCap, postRemove, postSlots, siteYield, sitesOf, stationReg, supplied, townsOf, unstationReg, armyPower, attackLair, friendly, travelSecs, LAIR_MARCH, cityHasWalls, clock, costText, defenders, defencePower, goals, moveTargets, orderMove, peaceCost, regsPower, suePeace,
   type Army, type Game,
 } from '../game/state';
 import { ART } from './art';
 import { sfx } from './audio';
-import { Icon } from './Icon';
+import { ICON_PATH, Icon } from './Icon';
+import { Thumb } from './thumbs';
 import { act } from './store';
 import { PanZoom } from './PanZoom';
 
@@ -62,7 +63,7 @@ const MapArt = memo(function MapArt({ on }: { on: string }) {
     const r = rng(7);
     const land = landPath();
     const glyphs: { x: number; y: number; k: string; s: number }[] = [];
-    const nearCity = (x: number, y: number) => CITIES.some((c) => Math.hypot(c.x - x, c.y - y) < 52);
+    const nearCity = (x: number, y: number) => [...CITIES, ...SITES].some((c) => Math.hypot(c.x - x, c.y - y) < 52);
     for (const z of ZONES) {
       const n = z.k === 'forest' ? 150 : z.k === 'mountain' ? 70 : z.k === 'snow' ? 40 : 34;
       for (let i = 0; i < n; i++) {
@@ -175,6 +176,28 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
               </g>
             );
           })}
+          {SITES.filter((c) => g.cities[c.id]).map((c) => {
+            const ct = g.cities[c.id], k = SITE_KIND[c.site!];
+            const col = ct.owner === 'neutral' ? '#e9dfc4' : ownerColor(ct.owner);
+            const isTarget = targets.includes(c.id);
+            const slots = ct.post ? postSlots(g) : 0;
+            const danger = ct.owner === 'player' && exposure(g, c.id).level === 'danger';
+            return (
+              <g key={c.id} transform={`translate(${c.x} ${c.y})`} className="city-node" onClick={(e) => { e.stopPropagation(); onSelCity(c.id); setSelLair(null); }}>
+                <circle r="40" fill="transparent" />
+                {isTarget && <circle r="30" fill="none" stroke={ct.owner === 'player' ? '#fff' : '#ffdf6a'} strokeWidth="4" strokeDasharray="8 7" className="pulse" />}
+                {selCity === c.id && <circle r="27" fill="none" stroke="#fff" strokeWidth="4" />}
+                {danger && <circle r="25" fill="none" stroke="#e0503c" strokeWidth="3" className="pulse" />}
+                <circle r="19" fill="#0c181e" stroke={col} strokeWidth={ct.owner === 'neutral' ? 2 : 4} strokeDasharray={ct.owner === 'neutral' ? '4 3' : undefined} />
+                <path d={ICON_PATH[k.res]} transform="translate(-12 -12)" fill={ct.owner === 'neutral' ? '#cdb074' : '#f3ead6'} fillRule="evenodd" />
+                {ct.post && Array.from({ length: slots }, (_, i) => <rect key={i} x={-((slots * 9) / 2) + i * 9 + 1} y="23" width="7" height="7" rx="1.5" fill={i < ct.post!.b.length ? col : '#0c181e'} stroke="#cdb074" strokeWidth="1" />)}
+                <g transform={`translate(0 ${ct.post ? 42 : 34})`}>
+                  <path d={`M${-(c.name.length * 4.4 + 10)},-11 H${c.name.length * 4.4 + 10} V9 H${-(c.name.length * 4.4 + 10)} Z`} className="plate" style={{ opacity: 0.85 }} />
+                  <text y="4" textAnchor="middle" className="city-label small site-label">{c.name}</text>
+                </g>
+              </g>
+            );
+          })}
           {CITIES.filter((c) => g.cities[c.id]).map((c) => {
             const ct = g.cities[c.id];
             const col = ownerColor(ct.owner);
@@ -226,7 +249,7 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
         {army && city && targets.includes(city.id) && city.id !== army.at && (
           <MarchCard g={g} army={army} cityId={city.id} onDone={() => { onSelArmy(null); onSelCity(null); }} />
         )}
-        {city && <CityCard g={g} cityId={city.id} onEnter={onEnterCity} onSelArmy={(id) => { onSelArmy(id); onSelCity(null); }} />}
+        {city && (isSite(city.id) ? <SiteCard g={g} id={city.id} onSelArmy={(id) => { onSelArmy(id); onSelCity(null); }} /> : <CityCard g={g} cityId={city.id} onEnter={onEnterCity} onSelArmy={(id) => { onSelArmy(id); onSelCity(null); }} />)}
         {!army && !city && !selLair && <Overview g={g} onDiplomacy={onDiplomacy} />}
       </aside>
     </div>
@@ -286,12 +309,13 @@ function MarchCard({ g, army, cityId, onDone }: { g: Game; army: Army; cityId: s
   const walls = cityHasWalls(g, city);
   return (
     <div className="card accent">
-      <span className="eyebrow">{own ? 'March' : ally ? 'Allied passage' : 'Attack'}</span>
+      <span className="eyebrow">{own ? 'March' : ally ? 'Allied passage' : isSite(cityId) && city.owner === 'neutral' && !theirs ? 'Claim by force' : 'Attack'}</span>
       <h3>{CITY_DEF[cityId].name}</h3>
       <div className="rows">
         <div><Icon n="army" size={18} /><span>Arrives in {Number.isFinite(secs) ? clock(secs) : '—'}</span><em>at normal speed</em></div>
         {!own && !ally && <div><Icon n="shield" size={18} /><span>{field ? 'Field battle, then the walls' : walls ? 'Siege: break a gate' : 'Straight assault'}</span><em>{ownerName(city.owner)}</em></div>}
-        {!own && !ally && <div><Icon n="gold" size={18} /><span>{costText(CITY_DEF[cityId].tribute)} a minute</span><em>if taken</em></div>}
+        {!own && !ally && !isSite(cityId) && <div><Icon n="gold" size={18} /><span>{costText(CITY_DEF[cityId].tribute)} a minute</span><em>if taken</em></div>}
+        {!own && !ally && isSite(cityId) && <div><Icon n={SITE_KIND[CITY_DEF[cityId].site!].res} size={18} /><span>{SITE_KIND[CITY_DEF[cityId].site!].name}</span><em>{city.post ? `${city.post.b.length} buildings stand` : 'empty land'}</em></div>}
       </div>
       {ally && <p className="hint">Your ally's town. You may pass through, stand here and refill your ranks.</p>}
       {!own && !ally && <div className="versus"><div><b>{fmt(mine)}</b><span>you</span></div><i>vs</i><div><b>{fmt(theirs)}</b><span>them</span></div></div>}
@@ -348,15 +372,16 @@ function Overview({ g, onDiplomacy }: { g: Game; onDiplomacy: () => void }) {
         {Number.isFinite(raidIn) && <div className="raidplan">{[...g.raid.plan.reduce((m, u) => m.set(u, (m.get(u) ?? 0) + 1), new Map<string, number>())].map(([u, n]) => <span key={u}><b>{n} ×</b> {UNIT[u].name}</span>)}</div>}
         <span className="dim">From {LAIRS.find((l) => l.id === g.raid.from)?.name ?? 'the wilds'} · {g.raid.won} beaten off · tap a lair to attack it</span>
       </div>
+      <Territory g={g} />
       <div className="card">
         <span className="eyebrow">Other nations</span>
         {FACTIONS.filter((f) => !g.factions[f.id].absent).map((f) => {
           const st = g.factions[f.id];
-          const n = Object.values(g.cities).filter((c) => c.owner === f.id).length;
+          const n = townsOf(g, f.id).length, land = sitesOf(g, f.id).length;
           return (
             <div className="rival" key={f.id}>
               <i style={{ background: f.color }} />
-              <div><b>{f.name}</b><span className={st.war ? 'warn' : 'dim'}>{!st.alive ? 'Destroyed' : `${n} ${n === 1 ? 'city' : 'cities'} · ${st.war ? 'at war' : st.ally ? 'your ally' : st.trade ? 'trading' : 'at peace'}`}</span></div>
+              <div><b>{f.name}</b><span className={st.war ? 'warn' : 'dim'}>{!st.alive ? 'Destroyed' : `${n} ${n === 1 ? 'city' : 'cities'}${land ? `, ${land} land` : ''} · ${st.war ? 'at war' : st.ally ? 'your ally' : st.trade ? 'trading' : 'at peace'}`}</span></div>
             </div>
           );
         })}
@@ -367,5 +392,109 @@ function Overview({ g, onDiplomacy }: { g: Game; onDiplomacy: () => void }) {
         {g.log.slice(-4).reverse().map((l) => <p key={l.id} className={`logline ${l.tone}`}>{l.text}</p>)}
       </div>
     </>
+  );
+}
+
+const EXPO = { safe: ['Safe', 'dim'], watch: ['Guarded', 'hint'], danger: ['Exposed', 'warn'] } as const;
+
+function Territory({ g }: { g: Game }) {
+  const mine = sitesOf(g, 'player');
+  const linked = supplied(g);
+  return (
+    <div className="card">
+      <span className="eyebrow">Your land</span>
+      {!mine.length && <p className="hint">Woods, quarries, fields and mines lie between the towns. Tap one next to your land and found an outpost: a few houses and a woodcutter, mine or farm. Every outpost is one more place to defend.</p>}
+      {mine.map((c) => {
+        const y = siteYield(g, c), ex = exposure(g, c.id), cut = !linked.has(c.id);
+        return (
+          <div className="rival" key={c.id}>
+            <Icon n={y.res} size={20} />
+            <div><b>{CITY_DEF[c.id].name}</b><span className={cut ? 'warn' : EXPO[ex.level][1]}>{cut ? 'Cut off from the capital' : `+${y.amount.toFixed(0)} ${y.res} a minute · ${EXPO[ex.level][0]}`}</span></div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SiteCard({ g, id, onSelArmy }: { g: Game; id: string; onSelArmy: (id: number) => void }) {
+  const c = g.cities[id], def = CITY_DEF[id], k = SITE_KIND[def.site!];
+  const mine = c.owner === 'player';
+  const arms = armiesAt(g, id, 'player').filter((a) => !a.path.length);
+  const err = (e: string | null | undefined) => { if (e) window.alert(e); else sfx('build'); };
+  const head = (
+    <>
+      <span className="eyebrow" style={{ color: c.owner === 'neutral' ? undefined : ownerColor(c.owner) }}>{k.name} · {mine ? 'your land' : c.owner === 'neutral' ? 'unclaimed' : ownerName(c.owner)}</span>
+      <h3>{def.name}</h3>
+    </>
+  );
+  if (!mine) {
+    const why = foundBlock(g, id);
+    const men = defenders(g, id).regs.reduce((s, r) => s + r.men, 0);
+    return (
+      <div className="card accent">
+        {head}
+        <p className="hint">A {k.gatherer.toLowerCase()} here sends up to {k.out} {k.res} a minute to your capital once villagers work it.</p>
+        {c.owner === 'neutral' ? (
+          <>
+            {men > 0 && <div className="big-row"><b>{fmt(men)}</b><span>wild folk hold it. Drive them out with an army.</span></div>}
+            <button className="primary big" disabled={!!why} onClick={() => err(act((gg) => foundOutpost(gg, id)))}>Found outpost · {costText(FOUND_COST)} · {SETTLERS} settlers</button>
+            {why && <p className="dim">{why}</p>}
+          </>
+        ) : (
+          <>
+            <div className="big-row"><b>{fmt(men)}</b><span>defenders</span></div>
+            <p className="hint">Their {k.gatherer.toLowerCase()} feeds their war. Take it with an army and the buildings are yours.</p>
+          </>
+        )}
+        {arms.map((a) => <button key={a.id} className="big" onClick={() => onSelArmy(a.id)}><Icon n="army" size={18} />Move {a.hero.name}'s army</button>)}
+      </div>
+    );
+  }
+  const post = c.post ?? { b: [], pop: 0 };
+  const y = siteYield(g, c), ex = exposure(g, id), cut = !supplied(g).has(id);
+  const slots = postSlots(g);
+  return (
+    <div className="card accent">
+      {head}
+      <div className="rows">
+        <div><Icon n={y.res} size={18} /><span>{cut ? 'Nothing reaches the capital' : `+${y.amount.toFixed(1)} ${y.res} a minute`}</span><em>{y.gatherers ? `${Math.round(y.staffed * 100)}% staffed` : `build a ${k.gatherer.toLowerCase()}`}</em></div>
+        <div><Icon n="people" size={18} /><span>{y.workers} villagers</span><em>room for {postCap(c)}</em></div>
+        <div><Icon n="shield" size={18} /><span>{EXPO[ex.level][0]}</span><em>{ex.who ? `${ex.who} ${fmt(ex.threat)} vs ${fmt(ex.guard)}` : 'no threat near'}</em></div>
+      </div>
+      {cut && <p className="warn">Cut off: a chain of your own land or towns must link it to the capital.</p>}
+      {ex.level === 'danger' && <p className="warn">If they come, it burns. Station a regiment or build a palisade and tower.</p>}
+      <span className="eyebrow">Plots {post.b.length} / {slots}</span>
+      <div className="post-plots">
+        {post.b.map((b, i) => (
+          <button key={i} className="plot" title="Tap to pull down" onClick={() => { if (window.confirm(`Pull down the ${b === 'gatherer' ? k.gatherer.toLowerCase() : POST_BUILDINGS[b].name.toLowerCase()}?`)) act((gg) => postRemove(gg, id, i)); }}>
+            <Thumb b={b === 'gatherer' ? k.icon : POST_BUILDINGS[b].icon} size={40} /><span>{b === 'gatherer' ? k.gatherer : POST_BUILDINGS[b].name}</span>
+          </button>
+        ))}
+      </div>
+      {post.b.length < slots && (
+        <div className="post-build">
+          {Object.entries(POST_BUILDINGS).map(([key, d]) => {
+            const why = postBuildBlock(g, id, key);
+            return (
+              <button key={key} disabled={!!why} title={why ?? d.desc} onClick={() => err(act((gg) => postBuild(gg, id, key)))}>
+                <Thumb b={key === 'gatherer' ? k.icon : d.icon} size={34} />
+                <span><b>{key === 'gatherer' ? k.gatherer : d.name}</b><em>{costText(d.cost)}</em></span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <span className="dim">Upkeep {post.b.length} gold a minute · guards {c.garrison.length} regiment{c.garrison.length === 1 ? '' : 's'}</span>
+      {arms.map((a) => (
+        <div key={a.id} className="sub">
+          <span className="dim">{a.hero.name}'s army is here</span>
+          {a.regs.length > 1 && <button onClick={() => err(act((gg) => stationReg(gg, gg.armies.find((x) => x.id === a.id)!, gg.armies.find((x) => x.id === a.id)!.regs[gg.armies.find((x) => x.id === a.id)!.regs.length - 1])))}>Leave {UNIT[a.regs[a.regs.length - 1].unit].name} to guard</button>}
+          {c.garrison.length > 0 && <button onClick={() => err(act((gg) => unstationReg(gg, gg.armies.find((x) => x.id === a.id)!, gg.cities[id].garrison[gg.cities[id].garrison.length - 1])))}>Take the guards back</button>}
+          <button onClick={() => onSelArmy(a.id)}><Icon n="army" size={18} />Move army</button>
+        </div>
+      ))}
+      {!arms.length && <p className="dim">To guard it, march an army here and leave a regiment.</p>}
+    </div>
   );
 }

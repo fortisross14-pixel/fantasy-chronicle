@@ -331,3 +331,10 @@ button.plain::before { display: none; }
 
 .strip { width: 100%; justify-content: flex-start; text-transform: none; letter-spacing: 0; font-weight: 400; margin-bottom: 8px; color: var(--gold); --fill: #14262c; }
 .strip span { flex: 1; text-align: left; color: var(--text); } .strip.gold { --edge: var(--gold); --fill: #241f12; }
+/* land between the towns */
+.site-label { font-size: 15px; }
+.post-plots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.post-plots .plot { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; font-size: 0.78rem; min-height: 0; }
+.post-build { display: flex; flex-direction: column; gap: 6px; }
+.post-build button { display: flex; align-items: center; gap: 10px; text-align: left; padding: 6px 10px; min-height: 48px; }
+.post-build button span { display: flex; flex-direction: column; } .post-build em { font-style: normal; color: var(--muted); font-size: 0.85rem; }

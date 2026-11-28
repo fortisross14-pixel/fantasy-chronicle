@@ -275,7 +275,58 @@ export interface CityDef {
   tribute: Cost;
   /** A river runs past it: field battles here have a bridge and a ford. */
   river?: boolean;
+  /** Set for land that can be claimed and worked, not a town. */
+  site?: SiteKind;
 }
+
+// ---------- Land: resource sites between the towns ----------
+
+export type SiteKind = 'wood' | 'stone' | 'ore' | 'food' | 'gold';
+/** What a worked site of each kind gives at full staffing, per gatherer, per minute. */
+export const SITE_KIND: Record<SiteKind, { name: string; res: Res; out: number; gatherer: string; icon: string }> = {
+  wood: { name: 'Woodland', res: 'wood', out: 16, gatherer: 'Woodcutter', icon: 'lumber' },
+  stone: { name: 'Stone hills', res: 'stone', out: 11, gatherer: 'Quarry', icon: 'quarry' },
+  ore: { name: 'Ore seam', res: 'ore', out: 10, gatherer: 'Mine', icon: 'mine' },
+  food: { name: 'Fields', res: 'food', out: 14, gatherer: 'Farmstead', icon: 'farm' },
+  gold: { name: 'Crossroads', res: 'gold', out: 12, gatherer: 'Trading post', icon: 'market' },
+};
+/** Buildings an outpost can hold. A site has 4 plots, 6 from the Kingdom age. */
+export const POST_BUILDINGS: Record<string, { name: string; cost: Cost; desc: string; icon: string }> = {
+  house: { name: 'Houses', cost: { wood: 30 }, desc: 'Room for 6 villagers.', icon: 'cottage' },
+  gatherer: { name: 'Gatherer', cost: { wood: 45, gold: 10 }, desc: 'Needs 6 villagers to work at full pace.', icon: 'lumber' },
+  palisade: { name: 'Palisade', cost: { wood: 90 }, desc: 'Attackers must break a gate to get in.', icon: 'walls' },
+  tower: { name: 'Watchtower', cost: { wood: 35, stone: 35 }, desc: 'A band of archers defends the outpost.', icon: 'watchtower' },
+};
+export const SETTLERS = 4;
+export const FOUND_COST: Cost = { wood: 50, gold: 20 };
+
+const sb = { human: 1, elf: 1, dwarf: 1, orc: 1, goblin: 1 };
+const site = (id: string, name: string, x: number, y: number, kind: SiteKind): CityDef => ({ id, name, x, y, biome: 'plains', bias: sb, owner: 'neutral', tribute: {}, site: kind });
+export const SITES: CityDef[] = [
+  site('oakvale', 'Oakvale', 395, 450, 'wood'),
+  site('redfields', 'Redfields', 590, 535, 'food'),
+  site('brightmeadow', 'Brightmeadow', 380, 690, 'food'),
+  site('greystone', 'Greystone', 690, 410, 'stone'),
+  site('saltmarsh', 'Salt Marsh', 490, 790, 'gold'),
+  site('fenwood', 'Fenwood', 830, 770, 'wood'),
+  site('wolfpine', 'Wolfpine', 1010, 630, 'wood'),
+  site('dustfields', 'Dustfields', 1230, 470, 'food'),
+  site('cinderpit', 'Cinder Pit', 1170, 590, 'ore'),
+  site('irondeep', 'Irondeep', 965, 250, 'ore'),
+  site('highpass', 'High Pass', 715, 215, 'stone'),
+  site('goldcrest', 'Goldcrest', 1300, 260, 'gold'),
+  site('frostpine', 'Frostpine', 430, 150, 'wood'),
+  site('ironhill', 'Ironhill', 470, 270, 'ore'),
+  site('ashgrove', 'Ashgrove', 130, 420, 'wood'),
+];
+const SITE_ROADS: [string, string][] = [
+  ['oakvale', 'highmoor'], ['oakvale', 'greenhollow'], ['redfields', 'highmoor'], ['redfields', 'ashford'], ['brightmeadow', 'highmoor'], ['brightmeadow', 'saltcliff'],
+  ['greystone', 'ashford'], ['greystone', 'stonegate'], ['saltmarsh', 'saltcliff'], ['saltmarsh', 'sunport'], ['fenwood', 'sunport'], ['fenwood', 'mirefen'],
+  ['wolfpine', 'wolfden'], ['wolfpine', 'mirefen'], ['dustfields', 'wolfden'], ['dustfields', 'dunmarch'], ['cinderpit', 'wolfden'], ['cinderpit', 'kragmaw'],
+  ['irondeep', 'stonegate'], ['irondeep', 'karakdurn'], ['highpass', 'frostwatch'], ['highpass', 'stonegate'], ['goldcrest', 'karakdurn'], ['goldcrest', 'dunmarch'],
+  ['frostpine', 'frostwatch'], ['frostpine', 'silvermere'], ['ironhill', 'greenhollow'], ['ironhill', 'frostwatch'], ['ashgrove', 'thornwood'], ['ashgrove', 'greenhollow'],
+];
+export const isSite = (id: string) => !!SITES.find((x) => x.id === id);
 const bias = (human: number, elf: number, dwarf: number, orc: number, goblin: number): Record<RaceId, number> => ({ human, elf, dwarf, orc, goblin });
 
 export const MAP_W = 1600;
@@ -297,7 +348,7 @@ export const CITIES: CityDef[] = [
   { id: 'dunmarch', name: 'Dunmarch', x: 1410, y: 380, biome: 'desert', bias: bias(1.1, 0.7, 1.0, 1.1, 1.2), owner: 'neutral', tribute: { gold: 12, stone: 5 } },
   { id: 'saltcliff', name: 'Saltcliff', x: 330, y: 800, biome: 'coast', bias: bias(1.2, 0.9, 0.9, 0.9, 1.2), owner: 'neutral', tribute: { food: 10, gold: 8 } },
 ];
-export const CITY_DEF: Record<string, CityDef> = Object.fromEntries(CITIES.map((c) => [c.id, c]));
+export const CITY_DEF: Record<string, CityDef> = Object.fromEntries([...CITIES, ...SITES].map((c) => [c.id, c]));
 
 export const ROADS: [string, string][] = [
   ['silvermere', 'greenhollow'], ['silvermere', 'frostwatch'], ['greenhollow', 'thornwood'], ['greenhollow', 'highmoor'],
@@ -306,10 +357,11 @@ export const ROADS: [string, string][] = [
   ['stonegate', 'ashford'], ['stonegate', 'karakdurn'], ['stonegate', 'wolfden'], ['ashford', 'wolfden'],
   ['ashford', 'sunport'], ['ashford', 'mirefen'], ['sunport', 'mirefen'], ['mirefen', 'kragmaw'],
   ['wolfden', 'kragmaw'], ['wolfden', 'karakdurn'], ['karakdurn', 'dunmarch'], ['dunmarch', 'kragmaw'], ['wolfden', 'dunmarch'],
+  ...SITE_ROADS,
 ];
 export const NEIGHBOURS: Record<string, string[]> = (() => {
   const n: Record<string, string[]> = {};
-  for (const c of CITIES) n[c.id] = [];
+  for (const c of [...CITIES, ...SITES]) n[c.id] = [];
   for (const [a, b] of ROADS) { n[a].push(b); n[b].push(a); }
   return n;
 })();

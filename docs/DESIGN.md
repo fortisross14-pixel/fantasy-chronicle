@@ -162,3 +162,20 @@ Rates are per minute at full staffing.
 | Age costs | Township 350 food + 300 wood (60 people) · Kingdom 500 food, 400 wood, 300 stone, 250 gold (140 people) · Empire 900 food, 600 stone, 300 iron, 600 gold (250 people) |
 
 **How this was checked.** A simple automated player was run through several missions to catch dead ends and crashes; it finishes the first mission in about 14 minutes. It plays badly, so the later-game pacing still needs a human to judge. Every map was also run for twenty minutes with an idle player, and a full conquest of the first map was forced through to confirm the two-stage assault, the win and the legacy award.
+
+## Land between the towns
+
+The world map holds **resource sites** as well as towns: woodland, stone hills, ore seams, fields and trade crossings. Each map shows the sites that border its towns.
+
+- **Claiming.** Tap a free site that borders your land and found an outpost: 50 wood, 20 gold and 4 settlers taken from the capital. The city needs at least 24 people. A site held by wild folk or a rival must be taken with an army.
+- **Building.** An outpost has 4 plots (6 from the Kingdom age): houses (room for 6 villagers), the gatherer (woodcutter, quarry, mine, farmstead or trading post), a palisade and a watchtower.
+- **Working.** Villagers move in over time. A gatherer needs 6 to work at full pace. Output: wood 16, food 14, gold 12, stone 11, ore 10 a minute.
+- **Supply.** What a site makes reaches the capital only while an unbroken chain of your own towns and land links it home. A cut-off site sends nothing.
+- **Upkeep.** 1 gold a minute per outpost building.
+- **Danger.** Each outpost is rated Safe, Guarded or Exposed: the strongest hostile army within two roads, and raiders when a raid is under three minutes away, against its defenders.
+  - Raiders prefer an outpost they can beat over the city.
+  - An undefended outpost that is raided loses a building and most of its villagers. The land stays yours.
+  - Rivals at war march on weak outposts like any town. A captured outpost keeps its buildings for the new owner.
+- **Defence.** Leave a regiment of a passing army as a guard (up to four). A palisade makes attackers break a gate. A watchtower adds a band of archers.
+- **Rivals** claim land too, up to two sites plus two per town they hold, and earn gold from it. When a nation falls, its land goes free.
+- **Sites are not towns.** They do not count toward "hold every town", tribute demands, peace prices or a nation's survival.
