@@ -77,7 +77,7 @@ export const BUILDINGS: BuildingDef[] = [
   B({ id: 'bakery', name: 'Bakery', glyph: '🥖', cat: 'food', age: 3, w: 5, h: 5, cost: { wood: 80, stone: 60 }, jobs: 6, desc: 'Bakes the flour of one mill: +50% more food from its farms.' }),
 
   // industry
-  B({ id: 'lumber', name: 'Lumber Camp', glyph: '🪓', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 35 }, jobs: 10, out: { wood: 24 }, max: 2, desc: '+24 wood a minute. At most 2 in the city: lumberjacks belong in outposts.' }),
+  B({ id: 'lumber', name: 'Lumber Camp', glyph: '🪓', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 10, gold: 20, stone: 5 }, jobs: 10, out: { wood: 24 }, max: 2, desc: '+24 wood a minute. At most 2 in the city: lumberjacks belong in outposts.' }),
   B({ id: 'quarry', name: 'Quarry', glyph: '🪨', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 55 }, jobs: 10, out: { stone: 13 }, max: 2, appeal: { dwarf: 0.1 }, radius: 8, desc: '+13 stone a minute. At most 2 in the city.' }),
   B({ id: 'mine', name: 'Mine', glyph: '⛏️', cat: 'industry', age: 2, w: 6, h: 6, cost: { wood: 90, stone: 30 }, jobs: 12, out: { ore: 12 }, max: 2, appeal: { dwarf: 0.2, goblin: 0.1, elf: -0.2 }, radius: 8, desc: '+12 ore a minute, at most 2 in the city. Ore must be smelted.' }),
   B({ id: 'smelter', name: 'Smelter', glyph: '🔥', cat: 'industry', age: 2, w: 5, h: 6, cost: { wood: 70, stone: 50 }, jobs: 8, uses: { ore: 12 }, out: { iron: 12 }, appeal: { elf: -0.15 }, radius: 7, desc: 'Turns 12 ore into 12 iron a minute.' }),
@@ -324,7 +324,7 @@ export const POST_DEFS: Record<string, PostDef> = {
   hall: { name: 'Outpost hall', w: 6, h: 6, cost: {}, secs: 30, max: 1, desc: 'The heart of the outpost. Build it first.', icon: 'townhall', model: 'townhall' },
   house: { name: 'House', w: 4, h: 4, cost: { wood: 30 }, secs: 18, max: 99, desc: 'Room for 20 villagers. Those without work pay tax.', icon: 'cottage' },
   barracks: { name: 'Barracks', w: 8, h: 6, cost: { wood: 80, stone: 20 }, secs: 40, max: 1, desc: 'Quarters 2 regiments and trains infantry who guard this province.', icon: 'barracks', model: 'barracks' },
-  woodcutter: { name: 'Lumberjacks', w: 8, h: 8, cost: { wood: 40, gold: 15 }, secs: 30, max: 99, desc: 'A large lumber yard at the edge of the woods: 40 wood a minute with 20 villagers.', icon: 'lumber', model: 'lumber' },
+  woodcutter: { name: 'Lumberjacks', w: 8, h: 8, cost: { wood: 10, gold: 25, stone: 10 }, secs: 30, max: 99, desc: 'A large lumber yard at the edge of the woods: 40 wood a minute with 20 villagers.', icon: 'lumber', model: 'lumber' },
   quarry: { name: 'Quarry', w: 8, h: 8, cost: { wood: 60, gold: 15 }, secs: 35, max: 99, desc: 'Cuts the rock at the edge: 24 stone a minute with 20 villagers.', icon: 'quarry', model: 'quarry' },
   mine: { name: 'Mine', w: 8, h: 8, cost: { wood: 80, gold: 20 }, secs: 40, max: 99, desc: 'Digs the ore seam at the edge: 20 ore a minute with 20 villagers.', icon: 'mine', model: 'mine' },
   farmstead: { name: 'Large farm', w: 8, h: 10, cost: { wood: 50 }, secs: 30, max: 99, desc: 'Wide fields and a barn: 36 food a minute with 20 villagers.', icon: 'farm', model: 'farm' },

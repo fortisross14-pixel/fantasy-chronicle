@@ -1318,7 +1318,7 @@ export function advice(g: Game): { title: string; hint: string } {
   if (g.raid.next - g.t < 60 && playerRegs(g).length < 2) return { title: 'Raiders are close', hint: 'Recruit troops or build watchtowers now.' };
   if (g.hungry || s.net.food < 0) return { title: 'Grow more food', hint: s.farms > s.milled && g.age >= 2 ? 'A Windmill doubles your farms.' : 'Build farms beside a road.' };
   if (s.unlinked) return { title: 'Buildings without a road', hint: 'Red buildings touch no road and do nothing.' };
-  if (!countOf(g.town, 'lumber') && !sites(g).some((b) => b.def === 'lumber')) return { title: 'Wood comes from lumber camps', hint: g.res.wood >= 35 ? 'Build a Lumber Camp (Industry) beside a road.' : 'Low on wood: buy some with gold at the Town Hall, then build a Lumber Camp.' };
+  if (!countOf(g.town, 'lumber') && !sites(g).some((b) => b.def === 'lumber')) return { title: 'Wood comes from lumber camps', hint: g.res.wood >= 10 ? 'Build a Lumber Camp (Industry) beside a road. It costs mostly gold and stone.' : 'Low on wood: buy some with gold at the Town Hall, then build a Lumber Camp.' };
   if (s.eff < 0.9) return { title: 'Not enough workers', hint: `${Math.round(s.workers)} workers for ${s.jobs} jobs. Build homes.` };
   if (s.net.gold < 0) return { title: 'You are losing gold', hint: 'Raise taxes, build a market, or disband a regiment.' };
   if (s.net.wood < 12) return { title: 'Wood is short', hint: 'Build another Lumber Camp.' };

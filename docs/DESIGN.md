@@ -187,7 +187,7 @@ Rates are per minute at full staffing.
 | Homes | 20–32 people each at the first tier (humans 24), ×1.5 and ×2 at the next tiers; +25% each with Timber Homes and Stone Homes |
 | Jobs | Workshops employ 6–20; 60% of people work |
 | Town Hall | 8 gold, 6 wood and 4 food a minute: townsfolk always gather a little, so a city is never stuck |
-| Lumber Camp / Quarry / Mine | 24 wood (costs 35 wood) / 13 stone / 12 ore |
+| Lumber Camp / Quarry / Mine | 24 wood (costs 10 wood, 20 gold, 5 stone, so wood can always grow) / 13 stone / 12 ore |
 | Merchants | At the Town Hall or a Market, gold buys 50 wood (40), food (30) or stone (50); each purchase raises that price by a fifth, easing back every two minutes |
 | Farm | 9 food, 18 milled, 27 baked |
 | Smelter / Forge | 12 ore → 12 iron / 8 iron → 8 arms |
@@ -225,6 +225,7 @@ Tap a free province that borders yours and choose what to found. The settlers wa
 
 - **Entering.** **Enter the province** opens its clearing, with its resources at the edge: trees, rock, ore or wheat. **Back to the map** leaves it.
 - **Builders.** Ten villagers build at the normal pace. Woodcutters, quarries and mines stand at the edge, by the trees or rock.
+- **Lumber is cheap in wood.** Lumberjack yards cost 10 wood, 25 gold and 10 stone, so you can always build more wood production.
 - **Working.** Outposts are where resources come from in bulk. Each yard (8×8; a large farm is 8×10) needs 20 villagers for full pace. Output a minute per yard: wood 40, food 36, gold 24, stone 24, ore 20. Five lumberjack yards and five houses send 200 wood a minute. A town keeps one yard of each kind.
 - **The city stays urban.** It may keep at most 3 farms, 2 lumber camps, 2 quarries and 2 mines (and 2 hunters). For more, found an outpost.
 - **Supply.** A province's output reaches the capital only while an unbroken chain of your own provinces links it home.
