@@ -1,9 +1,9 @@
 // A province you hold: a clearing where settlers build, then work its land or live as a suburb.
 import { useEffect, useRef, useState } from 'react';
 import { CityScene, type Ghost } from '../city/city3d';
-import { CITY_DEF, POST_DEFS, POST_H, POST_W, SITE_KIND } from '../game/data';
+import { CITY_DEF, GATHER_KIND, POST_DEFS, PROV_SIZE, SITE_KIND } from '../game/data';
 import {
-  clock, costText, exposure, kindsOf, postBuilding, postCap, postMax, postModel, postName, postPlace, postPlaceBlock, postRemove, siteYield, supplied,
+  clock, costText, exposure, kindsOf, workable, yieldShare, postMove, postMoveBlock, clearing, firstOf, postKind, postMenu, postMaxOf, provSize, postBuilding, postCap, postModel, postName, postPlace, postPlaceBlock, postRemove, siteYield, supplied,
   type Game,
 } from '../game/state';
 import { sfx } from './audio';
@@ -20,17 +20,20 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
   const sceneRef = useRef<CityScene | null>(null);
   const c = g.cities[id], def = CITY_DEF[id], k = SITE_KIND[def.site!];
   const post = c.post!;
-  const [tool, setTool] = useState<string | null>(post.town.bl.length ? null : 'hall');
+  const { w: POST_W, h: POST_H } = clearing(c);
+  const first = firstOf(c), town = postKind(c) === 'town';
+  const [tool, setTool] = useState<string | null>(post.town.bl.length ? null : first);
   const [spot, setSpot] = useState<number | null>(null);
   const [sel, setSel] = useState<number | null>(null);
+  const [moving, setMoving] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const flash = (t: string) => { sfx('error'); setNote(t); window.setTimeout(() => setNote((m) => (m === t ? '' : m)), 2400); };
 
   const d = tool ? POST_DEFS[tool] : null;
   // the footprint snaps inside the clearing, so tapping near the trees puts a building flush against them
   const at = (tile: number, w: number, h: number) => ({ x: Math.max(0, Math.min(POST_W - w, (tile % POST_W) - Math.floor(w / 2))), y: Math.max(0, Math.min(POST_H - h, Math.floor(tile / POST_W) - Math.floor(h / 2))) });
-  const live = useRef({ tool, spot });
-  live.current = { tool, spot };
+  const live = useRef({ tool, spot, moving });
+  live.current = { tool, spot, moving };
 
   const build = (tile: number) => {
     const t = live.current.tool;
@@ -40,22 +43,29 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
     if (e) { flash(e); return; }
     sfx('build');
     // after the hall, go straight on to houses; anything else stays in hand for another
-    if (t === 'hall') setTool('house');
+    if (t === first) setTool(town ? 'townhouse' : 'house');
   };
 
   useEffect(() => {
-    const sc = new CityScene(canvasRef.current!, def.biome, { w: POST_W, h: POST_H, gate: false, wild: kindsOf(id) });
+    const sc = new CityScene(canvasRef.current!, def.biome, { w: POST_W, h: POST_H, gate: false, wild: workable(id) });
     sceneRef.current = sc;
     sc.onTap = (tile) => {
       const L = live.current;
       if (tile === null) { setSel(null); setSpot(null); return; }
+      if (L.moving !== null) {
+        const b = g.cities[id].post?.town.bl.find((q) => q.id === L.moving);
+        if (!b) { setMoving(null); return; }
+        const p = at(tile, b.w, b.h), e = act((gg) => postMove(gg, id, b.id, p.x, p.y));
+        if (e) flash(e); else { sfx('build'); sceneRef.current?.burst(p.x + b.w / 2, p.y + b.h / 2, 'dust'); setMoving(null); }
+        return;
+      }
       if (L.tool) { setSpot(tile); build(tile); return; }
       const o = g.cities[id].post?.town.occ[tile] ?? 0;
       setSel(o > 0 ? o : null);
     };
-    sc.onHover = (tile) => { if (live.current.tool && tile !== null) setSpot(tile); };
-    sc.onPaint = (tile) => { if (!live.current.tool) return false; setSpot(tile); return true; };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setTool(null); setSpot(null); } };
+    sc.onHover = (tile) => { if ((live.current.tool || live.current.moving !== null) && tile !== null) setSpot(tile); };
+    sc.onPaint = (tile) => { if (!live.current.tool && live.current.moving === null) return false; setSpot(tile); return true; };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setTool(null); setSpot(null); setMoving(null); } };
     window.addEventListener('keydown', key);
     return () => { window.removeEventListener('keydown', key); sc.dispose(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -65,8 +75,10 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
     const sc = sceneRef.current;
     if (!sc || !c.post) return;
     let ghost: Ghost | null = null;
-    if (d && spot !== null) { const p = at(spot, d.w, d.h); ghost = { ...p, model: postModel(g, c, tool!), w: d.w, h: d.h, ok: !postPlaceBlock(g, id, tool!, p.x, p.y, d.w, d.h), radius: 0 }; }
-    sc.sync(c.post.town, { sel, ghost, bad: new Set(), heat: null, reach: null, pop: g.t < c.post.arrive ? 0 : c.post.pop }, true);
+    const mv = moving !== null ? c.post.town.bl.find((q) => q.id === moving) : undefined;
+    if (mv && spot !== null) { const p = at(spot, mv.w, mv.h); ghost = { ...p, model: mv.model ?? postModel(g, c, mv.def), w: mv.w, h: mv.h, ok: !postMoveBlock(g, id, mv.id, p.x, p.y), radius: 0 }; }
+    else if (d && spot !== null) { const p = at(spot, d.w, d.h); ghost = { ...p, model: postModel(g, c, tool!), w: d.w, h: d.h, ok: !postPlaceBlock(g, id, tool!, p.x, p.y, d.w, d.h), radius: 0 }; }
+    sc.sync(c.post.town, { lifted: moving, labels: (b) => `${postName(c, b.def)} ready`, sel, ghost, bad: new Set(), heat: null, reach: null, pop: g.t < c.post.arrive ? 0 : c.post.pop }, true);
   });
 
   if (!c.post || c.owner !== 'player') {
@@ -77,19 +89,20 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
   const site = postBuilding(c);
   const queue = post.town.bl.filter((b) => b.left);
   const selB = sel !== null ? post.town.bl.find((b) => b.id === sel) : undefined;
-  const hasHall = post.town.bl.some((b) => b.def === 'hall');
+  const hasHall = post.town.bl.some((b) => b.def === first);
 
   return (
     <div className="city-wrap">
       <div className="city-stage">
         <canvas ref={canvasRef} />
-        <div className="city-title"><h2>{def.name}</h2><span>{kindsOf(id).map((x) => SITE_KIND[x].name).join(' · ')} · {Math.floor(post.pop)} villagers</span></div>
+        <div className="city-title"><h2>{def.name}</h2><span>{town ? 'Town' : 'Outpost'} · {PROV_SIZE[provSize(id)].name} · {kindsOf(id).map((x) => SITE_KIND[x].name).join(' · ')} · {Math.floor(post.pop)} {town ? 'people' : 'villagers'}</span></div>
         {tool && (
           <div className="stage-hint">
             {postName(c, tool)}: click to place · Esc stops
             <button onClick={() => { setTool(null); setSpot(null); }}>Done</button>
           </div>
         )}
+        {moving !== null && <div className="stage-hint">Moving: click where it goes · Esc drops it back<button onClick={() => setMoving(null)}>Done</button></div>}
         {!tool && walking && <div className="stage-hint">Settlers on the way · {clock(post.arrive - g.t)}</div>}
         <div className="b-cam">
           <button aria-label="Zoom in" onClick={() => sceneRef.current?.rig.zoomBy(0.8)}><Icon n="plus" size={18} /></button>
@@ -106,7 +119,7 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
             <div className="big-row"><b>{cut ? '0' : `+${Math.round(y.total)}`}</b><span>a minute to your capital</span></div>
             {!cut && y.total > 0 && <div className="yield-row">{Object.entries(y.out).filter(([, v]) => (v ?? 0) >= 0.5).map(([r, v]) => <span key={r}><Icon n={r} size={16} />+{Math.round(v!)}</span>)}{y.tax > 0 && <em>incl. {Math.round(y.tax)} tax</em>}</div>}
             <div className="rows">
-              <div><Icon n="people" size={18} /><span>{Math.floor(post.pop)} villagers · room for {postCap(c)}</span><em>{y.builders ? `${y.builders} building` : y.idle ? `${y.idle} idle, paying tax` : y.gatherers ? `${Math.round(y.staffed * 100)}% staffed` : 'idle'}</em></div>
+              <div><Icon n="people" size={18} /><span>{Math.floor(post.pop)} {town ? 'people' : 'villagers'} · room for {postCap(c)}</span><em>{y.builders ? `${y.builders} building` : town ? `${Math.round(y.tax)} gold in taxes` : y.idle ? `${y.idle} idle, paying tax` : y.gatherers ? `${Math.round(y.staffed * 100)}% staffed` : 'idle'}</em></div>
             </div>
             {cut && <p className="warn">No chain of your land links it to the capital.</p>}
             {ex.level === 'danger' && !walking && <p className="warn">{ex.who} nearby could burn it. Guard it from the map.</p>}
@@ -132,22 +145,23 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
                 <div><h3>{postName(c, selB.def)}</h3><p className="hint">{selB.left ? 'Under construction' : POST_DEFS[selB.def].desc}</p></div>
               </div>
               {selB.def === 'barracks' && !selB.left && <TrainPanel g={g} place={id} bldId={selB.id} def="barracks" run={(fn) => { const e = act(fn); if (typeof e === 'string') flash(e); }} />}
-              {selB.def !== 'hall' && <button className="danger" onClick={() => { act((gg) => postRemove(gg, id, selB.id)); setSel(null); }}>{selB.left ? 'Cancel · full refund' : 'Pull down · half refund'}</button>}
+              <button onClick={() => { setMoving(selB.id); setTool(null); setSel(null); }}><Icon n="move" size={18} />Move</button>
+              {selB.def !== first && <button className="danger" onClick={() => { act((gg) => postRemove(gg, id, selB.id)); setSel(null); }}>{selB.left ? 'Cancel · full refund' : 'Pull down · half refund'}</button>}
             </div>
           )}
 
           <div className="card">
             <span className="eyebrow">Lay out</span>
             <div className="post-build">
-              {['hall', 'house', ...kindsOf(id).map((x) => SITE_KIND[x].def), 'palisade', 'tower'].map((key) => {
+              {postMenu(c).map((key) => {
                 const D = POST_DEFS[key];
-                const n = post.town.bl.filter((b) => b.def === key).length, max = postMax(g, key);
-                const locked = !hasHall && key !== 'hall';
+                const n = post.town.bl.filter((b) => b.def === key).length, max = postMaxOf(g, c, key);
+                const locked = !hasHall && key !== first;
                 const full = n >= max;
                 return (
                   <button key={key} className={tool === key ? 'on' : ''} disabled={locked || full} onClick={() => { setTool(tool === key ? null : key); setSpot(null); setSel(null); }}>
                     <Thumb b={postModel(g, c, key)} size={38} />
-                    <span><b>{postName(c, key)}{max > 1 ? ` · ${n}/${max}` : ''}</b><em>{full ? (post.town.bl.some((b) => b.def === key && b.left) ? 'Under way' : 'Built') : locked ? 'Build the hall first' : `${costText(D.cost) || 'Free'} · ${D.secs}s`}</em></span>
+                    <span><b>{postName(c, key)}{max > 1 ? ` · ${n}/${max}` : ''}</b><em>{full ? (post.town.bl.some((b) => b.def === key && b.left) ? 'Under way' : 'Built') : locked ? `Build the ${POST_DEFS[first].name.toLowerCase()} first` : `${costText(D.cost) || 'Free'} · ${D.secs}s${GATHER_KIND[key] && yieldShare(id, GATHER_KIND[key]) < 1 ? ' · 60% here' : ''}`}</em></span>
                   </button>
                 );
               })}

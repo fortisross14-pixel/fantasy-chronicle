@@ -6,7 +6,7 @@ import {
 } from '../game/data';
 import {
   HERO_COST, TAX_NAMES, crews, sites, buildSecs, houseTier, trainBlock, startTraining, cancelTraining, trainKey, trainSecs, trainedAt, drillYards, allRegs, spare, researching, training, armiesAt, armyCap, bldOf, canRecruit, costText, countOf, demolish, disband, equip, equipBlock, equipItem, has, heroStat, hireHero,
-  houseAppeal, houseCap, links, mark, place, placeBlock, playerRegs, racePop, recruit, recruitCost, refill, refillCost, regLevel, researchBlock, spendPoint,
+  houseAppeal, houseCap, links, mark, place, placeBlock, moveBlock, moveBuilding, playerRegs, racePop, recruit, recruitCost, refill, refillCost, regLevel, researchBlock, spendPoint,
   startResearch, stats, tierCost, transfer, buildCost, techCost, foodLinks, MILL_REACH, supplyPer, pickFork, forkOf,
   type Army, type Game, type Regiment,
 } from '../game/state';
@@ -33,8 +33,13 @@ export function CityView({ g }: { g: Game }) {
   const [overlay, setOverlay] = useState<RaceId | null>(null);
   const flash = (t: string) => { sfx('error'); setNote(t); window.setTimeout(() => setNote((m) => (m === t ? '' : m)), 2200); };
 
-  const def = tool ? BUILDING[tool] : null;
-  const fw = def ? (turned ? def.h : def.w) : 0, fh = def ? (turned ? def.w : def.h) : 0;
+  // tools that are not buildings: the bulldozer, and picking a building up to move it
+  const [moving, setMoving] = useState<number | null>(null);
+  const [hoverB, setHoverB] = useState<number | null>(null);
+  const special = tool === 'bulldoze' || tool === 'move';
+  const movingB = moving !== null ? bldOf(g.town, moving) : undefined;
+  const def = tool && !special ? BUILDING[tool] : movingB ? BUILDING[movingB.def] : null;
+  const fw = movingB ? (turned ? movingB.h : movingB.w) : def ? (turned ? def.h : def.w) : 0, fh = movingB ? (turned ? movingB.w : movingB.h) : def ? (turned ? def.w : def.h) : 0;
   // the footprint follows the pointer and snaps inside the city
   const snap = (tile: number, w: number, h: number) => ({ x: Math.max(0, Math.min(GRID_W - w, (tile % GRID_W) - Math.floor(w / 2))), y: Math.max(0, Math.min(GRID_H - h, Math.floor(tile / GRID_W) - Math.floor(h / 2))) });
   // ...and leans onto a road within two tiles, so a building lands beside the street you aimed at
@@ -48,12 +53,39 @@ export function CityView({ g }: { g: Game }) {
     }
     return best ?? p;
   };
-  const ghostAt = (tile: number) => (tool && tool !== 'road' ? magnet(tile, tool, fw, fh) : snap(tile, fw, fh));
-  const live = useRef({ tool, spot, fw, fh });
-  live.current = { tool, spot, fw, fh };
+  const magnetMove = (tile: number, id: number, w: number, h: number) => {
+    const p = snap(tile, w, h);
+    if (moveBlock(g, id, p.x, p.y, w, h) !== 'Must touch a road') return p;
+    for (const d of [1, 2]) for (const [dx, dy] of [[0, d], [0, -d], [d, 0], [-d, 0], [d, d], [-d, -d], [d, -d], [-d, d]]) { const q = { x: p.x + dx, y: p.y + dy }; if (!moveBlock(g, id, q.x, q.y, w, h)) return q; }
+    return p;
+  };
+  const ghostAt = (tile: number) => (moving !== null ? magnetMove(tile, moving, fw, fh) : tool && tool !== 'road' && !special ? magnet(tile, tool, fw, fh) : snap(tile, fw, fh));
+  const live = useRef({ tool, spot, fw, fh, moving });
+  live.current = { tool, spot, fw, fh, moving };
 
+  const bulldoze = (tile: number) => {
+    const o = g.town.occ[tile];
+    if (o === 0) return;
+    const b = o > 0 ? bldOf(g.town, o) : null;
+    if (b?.def === 'townhall') { flash('The town hall stays'); return; }
+    act((gg) => demolish(gg, tile));
+    sfx(o === -1 ? 'click' : 'build');
+  };
+  const drop = (tile: number) => {
+    const L = live.current;
+    const b = L.moving !== null ? bldOf(g.town, L.moving) : undefined;
+    if (!b) return;
+    const p = magnetMove(tile, b.id, L.fw, L.fh);
+    const e = act((gg) => moveBuilding(gg, b.id, p.x, p.y, L.fw, L.fh));
+    if (e) { flash(e); return; }
+    sfx('build');
+    sceneRef.current?.burst(p.x + L.fw / 2, p.y + L.fh / 2, 'dust');
+    setMoving(null); setTurned(false);
+  };
   const build = (tile: number) => {
     const L = live.current;
+    if (L.tool === 'bulldoze') { bulldoze(tile); return; }
+    if (L.tool === 'move') { if (L.moving !== null) drop(tile); else { const o = g.town.occ[tile]; if (o > 0) { setMoving(o); setTurned(false); setSpot(tile); } } return; }
     if (!L.tool) return;
     const p = magnet(tile, L.tool, L.fw, L.fh);
     const err = placeBlock(g, L.tool, p.x, p.y, L.fw, L.fh);
@@ -75,8 +107,14 @@ export function CityView({ g }: { g: Game }) {
       setSel(o > 0 ? o : null);
       if (o > 0) setTab('build');
     };
-    sc.onHover = (tile) => { if (live.current.tool && live.current.tool !== 'road' && tile !== null) setSpot(tile); };
+    sc.onHover = (tile) => {
+      const L = live.current;
+      if (L.tool === 'bulldoze' || (L.tool === 'move' && L.moving === null)) { const o = tile !== null ? g.town.occ[tile] : 0; setHoverB(o > 0 ? o : null); return; }
+      if (L.tool && L.tool !== 'road' && tile !== null) setSpot(tile);
+    };
     sc.onPaint = (tile) => {
+      if (live.current.tool === 'bulldoze') { bulldoze(tile); return true; } // drag to clear a stretch of road or several buildings
+      if (live.current.tool === 'move' && live.current.moving === null) return false;
       if (live.current.tool && live.current.tool !== 'road') { setSpot(tile); return true; } // dragging a finger moves the building
       if (live.current.tool !== 'road') return false;
       if (g.town.occ[tile] === 0 && act((gg) => place(gg, 'road', tile % GRID_W, Math.floor(tile / GRID_W), 1, 1))) sfx('click');
@@ -84,7 +122,7 @@ export function CityView({ g }: { g: Game }) {
     };
     act((gg) => mark(gg, 'city'));
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setTool(null); setSpot(null); }
+      if (e.key === 'Escape') { if (live.current.moving !== null) setMoving(null); else { setTool(null); setSpot(null); } }
       if (e.key.toLowerCase() === 'r') setTurned((t) => !t);
     };
     window.addEventListener('keydown', key);
@@ -120,12 +158,16 @@ export function CityView({ g }: { g: Game }) {
       }
     }
     let ghost: Ghost | null = null;
-    if (def && tool !== 'road' && spot !== null) {
+    if (movingB && spot !== null) {
+      const p = ghostAt(spot);
+      ghost = { ...p, model: movingB.model ?? BUILDING[movingB.def].model ?? movingB.def, w: fw, h: fh, ok: !moveBlock(g, movingB.id, p.x, p.y, fw, fh), radius: 0 };
+    } else if (def && !special && tool !== 'road' && spot !== null) {
       const p = ghostAt(spot);
       ghost = { ...p, model: def.model ?? tool!, w: fw, h: fh, ok: !placeBlock(g, tool!, p.x, p.y, fw, fh), radius: def.appeal ? def.radius ?? 0 : tool === 'mill' || tool === 'bakery' ? MILL_REACH : 0 };
     }
     const sd = selB ? BUILDING[selB.def] : null;
-    sc.sync(g.town, { builders: crews(g) * 4, sel: selB?.id ?? null, ghost, bad, heat, reach: selB && (sd?.appeal || selB.def === 'mill' || selB.def === 'bakery') ? { x: selB.x + selB.w / 2, y: selB.y + selB.h / 2, r: sd?.appeal ? sd.radius ?? 0 : MILL_REACH } : null, pop: s.pop });
+    if (tool === 'bulldoze' && hoverB !== null) bad.add(hoverB);
+    sc.sync(g.town, { labels: (b) => finishLabel(b.def), lifted: moving, builders: crews(g) * 4, sel: (tool === 'move' && moving === null ? hoverB : null) ?? selB?.id ?? null, ghost, bad, heat, reach: selB && (sd?.appeal || selB.def === 'mill' || selB.def === 'bakery') ? { x: selB.x + selB.w / 2, y: selB.y + selB.h / 2, r: sd?.appeal ? sd.radius ?? 0 : MILL_REACH } : null, pop: s.pop });
   });
 
   const goTo = (def: string) => {
@@ -144,8 +186,8 @@ export function CityView({ g }: { g: Game }) {
         <div className="city-title"><h2>{CITY_DEF[g.home].name}</h2><span>{ageWord(g.age)} · {Math.round(s.pop)} people</span></div>
         {tool && (
           <div className="stage-hint">
-            {tool === 'road' ? 'Tap or drag to lay road' : `${def!.name}: click to place · R turns · Esc stops`}
-            {tool !== 'road' && def!.w !== def!.h && <button onClick={() => setTurned(!turned)}>Turn</button>}
+            {tool === 'road' ? 'Tap or drag to lay road' : tool === 'bulldoze' ? 'Bulldoze: tap or drag over what should go · Esc stops' : tool === 'move' ? (movingB ? `Moving the ${BUILDING[movingB.def].name}: click where it goes · R turns · Esc drops it back` : 'Move: tap the building to pick up') : `${def!.name}: click to place · R turns · Esc stops`}
+            {((tool !== 'road' && !special && def!.w !== def!.h) || (movingB && movingB.w !== movingB.h)) && <button onClick={() => setTurned(!turned)}>Turn</button>}
             <button onClick={() => { setTool(null); setSpot(null); }}>Done</button>
           </div>
         )}
@@ -200,6 +242,10 @@ export function CityView({ g }: { g: Game }) {
             {nextAge && !has(g, nextAge) && !g.labs.townhall && !researchBlock(g, nextAge) && (
               <button className="strip gold" onClick={() => run((gg) => startResearch(gg, nextAge))}><Icon n="crest" size={18} /><span><b>{TECH[nextAge].name}</b> · {costText(techCost(g, nextAge))}</span><Icon n="arrow" size={16} /></button>
             )}
+            <div className="tools">
+              <button className={tool === 'bulldoze' ? 'on danger' : ''} onClick={() => { setTool(tool === 'bulldoze' ? null : 'bulldoze'); setMoving(null); setSel(null); }}><Icon n="bulldoze" size={20} />Bulldoze</button>
+              <button className={tool === 'move' ? 'on' : ''} onClick={() => { setTool(tool === 'move' ? null : 'move'); setMoving(null); setSel(null); }}><Icon n="move" size={20} />Move</button>
+            </div>
             <div className="cats">
               {CATS.map((c) => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => { setCat(c.id); if (c.id === 'road') pickTool('road'); }}><Icon n={c.id} size={26} />{c.name}</button>)}
             </div>
@@ -285,6 +331,15 @@ export function CityView({ g }: { g: Game }) {
       </aside>
     </div>
   );
+}
+
+/** The words that rise over a building when it is finished: what it adds. */
+function finishLabel(def: string): string {
+  const d = BUILDING[def];
+  if (d.house) return `+${d.house.cap} homes`;
+  if (d.out) return Object.entries(d.out).map(([r, v]) => `+${v} ${r}`).join(' ');
+  if (QUARTERS[def]) return `+${QUARTERS[def]} regiments`;
+  return `${d.name} ready`;
 }
 
 function TechRow({ g, id, run, showAt, onGo }: { g: Game; id: string; run: (fn: (gg: Game) => string | null | boolean) => void; showAt?: boolean; onGo?: () => void }) {

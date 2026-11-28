@@ -27,6 +27,14 @@ The city is a 64 × 48 grid of small tiles. Buildings take up real room:
 | Hall | 8 × 6, 8 × 8, 8 × 10 | Barracks, Archery Range, Market, Stables, Temple, Town Hall |
 | Great work | 10 × 10, 10 × 12 | Citadel, Great Monument, Grand Temple |
 
+**Bulldoze and move.** Above the building list are two tools:
+- **Bulldoze:** tap or drag over buildings and roads to clear them. A finished building returns half its cost, a site all of it. The town hall stays.
+- **Move:** tap a building to pick it up, then click where it should go. It keeps its people and its progress, and moving is free. R turns it; Esc puts it back.
+
+In a province, select a building and press Move.
+
+**You see it happen.** Placing or clearing raises a puff of dust. When a building is finished it bounces, throws gold sparks and shows what it adds ("+24 homes", "+18 wood", "+3 regiments").
+
 **Placing.** Pick a building and it floats over the grid under the pointer, its footprint green (it fits) or red (it does not). Every building must touch a road, and the outline leans onto a road within two tiles of the pointer. Click or tap to place it. The building stays in hand for the next one, so a row of houses takes a few clicks. R turns it and Esc puts it down. On a tablet, drag a finger to move the building and lift to see where it is, then tap to place.
 
 **Construction.** A placed building is a site, and it does nothing until it is finished.
@@ -89,6 +97,8 @@ You found the city as one people; the others move in if you build their homes an
 | Goblins | Markets and trade bring more gold | Rabble, Slingers, Great Wargs |
 
 ## Armies: fewer, bigger choices
+
+Battles run at 70% of real time (fast is 1.4×), so manoeuvres can be read and answered.
 
 - Regiments are **30–40 soldiers** (cavalry 20, swarms 60, war-beasts 8).
 - **Soldiers are people.** Training a regiment calls up its soldiers from your homes: 40 footmen leave 40 humans' worth of homes, and those workers and taxpayers are gone. Militia come from the founding people, and every other regiment from its own people. Ten people always stay home. Thinned ranks refill from your homes while the regiment rests in a friendly town. Sending a regiment home returns its soldiers to homes with room. Soldiers eat 0.05 food a minute each.
@@ -187,29 +197,42 @@ Rates are per minute at full staffing.
 
 ## Provinces
 
-The world map is split into provinces. Each town owns one, and so does each stretch of land between the towns. Every place owns the ground nearest to it, out to about 330 map units. Provinces that share a border touch, and armies move from one province to a bordering one. There are no roads.
+The world map is split into provinces. Every place owns the ground nearest to it, out to about 330 map units. Provinces that share a border touch, and armies move from one province to a bordering one. There are no roads.
 
 - **Your capital** is one province: entering it opens the city.
-- **Towns** are provinces taken in battle. They pay tribute.
-- **Land provinces** each hold two kinds of resource, drawn as icons on the map: woodland, stone hills, ore seam, fields or crossroads.
+- **Rival capitals** are the only towns on the map at the start. Everything else is **empty land**, unguarded, waiting to be settled. The free towns of older versions are now large provinces.
+- **Size.** Each province is small, medium or large. Size sets its clearing (28×20, 40×28 or 52×36 tiles) and how much can stand there:
+
+| Size | Outpost houses | Gatherers of each kind | Town houses |
+|---|---|---|---|
+| Small | 3 | 1 | 10 |
+| Medium | 5 | 2 | 20 |
+| Large | 8 | 3 | 36 |
+
+  Two more outpost houses are allowed from the Kingdom age.
+- **Resources.** Each province has two or three of its own, shown as icons on the map: woodland, stone hills, ore seam, fields or crossroads. Wood and food can be gathered anywhere; where they are not the land's own, they come at 60%.
 - **Crossing.** Armies may march across empty, unclaimed land without stopping or claiming it. Rivals claim land by making it the goal of a march.
 
-### Settling a province
+### Town or outpost
 
-- **Claiming.** Tap a free province that borders yours and send 10 settlers (50 wood, 20 gold; the city needs at least 60 people). They walk there, 8 seconds or more. A province held by wild folk or a rival must be taken with an army first.
-- **Entering.** **Enter the province** opens its clearing. What grows at the edge matches its resources: trees, rock, ore or wheat. **Back to the map** leaves it.
-- **Building.** Lay out the outpost hall first. After that, you choose:
-  - houses (up to 4, or 6 from the Kingdom age)
-  - a barracks: quarters 2 more regiments and trains guards for the province
-  - up to 2 of each gatherer the province has: woodcutter, quarry, mine, farmstead or trading post
-  - a palisade
-  - up to 2 watchtowers
+Tap a free province that borders yours and choose what to found. The settlers walk there, 8 seconds or more, then build what you lay out, one thing at a time in the order you laid it out.
 
-  The settlers build one thing at a time, in the order you laid it out. Ten villagers build at the normal pace. Woodcutters, quarries and mines stand at the edge, by the trees or rock.
-- **Working.** Once the hall stands, villagers move in up to 10 plus 12 a house. Villagers who are building do not gather, and a gatherer needs 12 to work at full pace. Output a minute per gatherer: wood 16, food 14, gold 12, stone 11, ore 10.
-- **Suburbs.** Villagers who have no work pay 0.125 gold a minute each. A province of houses alone is a suburb.
+| | Outpost | Town |
+|---|---|---|
+| Settlers | 10 | 20 |
+| Cost | 50 wood, 20 gold | 150 wood, 60 gold, 20 stone |
+| City needs | 60 people | 80 people |
+| Build first | Outpost hall | Town square |
+| Then | houses, gatherers (woodcutter, quarry, mine, farmstead, trading post), barracks, palisade, watchtowers | town houses, well, tavern, market, temple, one of each gatherer, barracks, palisade, watchtowers |
+| People | 10 plus 12 a house | 20 plus 24 a house: ×1.5 with a well and a tavern, ×2 with a market and a temple as well |
+| Gives | what the gatherers make; idle villagers pay 0.125 gold each | every resident pays tax (0.075 gold, more as homes grow); the tavern adds 5 gold and the market 12; residents eat |
+
+- **Entering.** **Enter the province** opens its clearing, with its resources at the edge: trees, rock, ore or wheat. **Back to the map** leaves it.
+- **Builders.** Ten villagers build at the normal pace. Woodcutters, quarries and mines stand at the edge, by the trees or rock.
+- **Working.** A gatherer needs 12 workers for full pace. Output a minute per gatherer: wood 16, food 14, gold 12, stone 11, ore 10.
 - **Supply.** A province's output reaches the capital only while an unbroken chain of your own provinces links it home.
-- **Upkeep.** 1 gold a minute per building, the hall excepted.
+- **Upkeep.** 1 gold a minute per building, except the hall, the town square and town houses.
+- **Goal.** Each map asks you to settle about a third of its provinces (at least 3), alongside breaking its rivals.
 
 ### Defence
 

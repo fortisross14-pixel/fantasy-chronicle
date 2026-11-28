@@ -7,6 +7,9 @@ import { reducedMotion, setMode, settings, sfx, type Sfx } from '../ui/audio';
 import { BattleRenderer } from './render';
 import { Battle, active, fighting, type BattleSetup, type BUnit } from './sim';
 
+/** Battles run at 70% of real time, so manoeuvres can be read and answered. */
+const BATTLE_PACE = 0.7;
+
 const SPELL_ICON: Record<string, string> = { warcry: 'flag', cleave: 'arms', fireball: 'fire', blizzard: 'snow', heal: 'spark', rally: 'banner', volley: 'bow', snare: 'web' };
 const KIND_GLYPH: Record<string, string> = { sword: '⚔', spear: '🔱', bow: '🏹', cav: '🐎' };
 
@@ -79,7 +82,8 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
     const loop = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      const simDt = document.hidden ? 0 : dt * live.current.speed;
+      // battles run a little slower than real time so manoeuvres can be read and answered
+      const simDt = document.hidden ? 0 : dt * live.current.speed * BATTLE_PACE;
       acc += simDt;
       while (acc >= 0.05) { battle.step(0.05); acc -= 0.05; }
       r.selection.clear();

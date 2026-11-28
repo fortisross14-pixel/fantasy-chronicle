@@ -279,7 +279,7 @@ export interface CityDef {
   river?: boolean;
   /** Set for land that can be claimed and worked, not a town. */
   /** Land provinces: the main kind, and every kind worked there. */
-  site?: SiteKind; kinds?: SiteKind[];
+  site?: SiteKind; kinds?: SiteKind[]; size?: ProvSize;
 }
 
 // ---------- Land: resource sites between the towns ----------
@@ -293,8 +293,21 @@ export const SITE_KIND: Record<SiteKind, { name: string; res: Res; out: number; 
   food: { name: 'Fields', res: 'food', out: 14, gatherer: 'Farmstead', icon: 'farm', def: 'farmstead' },
   gold: { name: 'Crossroads', res: 'gold', out: 12, gatherer: 'Trading post', icon: 'market', def: 'tradepost' },
 };
-/** The clearing an outpost is built in, in tiles. */
+/** Provinces come in three sizes: the size of their clearing, and how much can be built there. */
+export type ProvSize = 'small' | 'medium' | 'large';
+export const PROV_SIZE: Record<ProvSize, { name: string; w: number; h: number; houses: number; gather: number; townHouses: number }> = {
+  small: { name: 'Small', w: 28, h: 20, houses: 3, gather: 1, townHouses: 10 },
+  medium: { name: 'Medium', w: 40, h: 28, houses: 5, gather: 2, townHouses: 20 },
+  large: { name: 'Large', w: 52, h: 36, houses: 8, gather: 3, townHouses: 36 },
+};
+/** The largest clearing (older code and tests use these). */
 export const POST_W = 40, POST_H = 28;
+/** What you found on a province: an outpost works the land, a town grows people and pays taxes. */
+export type ProvKind = 'outpost' | 'town';
+export const FOUND: Record<ProvKind, { name: string; settlers: number; cost: Cost; need: number; desc: string }> = {
+  outpost: { name: 'Outpost', settlers: 10, cost: { wood: 50, gold: 20 }, need: 60, desc: 'Woodcutters, mines and farms send what the land gives.' },
+  town: { name: 'Town', settlers: 20, cost: { wood: 150, gold: 60, stone: 20 }, need: 80, desc: 'Homes, a well, a tavern and a market: people settle and pay taxes.' },
+};
 /** Gold a minute paid by each villager who has no work: a province of houses is a suburb. */
 export const SUBURB_TAX = 0.125;
 /** The building that works each kind of land. */
@@ -310,6 +323,12 @@ export const POST_DEFS: Record<string, PostDef> = {
   mine: { name: 'Mine', w: 6, h: 6, cost: { wood: 60, gold: 15 }, secs: 35, max: 2, desc: 'Digs the ore seam at the edge. Six villagers work it at full pace.', icon: 'mine', model: 'mine' },
   farmstead: { name: 'Farmstead', w: 6, h: 6, cost: { wood: 40 }, secs: 25, max: 2, desc: 'Fields and a barn. Six villagers work it at full pace.', icon: 'farm', model: 'farm' },
   tradepost: { name: 'Trading post', w: 6, h: 6, cost: { wood: 50, gold: 20 }, secs: 30, max: 2, desc: 'Trades with passing caravans. Six villagers work it at full pace.', icon: 'market', model: 'market' },
+  square: { name: 'Town square', w: 8, h: 8, cost: {}, secs: 40, max: 1, desc: 'The heart of the town. Build it first.', icon: 'townhall', model: 'townhall' },
+  townhouse: { name: 'Town house', w: 4, h: 4, cost: { wood: 25 }, secs: 12, max: 36, desc: 'Home for 24. Grows with a well and a tavern, then a market and a temple.', icon: 'cottage' },
+  well: { name: 'Well', w: 3, h: 3, cost: { stone: 20 }, secs: 10, max: 2, desc: 'Fresh water: homes grow to the next step with a tavern.', icon: 'well', model: 'well' },
+  tavern: { name: 'Tavern', w: 6, h: 6, cost: { wood: 60 }, secs: 25, max: 1, desc: 'A place to gather: +5 gold, and homes grow.', icon: 'tavern', model: 'tavern' },
+  market: { name: 'Market', w: 8, h: 8, cost: { wood: 100, stone: 50 }, secs: 35, max: 1, desc: '+12 gold, and homes grow to burgher houses with a temple.', icon: 'market', model: 'market' },
+  temple: { name: 'Temple', w: 8, h: 10, cost: { wood: 120, stone: 90 }, secs: 45, max: 1, desc: 'Homes grow to burgher houses with a market.', icon: 'temple', model: 'temple' },
   palisade: { name: 'Palisade', w: 3, h: 3, cost: { wood: 90 }, secs: 45, max: 1, desc: 'A wooden wall: attackers must break a gate.', icon: 'walls', model: 'walls' },
   tower: { name: 'Watchtower', w: 3, h: 3, cost: { wood: 35, stone: 35 }, secs: 25, max: 2, desc: 'Each adds a band of archers.', icon: 'watchtower', model: 'watchtower' },
 };
@@ -317,25 +336,25 @@ export const SETTLERS = 10;
 export const FOUND_COST: Cost = { wood: 50, gold: 20 };
 
 const sb = { human: 1, elf: 1, dwarf: 1, orc: 1, goblin: 1 };
-const site = (id: string, name: string, x: number, y: number, kind: SiteKind, also: SiteKind): CityDef => ({ id, name, x, y, biome: 'plains', bias: sb, owner: 'neutral', tribute: {}, site: kind, kinds: [kind, also] });
+const site = (id: string, name: string, x: number, y: number, kind: SiteKind, also: SiteKind, size: ProvSize = 'medium', third?: SiteKind): CityDef => ({ id, name, x, y, biome: 'plains', bias: sb, owner: 'neutral', tribute: {}, site: kind, kinds: third ? [kind, also, third] : [kind, also], size });
 export const SITES: CityDef[] = [
   site('oakvale', 'Oakvale', 395, 450, 'wood', 'food'),
   site('redfields', 'Redfields', 590, 535, 'food', 'gold'),
-  site('brightmeadow', 'Brightmeadow', 380, 690, 'food', 'wood'),
-  site('greystone', 'Greystone', 690, 410, 'stone', 'ore'),
-  site('saltmarsh', 'Salt Marsh', 490, 790, 'gold', 'food'),
+  site('brightmeadow', 'Brightmeadow', 380, 690, 'food', 'wood', 'small'),
+  site('greystone', 'Greystone', 690, 410, 'stone', 'ore', 'small'),
+  site('saltmarsh', 'Salt Marsh', 490, 790, 'gold', 'food', 'small'),
   site('fenwood', 'Fenwood', 830, 770, 'wood', 'food'),
   site('wolfpine', 'Wolfpine', 1010, 630, 'wood', 'stone'),
-  site('dustfields', 'Dustfields', 1230, 470, 'food', 'gold'),
-  site('cinderpit', 'Cinder Pit', 1170, 590, 'ore', 'stone'),
+  site('dustfields', 'Dustfields', 1230, 470, 'food', 'gold', 'large', 'stone'),
+  site('cinderpit', 'Cinder Pit', 1170, 590, 'ore', 'stone', 'small'),
   site('irondeep', 'Irondeep', 965, 250, 'ore', 'stone'),
-  site('highpass', 'High Pass', 715, 215, 'stone', 'wood'),
+  site('highpass', 'High Pass', 715, 215, 'stone', 'wood', 'small'),
   site('goldcrest', 'Goldcrest', 1300, 260, 'gold', 'ore'),
   site('frostpine', 'Frostpine', 430, 150, 'wood', 'stone'),
-  site('ironhill', 'Ironhill', 470, 270, 'ore', 'wood'),
+  site('ironhill', 'Ironhill', 470, 270, 'ore', 'wood', 'small'),
   site('ashgrove', 'Ashgrove', 130, 420, 'wood', 'food'),
 ];
-export const isSite = (id: string) => !!SITES.find((x) => x.id === id);
+export const isSite = (id: string) => !!CITY_DEF[id]?.site;
 const bias = (human: number, elf: number, dwarf: number, orc: number, goblin: number): Record<RaceId, number> => ({ human, elf, dwarf, orc, goblin });
 
 export const MAP_W = 1600;
@@ -358,6 +377,24 @@ export const CITIES: CityDef[] = [
   { id: 'saltcliff', name: 'Saltcliff', x: 330, y: 800, biome: 'coast', bias: bias(1.2, 0.9, 0.9, 0.9, 1.2), owner: 'neutral', tribute: { food: 10, gold: 8 } },
 ];
 export const CITY_DEF: Record<string, CityDef> = Object.fromEntries([...CITIES, ...SITES].map((c) => [c.id, c]));
+// The free towns of older versions are now empty provinces, larger than most, with the resources of their land.
+const FREE_LAND: Record<string, [SiteKind, SiteKind, ProvSize, SiteKind | null]> = {
+  sunport: ['gold', 'food', 'large', 'wood'],
+  mirefen: ['food', 'wood', 'large', 'ore'],
+  ashford: ['food', 'gold', 'large', 'wood'],
+  wolfden: ['ore', 'stone', 'large', 'food'],
+  frostwatch: ['stone', 'wood', 'large', null],
+  thornwood: ['wood', 'food', 'large', null],
+  dunmarch: ['gold', 'stone', 'large', 'food'],
+  saltcliff: ['stone', 'gold', 'medium', 'food'],
+};
+for (const c of CITIES) {
+  const f = FREE_LAND[c.id];
+  if (!f) continue;
+  c.site = f[0]; c.kinds = f[3] ? [f[0], f[1], f[3]] : [f[0], f[1]]; c.size = f[2]; c.tribute = {};
+}
+/** Every province that can be claimed. */
+export const LANDS: CityDef[] = [...CITIES.filter((c) => c.site), ...SITES];
 
 /** Kept for older references: towns that were joined by roads. Borders between provinces now decide who touches whom. */
 export const ROADS: [string, string][] = [];

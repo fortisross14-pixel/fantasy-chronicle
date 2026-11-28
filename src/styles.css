@@ -357,3 +357,11 @@ button.plain::before { display: none; }
 button.mini { min-height: 30px; width: 30px; padding: 0; flex: none; }
 .stage-chips .research-chip { flex-wrap: wrap; } .stage-chips .research-chip i { flex-basis: 100%; }
 .stage-chips .research-chip { flex-direction: row; }
+
+.tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.tools button { min-height: 44px; gap: 8px; font-size: 0.8rem; letter-spacing: 0.08em; }
+.tools button.on { --edge: var(--teal); color: #eafffb; }
+.tools button.on.danger { --edge: #e0503c; color: #ffd8d0; }
+
+.found { display: flex; flex-direction: column; gap: 4px; }
+.found button { justify-content: flex-start; text-align: left; }

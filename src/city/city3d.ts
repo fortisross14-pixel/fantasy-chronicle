@@ -21,7 +21,7 @@ const STONE = 0xa4a29c, DSTONE = 0x74767c, RED = 0xb0503c;
 export interface Ghost { x: number; y: number; w: number; h: number; ok: boolean; radius: number; model?: string }
 /** Options for a smaller clearing such as an outpost: its grid, whether it has a city gate, and what grows at its edge. */
 export interface SceneOpts { w: number; h: number; gate: boolean; wild?: ('wood' | 'stone' | 'ore' | 'food' | 'gold')[] }
-export interface View { builders?: number; sel: number | null; ghost: Ghost | null; bad: Set<number>; heat: Map<number, number> | null; reach: { x: number; y: number; r: number } | null; pop: number }
+export interface View { labels?: (b: { def: string }) => string; lifted?: number | null; builders?: number; sel: number | null; ghost: Ghost | null; bad: Set<number>; heat: Map<number, number> | null; reach: { x: number; y: number; r: number } | null; pop: number }
 
 export class CityScene {
   rig: CameraRig;
@@ -48,6 +48,13 @@ export class CityScene {
   private folk: { a: number; b: number; k: number; v: number; side: number }[] = [];
   private pop = 0;
   private raf = 0;
+  // effects: dust when something is placed or knocked down, gold sparks and a label when it is finished
+  private fx: { obj: THREE.Object3D; v: THREE.Vector3; life: number; max: number; kind: 'bit' | 'ring' | 'text' }[] = [];
+  private bitGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
+  private ringGeo = new THREE.RingGeometry(0.85, 1, 40);
+  private bounce = new Map<number, { t0: number; base: number }>();
+  private sites = new Set<number>();
+  private primed = false;
 
   private gw: number; private gh: number; private hw: number; private hh: number;
   private wx(tx: number) { return (tx - this.gw / 2) * TILE; }
@@ -184,6 +191,7 @@ export class CityScene {
         if (this.spots) this.wander(Math.min(0.1, (now - last) / 1000), now / 1000); else { this.walk(Math.min(0.1, (now - last) / 1000), now / 1000); this.builders(Math.min(0.1, (now - last) / 1000), now / 1000); }
         this.rig.update(Math.min(0.1, (now - last) / 1000));
         if (this.floater) this.floater.position.y = 1.4 + Math.sin(now / 260) * 0.35;
+        this.tickFx(Math.min(0.1, (now - last) / 1000), now / 1000);
         this.renderer.render(this.scene, this.rig.cam);
       }
       last = now;
@@ -337,6 +345,13 @@ export class CityScene {
       seen.add(b.id);
       if (b.def === 'walls') walls = true;
       let e = this.built.get(b.id);
+      if (this.primed && !e && b.left) this.burst(b.x + b.w / 2, b.y + b.h / 2, 'dust', undefined, Math.max(b.w, b.h) * TILE * 0.5);
+      if (b.left) this.sites.add(b.id);
+      else if (this.sites.has(b.id)) {
+        this.sites.delete(b.id);
+        this.burst(b.x + b.w / 2, b.y + b.h / 2, 'done', v.labels?.(b) ?? 'Finished', Math.max(b.w, b.h) * TILE * 0.5);
+        this.bounce.set(b.id, { t0: performance.now() / 1000, base: 0 });
+      }
       if (!e) {
         const mesh = new THREE.Mesh(buildingModel(b.model ?? BUILDING[b.def]?.model ?? b.def), this.mat);
         const sx = (b.w * TILE) / 9.4, sz = (b.h * TILE) / 9.4;
@@ -352,6 +367,12 @@ export class CityScene {
       }
       const heat = v.heat?.get(b.id);
       const m = e.plate.material as THREE.MeshBasicMaterial;
+      // a moved or turned building follows its record
+      e.mesh.position.set(this.wx(b.x + b.w / 2), 0, this.wz(b.y + b.h / 2));
+      e.plate.position.set(e.mesh.position.x, 0.2, e.mesh.position.z);
+      e.plate.scale.set(1, 1, 1);
+      if (Math.abs((e.plate.geometry as THREE.BoxGeometry).parameters.width - b.w * TILE) > 0.01) { e.plate.geometry.dispose(); e.plate.geometry = new THREE.BoxGeometry(b.w * TILE, 0.1, b.h * TILE); }
+      e.mesh.visible = v.lifted !== b.id;
       const sx = (b.w * TILE) / 9.4, sz = (b.h * TILE) / 9.4;
       const grow = (b.left && b.total ? 0.12 + 0.88 * (1 - b.left / b.total) : 1) * (1 + 0.22 * ((b.tier ?? 1) - 1));
       e.mesh.scale.set(sx, ((sx + sz) / 2) * grow, sz);
@@ -364,9 +385,12 @@ export class CityScene {
     }
     for (const [id, e] of this.built) {
       if (seen.has(id)) continue;
+      if (this.primed) this.burst(e.mesh.position.x / TILE + this.gw / 2, e.mesh.position.z / TILE + this.gh / 2, 'dust');
       this.scene.remove(e.mesh, e.plate);
       this.built.delete(id);
+      this.sites.delete(id);
     }
+    this.primed = true;
 
     // placement preview and service reach
     const g = v.ghost;
@@ -404,6 +428,58 @@ export class CityScene {
       this.wall.castShadow = true;
       this.scene.add(this.wall);
     } else if (!walls && this.wall) { this.scene.remove(this.wall); this.wall = null; }
+  }
+
+  /** A puff of dust (placing, moving, bulldozing) or a golden burst with a label (finished). */
+  burst(tx: number, ty: number, kind: 'dust' | 'done', label?: string, size = 4) {
+    const x = this.wx(tx), z = this.wz(ty);
+    const n = kind === 'done' ? 30 : 22;
+    for (let i = 0; i < n; i++) {
+      const col = kind === 'done' ? (i % 3 ? 0xffd45a : 0xfff2b0) : (i % 2 ? 0xc8b48c : 0x9c8a68);
+      const m = new THREE.Mesh(this.bitGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true }));
+      const a = Math.random() * Math.PI * 2, sp = (kind === 'done' ? 6 : 4) + Math.random() * 4;
+      m.position.set(x + Math.cos(a) * size * 0.4, 0.5 + Math.random() * 1.5, z + Math.sin(a) * size * 0.4);
+      m.scale.setScalar(kind === 'done' ? 0.5 + Math.random() * 0.4 : 0.8 + Math.random() * 1.2);
+      this.scene.add(m);
+      this.fx.push({ obj: m, v: new THREE.Vector3(Math.cos(a) * sp, (kind === 'done' ? 9 : 3) + Math.random() * 4, Math.sin(a) * sp), life: 0, max: kind === 'done' ? 1.3 : 0.9, kind: 'bit' });
+    }
+    const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: kind === 'done' ? 0xffd45a : 0xe8dcc0, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.4, z); ring.scale.setScalar(size * 0.6);
+    this.scene.add(ring);
+    this.fx.push({ obj: ring, v: new THREE.Vector3(size * 1.5, 0, 0), life: 0, max: 0.8, kind: 'ring' });
+    if (label) {
+      const cv = document.createElement('canvas');
+      cv.width = 512; cv.height = 96;
+      const c = cv.getContext('2d')!;
+      c.font = '700 40px Cinzel, Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.lineWidth = 8; c.strokeStyle = '#0c181e'; c.strokeText(label, 256, 48);
+      c.fillStyle = kind === 'done' ? '#ffd968' : '#f3ead6'; c.fillText(label, 256, 48);
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+      sp.scale.set(20, 3.75, 1); sp.position.set(x, 9, z); sp.renderOrder = 10;
+      this.scene.add(sp);
+      this.fx.push({ obj: sp, v: new THREE.Vector3(0, 2.2, 0), life: 0, max: 2.6, kind: 'text' });
+    }
+  }
+
+  private tickFx(dt: number, t: number) {
+    this.fx = this.fx.filter((f) => {
+      f.life += dt;
+      const k = f.life / f.max;
+      const mat = (f.obj as THREE.Mesh).material as THREE.Material & { opacity: number };
+      if (k >= 1) { this.scene.remove(f.obj); mat.dispose(); if (f.kind === 'text') ((f.obj as THREE.Sprite).material as THREE.SpriteMaterial).map?.dispose(); return false; }
+      if (f.kind === 'bit') { f.v.y -= 22 * dt; f.obj.position.addScaledVector(f.v, dt); if (f.obj.position.y < 0.2) { f.obj.position.y = 0.2; f.v.multiplyScalar(0.5); } f.obj.rotation.x += dt * 6; mat.opacity = 1 - k * k; }
+      else if (f.kind === 'ring') { f.obj.scale.setScalar(f.v.x * (0.4 + 0.6 * Math.sqrt(k))); mat.opacity = 1 - k; }
+      else { f.obj.position.addScaledVector(f.v, dt); mat.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3; }
+      return true;
+    });
+    // a finished building gives a little bounce
+    for (const [id, bo] of this.bounce) {
+      const e = this.built.get(id), age = t - bo.t0;
+      if (!e || age > 0.9) { if (e) e.mesh.scale.y = bo.base; this.bounce.delete(id); continue; }
+      if (!bo.base) bo.base = e.mesh.scale.y;
+      e.mesh.scale.y = bo.base * (1 + Math.sin(age * 14) * 0.22 * (1 - age / 0.9));
+    }
   }
 
   /** Swing the camera to a tile. */
