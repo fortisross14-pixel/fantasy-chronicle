@@ -10,6 +10,7 @@ import { sfx } from './audio';
 import { Icon } from './Icon';
 import { act } from './store';
 import { Thumb } from './thumbs';
+import { TrainPanel } from './CityView';
 
 
 const EXPO = { safe: 'Safe', watch: 'Guarded', danger: 'Exposed' } as const;
@@ -38,9 +39,8 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
     const e = act((gg) => postPlace(gg, id, t, p.x, p.y, D.w, D.h));
     if (e) { flash(e); return; }
     sfx('build');
-    setSpot(null);
-    // after the hall, go straight on to houses; otherwise put the tool down
-    setTool(t === 'hall' ? 'house' : null);
+    // after the hall, go straight on to houses; anything else stays in hand for another
+    if (t === 'hall') setTool('house');
   };
 
   useEffect(() => {
@@ -49,18 +49,15 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
     sc.onTap = (tile) => {
       const L = live.current;
       if (tile === null) { setSel(null); setSpot(null); return; }
-      if (L.tool) {
-        if (L.spot !== null) {
-          const D = POST_DEFS[L.tool], a = at(L.spot, D.w, D.h), x = tile % POST_W, y = Math.floor(tile / POST_W);
-          if (x >= a.x && x < a.x + D.w && y >= a.y && y < a.y + D.h) { build(L.spot); return; }
-        }
-        setSpot(tile);
-        return;
-      }
+      if (L.tool) { setSpot(tile); build(tile); return; }
       const o = g.cities[id].post?.town.occ[tile] ?? 0;
       setSel(o > 0 ? o : null);
     };
-    return () => sc.dispose();
+    sc.onHover = (tile) => { if (live.current.tool && tile !== null) setSpot(tile); };
+    sc.onPaint = (tile) => { if (!live.current.tool) return false; setSpot(tile); return true; };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setTool(null); setSpot(null); } };
+    window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('keydown', key); sc.dispose(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -68,7 +65,7 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
     const sc = sceneRef.current;
     if (!sc || !c.post) return;
     let ghost: Ghost | null = null;
-    if (d && spot !== null) { const p = at(spot, d.w, d.h); ghost = { ...p, w: d.w, h: d.h, ok: !postPlaceBlock(g, id, tool!, p.x, p.y, d.w, d.h), radius: 0 }; }
+    if (d && spot !== null) { const p = at(spot, d.w, d.h); ghost = { ...p, model: postModel(g, c, tool!), w: d.w, h: d.h, ok: !postPlaceBlock(g, id, tool!, p.x, p.y, d.w, d.h), radius: 0 }; }
     sc.sync(c.post.town, { sel, ghost, bad: new Set(), heat: null, reach: null, pop: g.t < c.post.arrive ? 0 : c.post.pop }, true);
   });
 
@@ -89,8 +86,7 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
         <div className="city-title"><h2>{def.name}</h2><span>{kindsOf(id).map((x) => SITE_KIND[x].name).join(' · ')} · {Math.floor(post.pop)} villagers</span></div>
         {tool && (
           <div className="stage-hint">
-            {spot === null ? `Tap where the ${postName(c, tool).toLowerCase()} should stand` : 'Tap it again to build'}
-            {spot !== null && <button className="primary" onClick={() => build(spot)}>Build</button>}
+            {postName(c, tool)}: click to place · Esc stops
             <button onClick={() => { setTool(null); setSpot(null); }}>Done</button>
           </div>
         )}
@@ -135,6 +131,7 @@ export function OutpostView({ g, id, onMap }: { g: Game; id: string; onMap: () =
                 <Thumb b={selB.model ?? selB.def} size={72} />
                 <div><h3>{postName(c, selB.def)}</h3><p className="hint">{selB.left ? 'Under construction' : POST_DEFS[selB.def].desc}</p></div>
               </div>
+              {selB.def === 'barracks' && !selB.left && <TrainPanel g={g} place={id} bldId={selB.id} def="barracks" run={(fn) => { const e = act(fn); if (typeof e === 'string') flash(e); }} />}
               {selB.def !== 'hall' && <button className="danger" onClick={() => { act((gg) => postRemove(gg, id, selB.id)); setSel(null); }}>{selB.left ? 'Cancel · full refund' : 'Pull down · half refund'}</button>}
             </div>
           )}

@@ -18,16 +18,17 @@ const BIOME: Record<Biome, { ground: number; plot: number; sky: number; tree: nu
 };
 const STONE = 0xa4a29c, DSTONE = 0x74767c, RED = 0xb0503c;
 
-export interface Ghost { x: number; y: number; w: number; h: number; ok: boolean; radius: number }
+export interface Ghost { x: number; y: number; w: number; h: number; ok: boolean; radius: number; model?: string }
 /** Options for a smaller clearing such as an outpost: its grid, whether it has a city gate, and what grows at its edge. */
 export interface SceneOpts { w: number; h: number; gate: boolean; wild?: ('wood' | 'stone' | 'ore' | 'food' | 'gold')[] }
-export interface View { sel: number | null; ghost: Ghost | null; bad: Set<number>; heat: Map<number, number> | null; reach: { x: number; y: number; r: number } | null; pop: number }
+export interface View { builders?: number; sel: number | null; ghost: Ghost | null; bad: Set<number>; heat: Map<number, number> | null; reach: { x: number; y: number; r: number } | null; pop: number }
 
 export class CityScene {
   rig: CameraRig;
   onTap: (tile: number | null) => void = () => {};
   /** Drag-painting (roads): return true when the drag was used. */
   onPaint: ((tile: number) => boolean) | null = null;
+  onHover: ((tile: number | null) => void) | null = null;
   private scene = new THREE.Scene();
   private renderer: THREE.WebGLRenderer;
   private disposeR: () => void;
@@ -37,6 +38,10 @@ export class CityScene {
   private roadTiles: number[] = [];
   private occ: number[] = [];
   private ghost: THREE.Mesh;
+  /** The building itself, floating over its footprint until it is placed. */
+  private floater: THREE.Mesh | null = null;
+  private floaterKey = '';
+  private floatMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.8, emissive: new THREE.Color(0x103010) });
   private ring: THREE.LineLoop;
   private wall: THREE.Mesh | null = null;
   private walkers: THREE.InstancedMesh;
@@ -50,11 +55,15 @@ export class CityScene {
   /** Outposts: villagers walk freely between these points instead of along roads. */
   private spots: { x: number; z: number; r: number }[] | null = null;
   private free: { x: number; z: number; t: number; v: number }[] = [];
+  private crewSpots: { x: number; z: number; r: number }[] = [];
+  private crewHome = { x: 0, z: 0, r: 0 };
+  private crew: { x: number; z: number; t: number; v: number }[] = [];
+  private crewMesh!: THREE.InstancedMesh;
 
   constructor(canvas: HTMLCanvasElement, biome: Biome, opts: SceneOpts = { w: GRID_W, h: GRID_H, gate: true }) {
     this.gw = opts.w; this.gh = opts.h; this.hw = (opts.w * TILE) / 2; this.hh = (opts.h * TILE) / 2;
     const b = BIOME[biome];
-    this.rig = new CameraRig(canvas, { dist: opts.gate ? 92 : 96, pitch: 0.92, yaw: Math.PI, z: 6, minDist: 22, maxDist: 190, bounds: this.hw + 6, boundsZ: this.hh + 6 });
+    this.rig = new CameraRig(canvas, { dist: 110, pitch: 0.92, yaw: Math.PI, z: 6, minDist: 22, maxDist: 300, bounds: this.hw + 6, boundsZ: this.hh + 6 });
     const r = makeRenderer(canvas, this.rig);
     this.renderer = r.renderer;
     this.disposeR = r.dispose;
@@ -157,6 +166,10 @@ export class CityScene {
     this.walkers.frustumCulled = false;
     for (let i = 0; i < 60; i++) this.walkers.setColorAt(i, new THREE.Color().setHSL(Math.random(), 0.45, 0.55));
     this.scene.add(this.walkers);
+    // builders in work clothes, carrying a plank
+    this.crewMesh = new THREE.InstancedMesh(merge([box(0.5, 0.75, 0.36, 0, 0.42, 0, 0xb07a3a), box(0.2, 0.42, 0.22, -0.13, 0, 0, 0x4a3a2c), box(0.2, 0.42, 0.22, 0.13, 0, 0, 0x4a3a2c), box(0.32, 0.32, 0.32, 0, 1.18, 0, 0xe6c2a0), box(0.34, 0.12, 0.34, 0, 1.36, 0, 0xe0c040), box(0.12, 0.12, 1.6, 0.32, 0.9, 0, 0xc8a060)]), lowPolyMat(), 24);
+    this.crewMesh.count = 0; this.crewMesh.castShadow = true; this.crewMesh.frustumCulled = false;
+    this.scene.add(this.crewMesh);
 
     const tileAt = (x: number, z: number) => {
       const tx = Math.floor(x / TILE + this.gw / 2), ty = Math.floor(z / TILE + this.gh / 2);
@@ -164,11 +177,13 @@ export class CityScene {
     };
     this.rig.onTap = (x, z) => this.onTap(tileAt(x, z));
     this.rig.onDrag = (x, z) => { const i = tileAt(x, z); return !!this.onPaint && i !== null && this.onPaint(i); };
+    this.rig.onHover = (x, z) => this.onHover?.(tileAt(x, z));
     let last = performance.now();
     const loop = (now: number) => {
       if (!document.hidden) {
-        if (this.spots) this.wander(Math.min(0.1, (now - last) / 1000), now / 1000); else this.walk(Math.min(0.1, (now - last) / 1000), now / 1000);
+        if (this.spots) this.wander(Math.min(0.1, (now - last) / 1000), now / 1000); else { this.walk(Math.min(0.1, (now - last) / 1000), now / 1000); this.builders(Math.min(0.1, (now - last) / 1000), now / 1000); }
         this.rig.update(Math.min(0.1, (now - last) / 1000));
+        if (this.floater) this.floater.position.y = 1.4 + Math.sin(now / 260) * 0.35;
         this.renderer.render(this.scene, this.rig.cam);
       }
       last = now;
@@ -230,6 +245,32 @@ export class CityScene {
     this.walkers.instanceMatrix.needsUpdate = true;
   }
 
+  /** Builders walk from the town hall to their site, work around it, and go back when it is done. */
+  private builders(dt: number, t: number) {
+    const sites = this.crewSpots, want = sites.length * 4;
+    while (this.crew.length < want) this.crew.push({ x: this.crewHome.x + (Math.random() - 0.5) * 4, z: this.crewHome.z + this.crewHome.r * 0.8, t: this.crew.length, v: 4 + Math.random() * 2 });
+    // finished crews walk home and vanish there
+    const d = new THREE.Object3D();
+    let n = 0;
+    this.crew = this.crew.filter((f, i) => {
+      const s = sites.length && i < want ? sites[Math.floor(i / 4) % sites.length] : null;
+      const ang = i * 1.7 + 0.4;
+      const gx = s ? s.x + Math.cos(ang) * s.r : this.crewHome.x, gz = s ? s.z + Math.sin(ang) * s.r : this.crewHome.z + this.crewHome.r * 0.8;
+      const dx = gx - f.x, dz = gz - f.z, dist = Math.hypot(dx, dz);
+      if (!s && dist < 1.5) return false;
+      if (dist > 1.2) { f.x += (dx / dist) * f.v * dt; f.z += (dz / dist) * f.v * dt; }
+      const busy = !!s && dist <= 1.2;
+      d.position.set(f.x, 0.16 + Math.abs(Math.sin(t * (busy ? 6 : 9) + i)) * (busy ? 0.35 : 0.08), f.z);
+      d.rotation.y = busy && s ? Math.atan2(s.x - f.x, s.z - f.z) : Math.atan2(dx, dz);
+      d.scale.setScalar(1.5);
+      d.updateMatrix();
+      if (n < 24) this.crewMesh.setMatrixAt(n++, d.matrix);
+      return true;
+    });
+    this.crewMesh.count = n;
+    this.crewMesh.instanceMatrix.needsUpdate = true;
+  }
+
   private walk(dt: number, t: number) {
     const want = this.roadTiles.length < 2 ? 0 : Math.min(60, Math.floor(this.pop / 6) + 2);
     while (this.folk.length < want) { const a = this.roadTiles[Math.floor(Math.random() * this.roadTiles.length)]; this.folk.push({ a, b: a, k: 1, v: 0.9 + Math.random() * 0.6, side: Math.random() < 0.5 ? -1 : 1 }); }
@@ -261,6 +302,14 @@ export class CityScene {
   sync(town: Town, v: View, outpost = false) {
     this.occ = town.occ;
     this.pop = v.pop;
+    if (!outpost) {
+      // builders: a few for each site being worked, coming and going from the town hall
+      const live = town.bl.filter((b) => (b.left ?? 0) > 0).slice(0, Math.max(0, Math.ceil((v.builders ?? 0) / 4)));
+      const at = (b: { x: number; y: number; w: number; h: number }) => ({ x: this.wx(b.x + b.w / 2), z: this.wz(b.y + b.h / 2), r: (Math.max(b.w, b.h) * TILE) / 2 + 1.2 });
+      const hall = town.bl.find((b) => b.def === 'townhall');
+      this.crewSpots = live.map(at);
+      this.crewHome = hall ? at(hall) : { x: 0, z: 0, r: 0 };
+    }
     if (outpost) {
       // villagers crowd a construction site; otherwise they work the gatherers and stroll between buildings
       const site = town.bl.find((b) => (b.left ?? 0) > 0);
@@ -304,7 +353,7 @@ export class CityScene {
       const heat = v.heat?.get(b.id);
       const m = e.plate.material as THREE.MeshBasicMaterial;
       const sx = (b.w * TILE) / 9.4, sz = (b.h * TILE) / 9.4;
-      const grow = b.left && b.total ? 0.12 + 0.88 * (1 - b.left / b.total) : 1;
+      const grow = (b.left && b.total ? 0.12 + 0.88 * (1 - b.left / b.total) : 1) * (1 + 0.22 * ((b.tier ?? 1) - 1));
       e.mesh.scale.set(sx, ((sx + sz) / 2) * grow, sz);
       if (b.def === 'palisade' && !b.left) walls = true;
       e.plate.visible = v.sel === b.id || v.bad.has(b.id) || heat !== undefined || grow < 1;
@@ -327,6 +376,22 @@ export class CityScene {
       this.ghost.position.set(this.wx(g.x + g.w / 2), 0.3, this.wz(g.y + g.h / 2));
       (this.ghost.material as THREE.MeshBasicMaterial).color.set(g.ok ? 0x66ff88 : 0xff5a4a);
     }
+    const key = g?.model ? `${g.model}:${g.w}x${g.h}` : '';
+    if (key !== this.floaterKey) {
+      if (this.floater) this.scene.remove(this.floater);
+      this.floater = null;
+      this.floaterKey = key;
+      if (g?.model) {
+        this.floater = new THREE.Mesh(buildingModel(g.model), this.floatMat);
+        const sx = (g.w * TILE) / 9.4, sz = (g.h * TILE) / 9.4;
+        this.floater.scale.set(sx, (sx + sz) / 2, sz);
+        this.scene.add(this.floater);
+      }
+    }
+    if (this.floater && g) {
+      this.floater.position.set(this.wx(g.x + g.w / 2), 1.6, this.wz(g.y + g.h / 2));
+      this.floatMat.emissive.set(g.ok ? 0x123a12 : 0x5a1010);
+    }
     const reach = v.reach ?? (g && g.radius ? { x: g.x + g.w / 2, y: g.y + g.h / 2, r: g.radius } : null);
     this.ring.visible = !!reach;
     if (reach) { this.ring.position.set(this.wx(reach.x), 0.5, this.wz(reach.y)); this.ring.scale.set(reach.r * TILE, 1, reach.r * TILE); }
@@ -340,6 +405,9 @@ export class CityScene {
       this.scene.add(this.wall);
     } else if (!walls && this.wall) { this.scene.remove(this.wall); this.wall = null; }
   }
+
+  /** Swing the camera to a tile. */
+  focus(tx: number, ty: number) { this.rig.tx = this.wx(tx); this.rig.tz = this.wz(ty); }
 
   dispose() {
     cancelAnimationFrame(this.raf);

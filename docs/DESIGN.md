@@ -15,7 +15,7 @@ Two speeds (normal, fast) plus pause. The game saves itself into one of three sl
 
 ## The city grid
 
-The city is a 44 × 32 grid of small tiles. Buildings take up real room:
+The city is a 64 × 48 grid of small tiles. Buildings take up real room:
 
 | Size | Tiles | Examples |
 |---|---|---|
@@ -27,7 +27,22 @@ The city is a 44 × 32 grid of small tiles. Buildings take up real room:
 | Hall | 8 × 6, 8 × 8, 8 × 10 | Barracks, Archery Range, Market, Stables, Temple, Town Hall |
 | Great work | 10 × 10, 10 × 12 | Citadel, Great Monument, Grand Temple |
 
-Tap once to see where a building will stand (green or red, with its reach), tap again to build.
+**Placing.** Pick a building and it floats over the grid under the pointer, its footprint green (it fits) or red (it does not). Every building must touch a road, and the outline leans onto a road within two tiles of the pointer. Click or tap to place it. The building stays in hand for the next one, so a row of houses takes a few clicks. R turns it and Esc puts it down. On a tablet, drag a finger to move the building and lift to see where it is, then tap to place.
+
+**Construction.** A placed building is a site, and it does nothing until it is finished.
+- **Crews.** Builders walk out from the town hall. The town hall keeps one crew, and every 120 people add another, up to four (Masonry adds one more). Each crew raises one building at a time, the oldest site first.
+- **Build time** is 6 seconds plus a fifth of the building's total cost, capped at 200 seconds. A cottage takes 11 seconds, a barracks 26, a temple 48 and the Great Monument 200.
+- **Cancelling** a site returns its full cost. Demolishing a finished building returns half.
+
+**Homes grow (Anno-style).** A house has three tiers and moves up as services reach it:
+
+| Tier | Needs nearby | People |
+|---|---|---|
+| Cottages | nothing | base (24 for a human cottage) |
+| Townhouses | a well, plus a tavern (or a moon grove or fighting pit) | half again (36) |
+| Burgher houses | the above, plus a market and a temple (or a mage tower) | double (48) |
+
+Grown houses stand taller. The house panel says what the next tier needs.
 
 ## Resources and chains
 
@@ -76,8 +91,14 @@ You found the city as one people; the others move in if you build their homes an
 ## Armies: fewer, bigger choices
 
 - Regiments are **30–40 soldiers** (cavalry 20, swarms 60, war-beasts 8).
-- You may keep **4 / 6 / 8 / 10** regiments by age, plus 2 each from Conscription, Grand Strategy and the Citadel.
-- Each regiment of a people needs **25 of that people** living in the city.
+- **Soldiers are people.** Training a regiment calls up its soldiers from your homes: 40 footmen leave 40 humans' worth of homes, and those workers and taxpayers are gone. Militia come from the founding people, and every other regiment from its own people. Ten people always stay home. Thinned ranks refill from your homes while the regiment rests in a friendly town. Sending a regiment home returns its soldiers to homes with room. Soldiers eat 0.05 food a minute each.
+- **Barracks set the limit.** Each military building quarters regiments: a barracks 3, an archery range 2, stables 2, the War Pens 1 and the Citadel 2. A barracks built in a province adds 2 more. Conscription and Grand Strategy each add 2, and the War Drums and the Swarm oath each add 1. When every barracks is full, build another, in the city or in a province.
+- **Training happens inside buildings.**
+  - Select a barracks, archery range, stables or War Pens to train what it can raise. Each has a queue of up to 3 and trains one regiment at a time. Training takes 20 seconds, plus half a second per soldier, plus a tenth of the cost (footmen take 48 s); Drill makes it a fifth faster.
+  - The cost is paid and the soldiers called up when you queue it. Cancelling returns both.
+  - A finished regiment joins an army in the city, or the garrison.
+  - A province barracks trains infantry of the first two ages, who stay to guard that province.
+- **Research happens inside buildings too.** Each building researches one thing at a time, so the town hall, the library and the barracks can each research at once. The research list points you to the building.
 - War-beasts (Trolls, Treants, Rune Golems) are eight huge creatures that need the War Pens and Beast-taming.
 - Gear tiers are bought per regiment with **arms**, once the research is done.
 
@@ -152,14 +173,15 @@ Rates are per minute at full staffing.
 
 | | |
 |---|---|
-| Start | 400 wood, 280 food, 150 gold, 80 stone; three homes, a Town Hall, two regiments and militia |
-| Homes | 10–16 people each; +50% with Timber Homes, +100% with Stone Homes |
+| Start | 400 wood, 280 food, 150 gold, 80 stone; six homes (about 115 people), a Town Hall, a Barracks, two regiments and militia (110 soldiers) |
+| Homes | 20–32 people each at the first tier (humans 24), ×1.5 and ×2 at the next tiers; +25% each with Timber Homes and Stone Homes |
+| Jobs | Workshops employ 6–20; 60% of people work |
 | Lumber Camp / Quarry / Mine | 18 wood / 13 stone / 12 ore |
 | Farm | 9 food, 18 milled, 27 baked |
 | Smelter / Forge | 12 ore → 12 iron / 8 iron → 8 arms |
-| People eat | about 6.5 food per 100 people; each regiment eats 2 |
-| Tax | about 15 gold per 100 people at fair tax |
-| Age costs | Township 350 food + 300 wood (60 people) · Kingdom 500 food, 400 wood, 300 stone, 250 gold (140 people) · Empire 900 food, 600 stone, 300 iron, 600 gold (250 people) |
+| People eat | about 3.25 food per 100 people; soldiers 5 per 100 |
+| Tax | about 7.5 gold per 100 people at fair tax |
+| Age costs | Township 350 food + 300 wood (120 people) · Kingdom 500 food, 400 wood, 300 stone, 250 gold (280 people) · Empire 900 food, 600 stone, 300 iron, 600 gold (500 people) |
 
 **How this was checked.** A simple automated player was run through several missions to catch dead ends and crashes; it finishes the first mission in about 14 minutes. It plays badly, so the later-game pacing still needs a human to judge. Every map was also run for twenty minutes with an idle player, and a full conquest of the first map was forced through to confirm the two-stage assault, the win and the legacy award.
 
@@ -174,17 +196,18 @@ The world map is split into provinces. Each town owns one, and so does each stre
 
 ### Settling a province
 
-- **Claiming.** Tap a free province that borders yours and send 4 settlers (50 wood, 20 gold; the city needs at least 24 people). They walk there, 8 seconds or more. A province held by wild folk or a rival must be taken with an army first.
+- **Claiming.** Tap a free province that borders yours and send 10 settlers (50 wood, 20 gold; the city needs at least 60 people). They walk there, 8 seconds or more. A province held by wild folk or a rival must be taken with an army first.
 - **Entering.** **Enter the province** opens its clearing. What grows at the edge matches its resources: trees, rock, ore or wheat. **Back to the map** leaves it.
 - **Building.** Lay out the outpost hall first. After that, you choose:
   - houses (up to 4, or 6 from the Kingdom age)
+  - a barracks: quarters 2 more regiments and trains guards for the province
   - up to 2 of each gatherer the province has: woodcutter, quarry, mine, farmstead or trading post
   - a palisade
   - up to 2 watchtowers
 
-  The settlers build one thing at a time, in the order you laid it out. Four villagers build at the normal pace. Woodcutters, quarries and mines stand at the edge, by the trees or rock.
-- **Working.** Once the hall stands, villagers move in up to 4 plus 6 a house. Villagers who are building do not gather, and a gatherer needs 6 to work at full pace. Output a minute per gatherer: wood 16, food 14, gold 12, stone 11, ore 10.
-- **Suburbs.** Villagers who have no work pay 0.25 gold a minute each. A province of houses alone is a suburb.
+  The settlers build one thing at a time, in the order you laid it out. Ten villagers build at the normal pace. Woodcutters, quarries and mines stand at the edge, by the trees or rock.
+- **Working.** Once the hall stands, villagers move in up to 10 plus 12 a house. Villagers who are building do not gather, and a gatherer needs 12 to work at full pace. Output a minute per gatherer: wood 16, food 14, gold 12, stone 11, ore 10.
+- **Suburbs.** Villagers who have no work pay 0.125 gold a minute each. A province of houses alone is a suburb.
 - **Supply.** A province's output reaches the capital only while an unbroken chain of your own provinces links it home.
 - **Upkeep.** 1 gold a minute per building, the hall excepted.
 

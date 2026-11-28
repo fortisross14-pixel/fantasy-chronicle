@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { CityScene, type Ghost } from '../city/city3d';
 import {
-  AGES, ARMOUR_TIERS, BUILDING, BUILDINGS, CATS, CITY_DEF, GATE, GRID_W, HERO_CLASSES, MAX_REGS, RACES, RACE_IDS, FORKS, RARITIES, TECH, TECHS, UNIT, UNITS, WEAPON_TIERS,
+  AGES, ARMOUR_TIERS, BUILDING, QUARTERS, TIER_NAMES, BUILDINGS, CATS, CITY_DEF, GATE, GRID_H, GRID_W, HERO_CLASSES, MAX_REGS, RACES, RACE_IDS, FORKS, RARITIES, TECH, TECHS, UNIT, UNITS, WEAPON_TIERS,
   type BuildingCat, type HeroClass, type RaceId,
 } from '../game/data';
 import {
-  HERO_COST, TAX_NAMES, armiesAt, armyCap, bldOf, canRecruit, costText, countOf, demolish, disband, equip, equipBlock, equipItem, has, heroStat, hireHero,
+  HERO_COST, TAX_NAMES, crews, sites, buildSecs, houseTier, trainBlock, startTraining, cancelTraining, trainKey, trainSecs, trainedAt, drillYards, allRegs, spare, researching, training, armiesAt, armyCap, bldOf, canRecruit, costText, countOf, demolish, disband, equip, equipBlock, equipItem, has, heroStat, hireHero,
   houseAppeal, houseCap, links, mark, place, placeBlock, playerRegs, racePop, recruit, recruitCost, refill, refillCost, regLevel, researchBlock, spendPoint,
   startResearch, stats, tierCost, transfer, buildCost, techCost, foodLinks, MILL_REACH, supplyPer, pickFork, forkOf,
   type Army, type Game, type Regiment,
@@ -35,19 +35,32 @@ export function CityView({ g }: { g: Game }) {
 
   const def = tool ? BUILDING[tool] : null;
   const fw = def ? (turned ? def.h : def.w) : 0, fh = def ? (turned ? def.w : def.h) : 0;
-  const ghostAt = (tile: number) => ({ x: (tile % GRID_W) - Math.floor(fw / 2), y: Math.floor(tile / GRID_W) - Math.floor(fh / 2) });
+  // the footprint follows the pointer and snaps inside the city
+  const snap = (tile: number, w: number, h: number) => ({ x: Math.max(0, Math.min(GRID_W - w, (tile % GRID_W) - Math.floor(w / 2))), y: Math.max(0, Math.min(GRID_H - h, Math.floor(tile / GRID_W) - Math.floor(h / 2))) });
+  // ...and leans onto a road within two tiles, so a building lands beside the street you aimed at
+  const magnet = (tile: number, id: string, w: number, h: number) => {
+    const p = snap(tile, w, h);
+    if (placeBlock(g, id, p.x, p.y, w, h) !== 'Must touch a road') return p;
+    let best: { x: number; y: number } | null = null, bd = 99;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const q = { x: p.x + dx, y: p.y + dy }, d = Math.abs(dx) + Math.abs(dy);
+      if (d < bd && q.x >= 0 && q.y >= 0 && q.x + w <= GRID_W && q.y + h <= GRID_H && !placeBlock(g, id, q.x, q.y, w, h)) { best = q; bd = d; }
+    }
+    return best ?? p;
+  };
+  const ghostAt = (tile: number) => (tool && tool !== 'road' ? magnet(tile, tool, fw, fh) : snap(tile, fw, fh));
   const live = useRef({ tool, spot, fw, fh });
   live.current = { tool, spot, fw, fh };
 
   const build = (tile: number) => {
     const L = live.current;
     if (!L.tool) return;
-    const p = { x: (tile % GRID_W) - Math.floor(L.fw / 2), y: Math.floor(tile / GRID_W) - Math.floor(L.fh / 2) };
+    const p = magnet(tile, L.tool, L.fw, L.fh);
     const err = placeBlock(g, L.tool, p.x, p.y, L.fw, L.fh);
     if (err) { flash(err); return; }
     act((gg) => place(gg, L.tool!, p.x, p.y, L.fw, L.fh));
     sfx('build');
-    setSpot(null);
+    // keep the tool in hand, Anno-style, so a row of houses is a few clicks
   };
 
   useEffect(() => {
@@ -57,27 +70,25 @@ export function CityView({ g }: { g: Game }) {
       const L = live.current;
       if (tile === null) { setSel(null); setSpot(null); return; }
       if (L.tool === 'road') { if (g.town.occ[tile] === 0 && act((gg) => place(gg, 'road', tile % GRID_W, Math.floor(tile / GRID_W), 1, 1))) sfx('click'); return; }
-      if (L.tool) {
-        // first tap shows where it will stand, a second tap on the same spot builds it
-        if (L.spot !== null) {
-          const a = { x: (L.spot % GRID_W) - Math.floor(L.fw / 2), y: Math.floor(L.spot / GRID_W) - Math.floor(L.fh / 2) };
-          const x = tile % GRID_W, y = Math.floor(tile / GRID_W);
-          if (x >= a.x && x < a.x + L.fw && y >= a.y && y < a.y + L.fh) { build(L.spot); return; }
-        }
-        setSpot(tile);
-        return;
-      }
+      if (L.tool) { setSpot(tile); build(tile); return; }
       const o = g.town.occ[tile];
       setSel(o > 0 ? o : null);
       if (o > 0) setTab('build');
     };
+    sc.onHover = (tile) => { if (live.current.tool && live.current.tool !== 'road' && tile !== null) setSpot(tile); };
     sc.onPaint = (tile) => {
+      if (live.current.tool && live.current.tool !== 'road') { setSpot(tile); return true; } // dragging a finger moves the building
       if (live.current.tool !== 'road') return false;
       if (g.town.occ[tile] === 0 && act((gg) => place(gg, 'road', tile % GRID_W, Math.floor(tile / GRID_W), 1, 1))) sfx('click');
       return true;
     };
     act((gg) => mark(gg, 'city'));
-    return () => sc.dispose();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setTool(null); setSpot(null); }
+      if (e.key.toLowerCase() === 'r') setTurned((t) => !t);
+    };
+    window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('keydown', key); sc.dispose(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -111,12 +122,17 @@ export function CityView({ g }: { g: Game }) {
     let ghost: Ghost | null = null;
     if (def && tool !== 'road' && spot !== null) {
       const p = ghostAt(spot);
-      ghost = { ...p, w: fw, h: fh, ok: !placeBlock(g, tool!, p.x, p.y, fw, fh), radius: def.appeal ? def.radius ?? 0 : tool === 'mill' || tool === 'bakery' ? MILL_REACH : 0 };
+      ghost = { ...p, model: def.model ?? tool!, w: fw, h: fh, ok: !placeBlock(g, tool!, p.x, p.y, fw, fh), radius: def.appeal ? def.radius ?? 0 : tool === 'mill' || tool === 'bakery' ? MILL_REACH : 0 };
     }
     const sd = selB ? BUILDING[selB.def] : null;
-    sc.sync(g.town, { sel: selB?.id ?? null, ghost, bad, heat, reach: selB && (sd?.appeal || selB.def === 'mill' || selB.def === 'bakery') ? { x: selB.x + selB.w / 2, y: selB.y + selB.h / 2, r: sd?.appeal ? sd.radius ?? 0 : MILL_REACH } : null, pop: s.pop });
+    sc.sync(g.town, { builders: crews(g) * 4, sel: selB?.id ?? null, ghost, bad, heat, reach: selB && (sd?.appeal || selB.def === 'mill' || selB.def === 'bakery') ? { x: selB.x + selB.w / 2, y: selB.y + selB.h / 2, r: sd?.appeal ? sd.radius ?? 0 : MILL_REACH } : null, pop: s.pop });
   });
 
+  const goTo = (def: string) => {
+    const b = g.town.bl.find((x) => x.def === def && !x.left);
+    if (!b) { flash(`Build a ${BUILDING[def].name} first`); return; }
+    setTab('build'); setTool(null); setSel(b.id); sceneRef.current?.focus(b.x + b.w / 2, b.y + b.h / 2);
+  };
   const pickTool = (id: string) => { setTool(tool === id ? null : id); setSel(null); setSpot(null); setTurned(false); };
   const run = (fn: (gg: Game) => string | null | boolean) => { const e = act(fn); if (typeof e === 'string') flash(e); else sfx('coin'); };
   const nextAge = g.age < 4 ? `age${g.age + 1}` : null;
@@ -128,14 +144,16 @@ export function CityView({ g }: { g: Game }) {
         <div className="city-title"><h2>{CITY_DEF[g.home].name}</h2><span>{ageWord(g.age)} · {Math.round(s.pop)} people</span></div>
         {tool && (
           <div className="stage-hint">
-            {tool === 'road' ? 'Tap or drag to lay road' : spot === null ? `Tap where the ${def!.name} should stand` : 'Tap it again to build'}
+            {tool === 'road' ? 'Tap or drag to lay road' : `${def!.name}: click to place · R turns · Esc stops`}
             {tool !== 'road' && def!.w !== def!.h && <button onClick={() => setTurned(!turned)}>Turn</button>}
-            {tool !== 'road' && spot !== null && <button className="primary" onClick={() => build(spot)}>Build</button>}
             <button onClick={() => { setTool(null); setSpot(null); }}>Done</button>
           </div>
         )}
         {!tool && s.unlinked > 0 && <div className="stage-hint warnbox">{s.unlinked} building{s.unlinked > 1 ? 's' : ''} in red touch no road and do nothing</div>}
-        {g.research && <div className="research-chip">📜 {TECH[g.research.id].name}<i><u style={{ width: `${(1 - g.research.left / g.research.total) * 100}%` }} /></i></div>}
+        <div className="stage-chips">
+          {researching(g).map((r) => <div key={r.id} className="research-chip"><Icon n="research" size={14} />{TECH[r.id].name}<i><u style={{ width: `${(1 - r.left / r.total) * 100}%` }} /></i></div>)}
+          {sites(g).length > 0 && <div className="research-chip"><Icon n="hammer" size={14} />{sites(g).length} being built · {Math.min(crews(g), sites(g).length)} of {crews(g)} crews at work</div>}
+        </div>
         <div className="b-cam">
           <button aria-label="Zoom in" onClick={() => sceneRef.current?.rig.zoomBy(0.8)}><Icon n="plus" size={18} /></button>
           <button aria-label="Zoom out" onClick={() => sceneRef.current?.rig.zoomBy(1.25)}><Icon n="minus" size={18} /></button>
@@ -155,19 +173,31 @@ export function CityView({ g }: { g: Game }) {
                   <Thumb b={selB.def} size={96} />
                   <div>
                     <h3>{BUILDING[selB.def].name}</h3>
-                    {BUILDING[selB.def].house ? <div className="big-row"><b>{Math.round(selB.pop)}</b><span>of {houseCap(g, selB)} living here</span></div> : <p className="hint">{BUILDING[selB.def].desc}</p>}
+                    {selB.left ? <p className="hint">Under construction</p> : BUILDING[selB.def].house ? <div className="big-row"><b>{Math.round(selB.pop)}</b><span>of {houseCap(g, selB)} living here</span></div> : <p className="hint">{BUILDING[selB.def].desc}</p>}
                   </div>
                 </div>
+                {selB.left ? (
+                  <div className="sub">
+                    <div className="meter"><u style={{ width: `${(1 - selB.left / (selB.total ?? 1)) * 100}%`, background: '#e0a040' }} /></div>
+                    <span className="dim">{sites(g).indexOf(selB) < crews(g) ? `Builders at work · ${Math.ceil(selB.left)} s left` : `Waiting for a crew (${sites(g).indexOf(selB) - crews(g) + 1} ahead of it) · ${buildSecs(selB.def)} s to build`}</span>
+                  </div>
+                ) : null}
+                {!selB.left && BUILDING[selB.def].house && (() => {
+                  const t = houseTier(houseAppeal(g, selB, links(g.town).ok).near);
+                  return <span className="dim"><b>{TIER_NAMES[t.tier - 1]}</b>{t.wants.length ? ` · grows with a ${t.wants.join(' and a ')} nearby` : ' · fully grown'}</span>;
+                })()}
+                {!selB.left && QUARTERS[selB.def] !== undefined && selB.def !== 'citadel' && <TrainPanel g={g} place="home" bldId={selB.id} def={selB.def} run={run} />}
+                {!selB.left && g.labs[selB.def] && <div className="sub"><span className="eyebrow">Researching {TECH[g.labs[selB.def].id].name}</span><div className="meter"><u style={{ width: `${(1 - g.labs[selB.def].left / g.labs[selB.def].total) * 100}%`, background: '#d8ad61' }} /></div><span className="dim">{Math.ceil(g.labs[selB.def].left)} s left</span></div>}
                 {(selB.def === 'mill' || selB.def === 'bakery') && <p className="dim">Serves {foodLinks(g, links(g.town).ok).byMill.get(selB.id)?.length ?? 0} of up to 3 {selB.def === 'mill' ? 'farms' : 'milled farms'} within {MILL_REACH} tiles (lit green).</p>}
                 {selB.def === 'farm' && <p className="dim">{foodLinks(g, links(g.town).ok).baked.has(selB.id) ? 'Milled and baked: triple food.' : foodLinks(g, links(g.town).ok).milled.has(selB.id) ? 'Milled: double food. A bakery nearby adds half again.' : 'Not milled. A windmill within 12 tiles doubles it.'}</p>}
-                {TECHS.filter((t) => t.at === selB.def && !has(g, t.id) && t.age <= g.age && (!t.race || t.race === g.race)).map((t) => <TechRow key={t.id} g={g} id={t.id} run={run} />)}
-                {selB.def !== 'townhall' && <button className="danger" onClick={() => { act((gg) => demolish(gg, selB.y * GRID_W + selB.x)); setSel(null); }}>Demolish · half refund</button>}
+                {!selB.left && TECHS.filter((t) => t.at === selB.def && !has(g, t.id) && t.age <= g.age && (!t.race || t.race === g.race) && g.labs[selB.def]?.id !== t.id).map((t) => <TechRow key={t.id} g={g} id={t.id} run={run} />)}
+                {selB.def !== 'townhall' && <button className="danger" onClick={() => { act((gg) => demolish(gg, selB.y * GRID_W + selB.x)); setSel(null); }}>{selB.left ? 'Cancel · full refund' : 'Demolish · half refund'}</button>}
               </div>
             )}
             {g.age === 1 && !TECHS.some((t) => t.race === g.race && has(g, t.id)) && (
               <button className="strip" onClick={() => setTab('research')}><Icon n="flag" size={18} /><span><b>Founding oath</b> · choose one of two</span><Icon n="arrow" size={16} /></button>
             )}
-            {nextAge && !has(g, nextAge) && !g.research && !researchBlock(g, nextAge) && (
+            {nextAge && !has(g, nextAge) && !g.labs.townhall && !researchBlock(g, nextAge) && (
               <button className="strip gold" onClick={() => run((gg) => startResearch(gg, nextAge))}><Icon n="crest" size={18} /><span><b>{TECH[nextAge].name}</b> · {costText(techCost(g, nextAge))}</span><Icon n="arrow" size={16} /></button>
             )}
             <div className="cats">
@@ -223,7 +253,7 @@ export function CityView({ g }: { g: Game }) {
                     <div className="rt"><b>{RACES[r].plural}</b><span>{Math.round(rs.pop)} / {rs.cap}</span></div>
                     <div className="meter"><u style={{ width: `${rs.cap ? (rs.pop / rs.cap) * 100 : 0}%`, background: RACES[r].color }} /><em style={{ left: `${rs.appeal * 100}%` }} /></div>
                     <span className="dim">{rs.wish} · {RACES[r].perk}</span>
-                    <span className="dim">Supports <b>{Math.floor(rs.pop / supplyPer(g, r))}</b> regiment{Math.floor(rs.pop / supplyPer(g, r)) === 1 ? '' : 's'} now · {Math.floor(rs.cap / supplyPer(g, r))} when the homes are full</span>
+                    <span className="dim"><b>{spare(g, r)}</b> could be called up · about {Math.floor(spare(g, r) / supplyPer(g, r))} regiment{Math.floor(spare(g, r) / supplyPer(g, r)) === 1 ? '' : 's'}</span>
                   </div>
                 </button>
               );
@@ -232,11 +262,12 @@ export function CityView({ g }: { g: Game }) {
           </div>
         )}
 
-        {tab === 'army' && <ArmyTab g={g} flash={flash} />}
+        {tab === 'army' && <ArmyTab g={g} flash={flash} goTo={goTo} />}
 
         {tab === 'research' && (
           <div className="scroll">
-            {g.research && <div className="card accent"><span className="eyebrow">Researching</span><h3>{TECH[g.research.id].name}</h3><div className="meter"><u style={{ width: `${(1 - g.research.left / g.research.total) * 100}%`, background: '#d8ad61' }} /></div><span className="dim">{Math.ceil(g.research.left)} seconds left</span></div>}
+            {researching(g).map((r) => <div key={r.id} className="card accent"><span className="eyebrow">Researching at the {BUILDING[TECH[r.id].at].name}</span><h3>{TECH[r.id].name}</h3><div className="meter"><u style={{ width: `${(1 - r.left / r.total) * 100}%`, background: '#d8ad61' }} /></div><span className="dim">{Math.ceil(r.left)} seconds left</span></div>)}
+            <p className="dim pad">Research happens inside buildings. Each building works on one thing at a time, so a library and a barracks can research side by side.</p>
             {g.age === 1 && !TECHS.some((t) => t.race === g.race && has(g, t.id)) && (
               <div className="card accent">
                 <span className="eyebrow">Founding oath · you may swear only one</span>
@@ -244,7 +275,7 @@ export function CityView({ g }: { g: Game }) {
               </div>
             )}
             <h4>Available now</h4>
-            {TECHS.filter((t) => !has(g, t.id) && t.age <= g.age && g.research?.id !== t.id && (!t.race || (t.race === g.race && !(t.rival && has(g, t.rival))))).map((t) => <TechRow key={t.id} g={g} id={t.id} run={run} showAt />)}
+            {TECHS.filter((t) => !has(g, t.id) && t.age <= g.age && !researching(g).some((r) => r.id === t.id) && (!t.race || (t.race === g.race && !(t.rival && has(g, t.rival))))).map((t) => <TechRow key={t.id} g={g} id={t.id} run={run} showAt onGo={() => goTo(t.at)} />)}
             <h4>Later ages</h4>
             {TECHS.filter((t) => t.age > g.age && !t.race).map((t) => <div className="tech off" key={t.id}><div><b>{t.name}</b><span className="dim">{ageWord(t.age)} age · {BUILDING[t.at].name} · {t.desc}</span></div></div>)}
             <h4>Known</h4>
@@ -256,8 +287,14 @@ export function CityView({ g }: { g: Game }) {
   );
 }
 
-function TechRow({ g, id, run, showAt }: { g: Game; id: string; run: (fn: (gg: Game) => string | null | boolean) => void; showAt?: boolean }) {
+function TechRow({ g, id, run, showAt, onGo }: { g: Game; id: string; run: (fn: (gg: Game) => string | null | boolean) => void; showAt?: boolean; onGo?: () => void }) {
   const t = TECH[id], err = researchBlock(g, id);
+  if (onGo) return (
+    <div className="tech">
+      <div><b>{t.name}</b><span className="dim">{BUILDING[t.at].name} · {t.desc}</span><span className="bc">{costText(techCost(g, id))} · {t.secs}s</span></div>
+      <button onClick={onGo}>Go to the {BUILDING[t.at].name}</button>
+    </div>
+  );
   return (
     <div className={`tech ${err ? 'off' : ''}`}>
       <div><b>{t.name}</b><span className="dim">{showAt ? `${BUILDING[t.at].name} · ` : ''}{t.desc}</span><span className="bc">{costText(techCost(g, id))} · {t.secs}s</span>{err && <span className="warn">{err}</span>}</div>
@@ -266,7 +303,7 @@ function TechRow({ g, id, run, showAt }: { g: Game; id: string; run: (fn: (gg: G
   );
 }
 
-function ArmyTab({ g, flash }: { g: Game; flash: (t: string) => void }) {
+function ArmyTab({ g, flash, goTo }: { g: Game; flash: (t: string) => void; goTo: (def: string) => void }) {
   const armies = armiesAt(g, g.home, 'player');
   const garrison = g.cities[g.home].garrison;
   const [target, setTarget] = useState<number | 'garrison'>(armies[0]?.id ?? 'garrison');
@@ -277,14 +314,14 @@ function ArmyTab({ g, flash }: { g: Game; flash: (t: string) => void }) {
   const heroes = g.armies.filter((a) => a.owner === 'player').length;
   const away = g.armies.filter((a) => a.owner === 'player' && !armies.includes(a));
   const run = (fn: (gg: Game) => string | null | boolean) => { const e = act(fn); if (typeof e === 'string') flash(e); else if (e === true || e === null) sfx('coin'); };
-  const total = playerRegs(g).length;
+  const total = allRegs(g).length, queued = training(g).length;
 
   return (
     <div className="scroll">
       <div className="card">
         <span className="eyebrow">Regiments</span>
-        <div className="big-row"><b>{total}</b><span>of {armyCap(g)} allowed in the {AGES[g.age]} age</span></div>
-        <span className="dim">Each regiment needs 25 of its people living here. Thinned regiments refill by themselves while they rest in the city.</span>
+        <div className="big-row"><b>{total}{queued ? `+${queued}` : ''}</b><span>of {armyCap(g)} your barracks can quarter</span></div>
+        <span className="dim">Soldiers are your people: each regiment calls up its men from your homes, and thinned ranks refill from them too. For more regiments, build another barracks, archery range or stables, here or in a province.</span>
       </div>
       <div className="seg wrap">
         {armies.map((a) => <button key={a.id} className={target === a.id ? 'on' : ''} onClick={() => setTarget(a.id)}><Icon n="hero" size={16} />{a.hero.name}</button>)}
@@ -300,25 +337,20 @@ function ArmyTab({ g, flash }: { g: Game; flash: (t: string) => void }) {
         <RegRow key={r.id} g={g} r={r} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} run={run}
           moveLabel={army ? 'To garrison' : armies[0] ? `To ${armies[0].hero.name}` : null}
           onMove={() => act(() => transfer(list, army ? garrison : armies[0].regs, r))}
-          onDisband={() => { if (window.confirm('Disband this regiment for good?')) act(() => disband(list, r)); }} />
+          onDisband={() => { if (window.confirm('Send this regiment home? Its soldiers go back to their homes.')) act((gg) => disband(list, r, gg)); }} />
       ))}
 
-      <h4>Recruit</h4>
-      <div className="grid2">
-        {UNITS.filter((u) => u.needs !== 'never' && (u.race === g.race || !u.needs || (!u.lvl && racePop(g, u.race) > 0))).map((u) => {
-          const err = canRecruit(g, u.id, list);
-          const sealed = !!u.lvl && g.lvl < u.lvl;
-          const locked = u.age > g.age || sealed;
-          return (
-            <button key={u.id} disabled={locked} className={`bcard ${err ? 'off' : ''}`} onClick={() => { if (!err) sfx('march'); run((gg) => (canRecruit(gg, u.id, list) ?? recruit(gg, u.id, list))); }}>
-              <span className="bg"><Thumb u={u.id} size={54} /></span>
-              <span className="bn">{u.name}</span>
-              <span className="bc">{sealed ? `★ ${RACES[g.race].name} level ${u.lvl}` : locked ? `${AGES[u.age]} age` : `${u.lvl ? '★ ' : ''}${costText(recruitCost(g, u.id))}`}</span>
-              <span className="bd">{err && !locked && !err.startsWith('Not enough') ? err : `${u.men} ${u.needs ? RACES[u.race].plural.toLowerCase() : 'townsfolk'} · ${u.desc}`}</span>
-            </button>
-          );
-        })}
-      </div>
+      <h4>Train</h4>
+      <p className="dim pad">Regiments are trained inside buildings. Tap one to open its training.</p>
+      {drillYards(g).map((y) => {
+        const q = g.train[trainKey(y.place, y.b.id)] ?? [];
+        return (
+          <button key={y.place + y.b.id} className="strip" onClick={() => (y.place === 'home' ? goTo(y.def) : flash(`Open ${y.name.replace('Barracks at ', '')} from the world map to train there`))}>
+            <Thumb b={y.def} size={30} /><span><b>{y.name}</b> · {q.length ? `${UNIT[q[0].unit].name} ${Math.round((1 - q[0].left / q[0].total) * 100)}%${q.length > 1 ? ` · ${q.length - 1} waiting` : ''}` : 'idle'}</span><Icon n="arrow" size={16} />
+          </button>
+        );
+      })}
+      {!drillYards(g).length && <p className="warn pad">No barracks. Build one in the Military list.</p>}
 
       <h4>Heroes</h4>
       {!hire && heroes < heroSlots(g.lvl) && <button className="big" onClick={() => setHire(true)}>Hire a hero · {HERO_COST * heroes} gold</button>}
@@ -398,6 +430,39 @@ function RegRow({ g, r, open, onToggle, run, moveLabel, onMove, onDisband }: {
           <button className="danger" onClick={onDisband}>Disband</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Training inside a military building: what it can raise, and its queue. */
+export function TrainPanel({ g, place, bldId, def, run }: { g: Game; place: string; bldId: number; def: string; run: (fn: (gg: Game) => string | null | boolean) => void }) {
+  const key = trainKey(place, bldId), q = g.train[key] ?? [];
+  const units = UNITS.filter((u) => u.needs !== 'never' && trainedAt(u.id) === def && (u.race === g.race || !u.needs || u.id === 'militia' || (!u.lvl && racePop(g, u.race) > 0)) && (place === 'home' || !u.age || u.age <= 2));
+  return (
+    <div className="sub">
+      <span className="eyebrow">Training · quarters {QUARTERS[def] ?? 2} regiments</span>
+      {q.map((j, i) => (
+        <div key={j.id} className="post-q">
+          <Thumb u={j.unit} size={34} />
+          <span><b>{UNIT[j.unit].name}</b><i><u style={{ width: `${i === 0 ? (1 - j.left / j.total) * 100 : 0}%` }} /></i></span>
+          <em>{i === 0 ? `${Math.ceil(j.left)} s` : 'next'}</em>
+          <button className="mini" onClick={() => act((gg) => cancelTraining(gg, key, i))} aria-label="Cancel">✕</button>
+        </div>
+      ))}
+      <div className="grid2">
+        {units.map((u) => {
+          const err = trainBlock(g, place, bldId, u.id);
+          const locked = u.age > g.age || (!!u.lvl && g.lvl < u.lvl);
+          return (
+            <button key={u.id} disabled={locked} className={`bcard ${err ? 'off' : ''}`} onClick={() => { if (!err) sfx('march'); run((gg) => startTraining(gg, place, bldId, u.id)); }}>
+              <span className="bg"><Thumb u={u.id} size={48} /></span>
+              <span className="bn">{u.name}</span>
+              <span className="bc">{locked ? `${AGES[u.age]} age` : `${costText(recruitCost(g, u.id))} · ${trainSecs(g, u.id)}s`}</span>
+              <span className="bd">{err && !locked && !err.startsWith('Not enough') ? err : `${u.men} ${u.id === 'militia' ? 'townsfolk' : RACES[u.race].plural.toLowerCase()} from your homes · ${u.desc}`}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

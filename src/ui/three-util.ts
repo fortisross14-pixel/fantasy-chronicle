@@ -48,6 +48,8 @@ export class CameraRig {
   onTap: (x: number, z: number, ev: PointerEvent) => void = () => {};
   /** When set and it returns true, a one-finger drag paints instead of panning. */
   onDrag: ((x: number, z: number) => boolean) | null = null;
+  /** The mouse moving over the ground with no button held. */
+  onHover: ((x: number, z: number) => void) | null = null;
   private ptrs = new Map<number, { x: number; y: number }>();
   private keys = new Set<string>();
   private down = { x: 0, y: 0, t: 0, moved: 0, multi: false };
@@ -73,7 +75,10 @@ export class CameraRig {
     });
     on(dom, 'pointermove', (e: PointerEvent) => {
       const p = this.ptrs.get(e.pointerId);
-      if (!p) return;
+      if (!p) {
+        if (e.pointerType === 'mouse' && this.onHover) { const g = this.groundAt(e.clientX, e.clientY); if (g) this.onHover(g.x, g.z); }
+        return;
+      }
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       p.x = e.clientX; p.y = e.clientY;
       this.down.moved += Math.abs(dx) + Math.abs(dy);

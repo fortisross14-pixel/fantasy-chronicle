@@ -1,9 +1,10 @@
 // Game state and rules: one city on a fine grid, resource chains, ages and research,
 // savage raids on a timer, rival nations, tributary cities and mission goals.
 import { adjacency } from './geo';
+import { HOUSE_TIERS, QUARTERS } from './data';
 import {
-  ARMY_CAP, BUILDING, BUILDINGS, CITIES, CITY_DEF, FACTION, FACTIONS, GATE, GRID_H, GRID_W, HERO_CLASSES, HERO_NAMES, ITEM_NOUN, ITEM_PREFIX,
-  FORKS, FOUND_COST, HABITS, LAIRS, MAP, MAX_REGS, POST_DEFS, POST_H, POST_W, RELICS, SETTLERS, SITES, SITE_KIND, SUBURB_TAX, GATHER_KIND, isSite, RACES, RACE_IDS, RAID_UNITS, RARITIES, RES, SUPPLY_POP, TECH, TIER_COST, TIER_TECH, UNIT, UNITS, ownerName,
+ BUILDING, BUILDINGS, CITIES, CITY_DEF, FACTION, FACTIONS, GATE, GRID_H, GRID_W, HERO_CLASSES, HERO_NAMES, ITEM_NOUN, ITEM_PREFIX,
+  FORKS, FOUND_COST, HABITS, LAIRS, MAP, MAX_REGS, POST_DEFS, POST_H, POST_W, RELICS, SETTLERS, SITES, SITE_KIND, SUBURB_TAX, GATHER_KIND, isSite, RACES, RACE_IDS, RAID_UNITS, RARITIES, RES, TECH, TIER_COST, TIER_TECH, UNIT, UNITS, ownerName,
   type Cost, type HeroClass, type RaceId, type Res,
 } from './data';
 import { award, heroSlots, loadLegacy, maxRarity, raceLevel, type Reward } from './legacy';
@@ -18,7 +19,8 @@ export interface Army {
   /** A rival's announced next move: the town it will march on, and when. */
   intent?: { to: string; day: number };
 }
-export interface Bld { id: number; def: string; x: number; y: number; w: number; h: number; pop: number; left?: number; total?: number; model?: string }
+export interface Job { id: string; left: number; total: number }
+export interface Bld { id: number; def: string; x: number; y: number; w: number; h: number; pop: number; left?: number; total?: number; model?: string; tier?: number }
 /** `occ`: 0 empty, -1 road, otherwise a building id. */
 export interface Town { occ: number[]; bl: Bld[] }
 /** An outpost on a claimed site: the buildings on its plots and the villagers living there. */
@@ -39,7 +41,11 @@ export interface Game {
   /** Seconds of game time; `day` is the strategic tick (4 s). */
   t: number; day: number; frac: number; speed: number;
   res: Record<Res, number>; hungry: boolean; tax: number;
-  race: RaceId; home: string; age: number; tech: Record<string, number>; research: { id: string; left: number; total: number } | null;
+  race: RaceId; home: string; age: number; tech: Record<string, number>;
+  /** Research under way, one for each kind of building (the town hall, the library, the barracks...). */
+  labs: Record<string, Job>;
+  /** Regiments in training, a queue for each military building: key "home|<building id>" or "<province>|<building id>". */
+  train: Record<string, (Job & { unit: string })[]>;
   town: Town; cities: Record<string, City>; armies: Army[]; factions: Record<string, FactionState>;
   lairs: Record<string, Lair>; raid: { next: number; wave: number; won: number; from: string; plan: string[]; lost: number };
   priority: Priority; opening: Opening | null; relicOffer: { ids: string[]; hero: number } | null;
@@ -54,7 +60,7 @@ export interface Game {
 }
 
 const SAVE_KEY = 'citadels-legions-slot-';
-const SAVE_V = 8;
+const SAVE_V = 9;
 export const SLOTS = [1, 2, 3];
 export const DAY_SECONDS = 4;
 const DM = DAY_SECONDS / 60; // minutes per strategic tick
@@ -106,12 +112,22 @@ export function armiesAt(g: Game, cityId: string, owner?: string): Army[] {
 
 const tx = (i: number) => i % GRID_W, ty = (i: number) => Math.floor(i / GRID_W);
 export function bldOf(t: Town, id: number): Bld | undefined { return t.bl.find((b) => b.id === id); }
-export function countOf(t: Town, def: string): number { return t.bl.reduce((n, b) => n + (b.def === def ? 1 : 0), 0); }
+export function countOf(t: Town, def: string): number { return t.bl.reduce((n, b) => n + (b.def === def && !b.left ? 1 : 0), 0); }
+const countAll = (t: Town, def: string) => t.bl.reduce((n, b) => n + (b.def === def ? 1 : 0), 0);
+/** Seconds a building takes to raise with one crew of builders: bigger, dearer buildings take longer. */
+export function buildSecs(defId: string): number {
+  const c = BUILDING[defId].cost, total = RES.reduce((a, r) => a + (c[r] ?? 0), 0);
+  return Math.round(Math.max(6, Math.min(200, 6 + total / 5)));
+}
+/** Builder crews: the town hall keeps one, and every 120 people add another, up to four. */
+export const crews = (g: Game) => Math.min(4, 1 + Math.floor(racePop(g, null) / 120)) + (has(g, 'masonry') ? 1 : 0);
+export const sites = (g: Game) => g.town.bl.filter((b) => (b.left ?? 0) > 0);
 
 /** Road tiles reachable from the gate, and which buildings touch them. */
 export function links(t: Town): { net: boolean[]; ok: Set<number> } {
   const net = new Array<boolean>(t.occ.length).fill(false);
   const ok = new Set<number>();
+  const raw = new Set(t.bl.filter((b) => b.left).map((b) => b.id));
   if (t.occ[GATE] !== -1) return { net, ok };
   const q = [GATE];
   net[GATE] = true;
@@ -120,7 +136,7 @@ export function links(t: Town): { net: boolean[]; ok: Set<number> } {
     for (const n of [x > 0 ? i - 1 : -1, x < GRID_W - 1 ? i + 1 : -1, i - GRID_W, i + GRID_W]) {
       if (n < 0 || n >= t.occ.length) continue;
       if (t.occ[n] === -1) { if (!net[n]) { net[n] = true; q.push(n); } }
-      else if (t.occ[n] > 0) ok.add(t.occ[n]);
+      else if (t.occ[n] > 0 && !raw.has(t.occ[n])) ok.add(t.occ[n]);
     }
   }
   return { net, ok };
@@ -143,9 +159,17 @@ export function placeBlock(g: Game, defId: string, x: number, y: number, w: numb
   const d = BUILDING[defId], t = g.town;
   if (d.age > g.age && !earlyIron(g, defId)) return `Needs the ${['', '', 'Township', 'Kingdom', 'Empire'][d.age]} age`;
   if (d.race && (d.race !== g.race || g.lvl < (d.lvl ?? 0))) return d.race !== g.race ? `Only ${RACES[d.race].plural.toLowerCase()} build this` : `Unlocks at ${RACES[d.race].name} level ${d.lvl}`;
-  if (d.max && countOf(t, defId) >= d.max) return d.max === 1 ? 'Already built' : `At most ${d.max}`;
+  if (d.max && countAll(t, defId) >= d.max) return d.max === 1 ? 'Already built' : `At most ${d.max}`;
   if (x < 0 || y < 0 || x + w > GRID_W || y + h > GRID_H) return 'Outside the city';
   for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (t.occ[j * GRID_W + i] !== 0) return 'Something is in the way';
+  if (defId !== 'road') {
+    // every building needs a road to the gate along one of its sides
+    const { net } = links(t);
+    let touch = false;
+    for (let i = x; i < x + w && !touch; i++) touch = (y > 0 && net[(y - 1) * GRID_W + i]) || (y + h < GRID_H && net[(y + h) * GRID_W + i]);
+    for (let j = y; j < y + h && !touch; j++) touch = (x > 0 && net[j * GRID_W + x - 1]) || (x + w < GRID_W && net[j * GRID_W + x + w]);
+    if (!touch) return 'Must touch a road';
+  }
   const short = canPay(g, buildCost(g, defId));
   if (short) return `Not enough ${short}`;
   return null;
@@ -155,7 +179,8 @@ export function place(g: Game, defId: string, x: number, y: number, w: number, h
   const d = BUILDING[defId], t = g.town;
   pay(g, buildCost(g, defId));
   if (defId === 'road') { t.occ[y * GRID_W + x] = -1; return true; }
-  const b: Bld = { id: g.nextId++, def: defId, x, y, w, h, pop: 0 };
+  const secs = buildSecs(defId);
+  const b: Bld = { id: g.nextId++, def: defId, x, y, w, h, pop: 0, left: secs, total: secs };
   t.bl.push(b);
   for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) t.occ[j * GRID_W + i] = b.id;
   mark(g, d.cat === 'housing' ? 'home' : defId);
@@ -167,7 +192,8 @@ export function demolish(g: Game, idx: number) {
   if (v === -1) { if (idx !== GATE) t.occ[idx] = 0; return; }
   const b = bldOf(t, v);
   if (!b || b.def === 'townhall') return;
-  for (const r of RES) g.res[r] += Math.floor((BUILDING[b.def].cost[r] ?? 0) * 0.5);
+  // a site not yet built gives everything back
+  for (const r of RES) g.res[r] += Math.floor((BUILDING[b.def].cost[r] ?? 0) * (b.left ? 1 : 0.5));
   t.bl.splice(t.bl.indexOf(b), 1);
   for (let i = 0; i < t.occ.length; i++) if (t.occ[i] === v) t.occ[i] = 0;
 }
@@ -184,10 +210,9 @@ function seedTown(g: Game): Town {
   for (let y = cy + 2; y < GRID_H; y++) t.occ[y * GRID_W + cx] = -1;
   for (let x = cx - 12; x <= cx + 12; x++) t.occ[(cy + 2) * GRID_W + x] = -1;
   put('townhall', cx - 4, cy - 6);
+  put('barracks', cx + 5, cy - 4);
   const home = BUILDINGS.find((b) => b.house?.race === g.race)!;
-  put(home.id, cx - 9, cy + 3, home.house!.cap * 0.8);
-  put(home.id, cx - 5, cy + 3, home.house!.cap * 0.8);
-  put(home.id, cx + 2, cy + 3, home.house!.cap * 0.8);
+  for (const x of [cx - 13, cx - 9, cx - 5, cx + 2, cx + 6, cx + 10]) put(home.id, x, cy + 3, home.house!.cap * 0.8);
   return t;
 }
 
@@ -235,7 +260,19 @@ export const TAX_NAMES = ['Low', 'Fair', 'High'];
 const centre = (b: Bld) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 
 export function houseCap(g: Game, b: Bld): number {
-  return Math.round(BUILDING[b.def].house!.cap * (1 + (has(g, 'timber') ? 0.5 : 0) + (has(g, 'stonehomes') ? 0.5 : 0)));
+  return Math.round(BUILDING[b.def].house!.cap * HOUSE_TIERS[(b.tier ?? 1) - 1] * (1 + (has(g, 'timber') ? 0.25 : 0) + (has(g, 'stonehomes') ? 0.25 : 0)));
+}
+const SOCIAL = ['tavern', 'grove', 'arena', 'eldertree', 'bloodarena'];
+const FAITH = ['temple', 'grandtemple', 'magetower'];
+/** What a house needs nearby to grow: a well and a gathering place, then a market and a temple too. */
+export function houseTier(near: Set<string>): { tier: number; wants: string[] } {
+  const w: string[] = [];
+  if (!near.has('well')) w.push('well');
+  if (!SOCIAL.some((x) => near.has(x))) w.push('tavern');
+  if (w.length) return { tier: 1, wants: w };
+  if (!near.has('market')) w.push('market');
+  if (!FAITH.some((x) => near.has(x))) w.push('temple');
+  return { tier: w.length ? 2 : 3, wants: w };
 }
 
 export function houseAppeal(g: Game, b: Bld, ok: Set<number>): { appeal: number; near: Set<string> } {
@@ -262,7 +299,27 @@ export function playerRegs(g: Game): Regiment[] {
   return [...g.cities[g.home].garrison, ...g.armies.filter((a) => a.owner === 'player').flatMap((a) => a.regs)];
 }
 export function armyCap(g: Game): number {
-  return ARMY_CAP[g.age] + (has(g, 'levy') ? 2 : 0) + (has(g, 'strategy') ? 2 : 0) + (countOf(g.town, 'citadel') ? 2 : 0) + (countOf(g.town, 'wardrums') ? 1 : 0) + (has(g, 'swarmoath') ? 1 : 0);
+  let n = 0;
+  for (const b of g.town.bl) if (!b.left) n += QUARTERS[b.def] ?? 0;
+  for (const c of sitesOf(g, 'player')) n += 2 * postDone(c, 'barracks');
+  return n + (has(g, 'levy') ? 2 : 0) + (has(g, 'strategy') ? 2 : 0) + (countOf(g.town, 'wardrums') ? 1 : 0) + (has(g, 'swarmoath') ? 1 : 0);
+}
+/** Every regiment you keep anywhere: armies, the capital's garrison and guards in your provinces. */
+export function allRegs(g: Game): Regiment[] {
+  return [...playerRegs(g), ...sitesOf(g, 'player').flatMap((c) => c.garrison)];
+}
+/** People of a race free to be called up (a few always stay home). */
+export const spare = (g: Game, race: RaceId | null) => Math.max(0, racePop(g, race) - 10);
+/** Soldiers return home (to homes with room) when a regiment is sent home. */
+export function sendHome(g: Game, r: Regiment) {
+  let n = r.men;
+  for (const b of g.town.bl) {
+    const h = BUILDING[b.def].house;
+    if (!h || b.left || (h.race !== UNIT[r.unit].race && UNIT[r.unit].id !== 'militia')) continue;
+    const room = houseCap(g, b) - b.pop, k = Math.min(room, n);
+    if (k > 0) { b.pop += k; n -= k; }
+    if (n <= 0) break;
+  }
 }
 export function tradeIncome(g: Game): number {
   let n = 0;
@@ -282,6 +339,7 @@ export function stats(g: Game): Stats {
   const n: Record<string, number> = {};
   for (const b of g.town.bl) {
     const d = BUILDING[b.def];
+    if (b.left) continue; // still being built
     if (d.house) {
       const rs = races[d.house.race], cap = houseCap(g, b);
       rs.pop += b.pop; rs.cap += cap;
@@ -307,8 +365,8 @@ export function stats(g: Game): Stats {
       rs.wish = cut[r] ? 'Some homes have no road' : rs.appeal > 0.95 ? 'Content' : m ? `Wants a ${BUILDING[m[0]].name} nearby` : g.hungry ? 'Hungry' : g.tax === 2 ? 'Taxes too high' : 'Settling in';
     } else rs.wish = 'No homes';
     s.pop += rs.pop; s.cap += rs.cap;
-    s.tax += rs.pop * RACES[r].tax * 0.15 * TAX_MULT[g.tax];
-    s.eat += rs.pop * RACES[r].food * 0.065;
+    s.tax += rs.pop * RACES[r].tax * 0.075 * TAX_MULT[g.tax];
+    s.eat += rs.pop * RACES[r].food * 0.0325;
   }
   const share = (r: RaceId) => (s.pop > 0 ? races[r].pop / s.pop : 0);
   s.workers = s.pop * 0.6 * (has(g, 'barrows') ? 1.15 : 1);
@@ -351,7 +409,7 @@ export function stats(g: Game): Stats {
   const warband = (r: Regiment) => (has(g, 'warband') && UNIT[r.unit].race === 'orc' && UNIT[r.unit].needs ? 1.5 : 1);
   s.upkeep = regs.reduce((a, r) => a + UNIT[r.unit].upkeep * (r.men / UNIT[r.unit].men) * warband(r), 0) * thrift;
   net.gold = s.tax + trade + out('townhall', 'gold') + out('tavern', 'gold') + out('arena', 'gold') - s.upkeep;
-  s.eat += regs.length * 2 * thrift;
+  s.eat += regs.reduce((a, r) => a + r.men, 0) * 0.05 * thrift; // soldiers eat too
   if (n.granary) s.eat *= 0.8;
   if (has(g, 'grainstores')) s.eat *= 0.85;
   net.food -= s.eat;
@@ -393,8 +451,10 @@ function economyTick(g: Game) {
   }
   const { ok } = links(g.town);
   for (const b of g.town.bl) {
-    if (!BUILDING[b.def].house) continue;
-    const target = houseCap(g, b) * houseAppeal(g, b, ok).appeal;
+    if (!BUILDING[b.def].house || b.left) continue;
+    const ha = houseAppeal(g, b, ok);
+    b.tier = houseTier(ha.near).tier;
+    const target = houseCap(g, b) * ha.appeal;
     const diff = target - b.pop;
     if (Math.abs(diff) > 0.05) b.pop = clamp(b.pop + Math.sign(diff) * Math.max(0.4, Math.abs(diff) * 0.12), 0, houseCap(g, b));
   }
@@ -413,13 +473,15 @@ export function researchBlock(g: Game, id: string): string | null {
   if (has(g, id)) return 'Done';
   if (t.race && t.race !== g.race) return `Only ${RACES[t.race].plural.toLowerCase()} swear this oath`;
   if (t.rival && has(g, t.rival)) return `You swore the ${TECH[t.rival].name}`;
-  if (t.rival && g.research?.id === t.rival) return 'You are swearing the other oath';
-  if (g.research) return g.research.id === id ? 'Researching' : 'Something else is being researched';
+  const busy = Object.values(g.labs);
+  if (t.rival && busy.some((j) => j.id === t.rival)) return 'You are swearing the other oath';
+  if (busy.some((j) => j.id === id)) return 'Researching';
+  if (g.labs[t.at]) return `The ${BUILDING[t.at].name} is busy with ${TECH[g.labs[t.at].id].name}`;
   if (t.age > g.age) return `Needs the ${['', '', 'Township', 'Kingdom', 'Empire'][t.age]} age`;
   if (t.needs && !has(g, t.needs)) return `Needs ${TECH[t.needs].name}`;
   const { ok } = links(g.town);
   if (!g.town.bl.some((b) => b.def === t.at && ok.has(b.id))) return `Needs a ${BUILDING[t.at].name}`;
-  if (id.startsWith('age')) { const need = [0, 0, 60, 140, 250][t.age + 1]; if (racePop(g, null) < need) return `Needs ${need} people`; }
+  if (id.startsWith('age')) { const need = [0, 0, 120, 280, 500][t.age + 1]; if (racePop(g, null) < need) return `Needs ${need} people`; }
   const short = canPay(g, techCost(g, id));
   return short ? `Not enough ${short}` : null;
 }
@@ -427,21 +489,35 @@ export function startResearch(g: Game, id: string): string | null {
   const e = researchBlock(g, id);
   if (e) return e;
   pay(g, techCost(g, id));
-  g.research = { id, left: TECH[id].secs, total: TECH[id].secs };
+  g.labs[TECH[id].at] = { id, left: TECH[id].secs, total: TECH[id].secs };
   return null;
 }
+/** Crews work the oldest sites first; each crew raises one building at the normal pace. */
+function buildTick(g: Game, secs: number) {
+  const list = sites(g).slice(0, crews(g));
+  for (const b of list) {
+    b.left = Math.max(0, (b.left ?? 0) - secs);
+    if (b.left > 0) continue;
+    delete b.left; delete b.total;
+    const d = BUILDING[b.def];
+    if (d.cat !== 'housing') say(g, `The ${d.name} is finished.`, 'good');
+    mark(g, `built_${b.def}`);
+  }
+}
 function researchTick(g: Game, secs: number) {
-  const r = g.research;
-  if (!r) return;
+  for (const [at, r] of Object.entries(g.labs)) {
   const pop = racePop(g, null);
   r.left -= secs * (countOf(g.town, 'academy') ? 1.25 : 1) * (1 + 0.3 * (pop ? racePop(g, 'elf') / pop : 0));
-  if (r.left > 0) return;
+  if (r.left > 0) continue;
   g.tech[r.id] = 1;
-  g.research = null;
+  delete g.labs[at];
   if (r.id.startsWith('age')) { g.age = Number(r.id[3]); say(g, `Your city is now a ${['', '', 'Township', 'Kingdom', 'Empire'][g.age]}. New buildings are open.`, 'good'); }
   else say(g, `${TECH[r.id].name} researched.`, 'good');
   mark(g, 'research');
+  }
 }
+/** Research running anywhere (for the top bar and the advisor). */
+export const researching = (g: Game) => Object.values(g.labs);
 
 // ---------- armies ----------
 
@@ -455,7 +531,7 @@ function unitCost(g: Game, unitId: string): Cost {
 export const recruitCost = unitCost;
 
 /** People of a race needed for each of its regiments. */
-export const supplyPer = (g: Game, race: RaceId) => (race === 'elf' && has(g, 'sacredgrove') ? 18 : SUPPLY_POP);
+export const supplyPer = (g: Game, race: RaceId) => (race === 'elf' && has(g, 'sacredgrove') ? 24 : 35);
 export function canRecruit(g: Game, unitId: string, target: Regiment[]): string | null {
   const d = UNIT[unitId];
   const { ok } = links(g.town);
@@ -464,19 +540,93 @@ export function canRecruit(g: Game, unitId: string, target: Regiment[]): string 
   if (d.lvl && (d.race !== g.race || g.lvl < d.lvl)) return d.race !== g.race ? `Only a ${RACES[d.race].name.toLowerCase()} city raises these` : `Unlocks at ${RACES[d.race].name} level ${d.lvl}`;
   if (d.tech && !has(g, d.tech)) return `Needs ${TECH[d.tech].name}`;
   if (target.length >= MAX_REGS) return 'This army is full';
-  const all = playerRegs(g);
-  if (all.length >= armyCap(g)) return `Regiment limit reached (${armyCap(g)})`;
-  if (d.needs) {
-    const mine = all.filter((r) => UNIT[r.unit].needs && UNIT[r.unit].race === d.race).length;
-    const pop = racePop(g, d.race), per = supplyPer(g, d.race);
-    if ((mine + 1) * per > pop + g.done[`start_${d.race}`] * per) return `Needs ${(mine + 1) * per} ${RACES[d.race].plural.toLowerCase()} in the city (${pop} now)`;
-  }
+  const all = allRegs(g);
+  if (all.length + training(g).length >= armyCap(g)) return armyCap(g) ? `Every barracks is full (${armyCap(g)} regiments). Build another, here or in a province` : 'Build a barracks first';
+  const race = recruitRace(g, unitId);
+  if (spare(g, race) < d.men) return `Needs ${d.men} ${RACES[race].plural.toLowerCase()} to call up (${spare(g, race)} can go)`;
   const short = canPay(g, unitCost(g, unitId));
   return short ? `Not enough ${short}` : null;
 }
+// ----- training: regiments are raised inside military buildings, one at a time each -----
+
+/** The kind of building that trains a unit. */
+export const trainedAt = (unitId: string) => UNIT[unitId].needs || 'barracks';
+export function trainSecs(g: Game, unitId: string): number {
+  const d = UNIT[unitId], c = RES.reduce((a, r) => a + (d.cost[r] ?? 0), 0);
+  return Math.round((20 + d.men * 0.5 + c / 10) * (has(g, 'drill') ? 0.8 : 1));
+}
+export const training = (g: Game) => Object.values(g.train).flat();
+export const trainKey = (place: string, bldId: number) => `${place}|${bldId}`;
+/** Military buildings that can train, in the city and in your provinces. */
+export function drillYards(g: Game): { place: string; b: Bld; def: string; name: string }[] {
+  const { ok } = links(g.town);
+  const out = g.town.bl.filter((b) => QUARTERS[b.def] !== undefined && b.def !== 'citadel' && ok.has(b.id)).map((b) => ({ place: 'home', b, def: b.def, name: BUILDING[b.def].name }));
+  for (const c of sitesOf(g, 'player')) for (const b of c.post?.town.bl ?? []) if (b.def === 'barracks' && !b.left) out.push({ place: c.id, b, def: 'barracks', name: `Barracks at ${CITY_DEF[c.id].name}` });
+  return out;
+}
+export function trainBlock(g: Game, place: string, bldId: number, unitId: string): string | null {
+  const yard = drillYards(g).find((y) => y.place === place && y.b.id === bldId);
+  if (!yard) return 'That building cannot train';
+  if (trainedAt(unitId) !== yard.def) return `Trained at the ${BUILDING[trainedAt(unitId)]?.name ?? trainedAt(unitId)}`;
+  if ((g.train[trainKey(place, bldId)]?.length ?? 0) >= 3) return 'Its queue is full (3)';
+  const d = UNIT[unitId];
+  if (d.age > g.age) return `Needs the ${['', '', 'Township', 'Kingdom', 'Empire'][d.age]} age`;
+  if (d.lvl && (d.race !== g.race || g.lvl < d.lvl)) return d.race !== g.race ? `Only a ${RACES[d.race].name.toLowerCase()} city raises these` : `Unlocks at ${RACES[d.race].name} level ${d.lvl}`;
+  if (d.tech && !has(g, d.tech)) return `Needs ${TECH[d.tech].name}`;
+  if (allRegs(g).length + training(g).length >= armyCap(g)) return `Every barracks is full (${armyCap(g)} regiments). Build another, here or in a province`;
+  const race = recruitRace(g, unitId);
+  if (spare(g, race) < d.men) return `Needs ${d.men} ${RACES[race].plural.toLowerCase()} to call up (${spare(g, race)} can go)`;
+  const short = canPay(g, unitCost(g, unitId));
+  return short ? `Not enough ${short}` : null;
+}
+/** Pay, call up the soldiers and put the regiment in the building's queue. */
+export function startTraining(g: Game, place: string, bldId: number, unitId: string): string | null {
+  const e = trainBlock(g, place, bldId, unitId);
+  if (e) return e;
+  pay(g, unitCost(g, unitId));
+  takePop(g, UNIT[unitId].men, recruitRace(g, unitId));
+  const secs = trainSecs(g, unitId), k = trainKey(place, bldId);
+  (g.train[k] ??= []).push({ id: `${g.nextId++}`, unit: unitId, left: secs, total: secs });
+  mark(g, 'recruit');
+  return null;
+}
+/** Cancel a regiment in training: the soldiers go home and the cost comes back. */
+export function cancelTraining(g: Game, key: string, i: number) {
+  const q = g.train[key];
+  const j = q?.[i];
+  if (!j) return;
+  q.splice(i, 1);
+  for (const r of RES) g.res[r] += unitCost(g, j.unit)[r] ?? 0;
+  sendHome(g, { id: 0, unit: j.unit, men: UNIT[j.unit].men, xp: 0, wt: 0, at: 0 });
+}
+function trainTick(g: Game, secs: number) {
+  for (const [k, q] of Object.entries(g.train)) {
+    const j = q[0];
+    if (!j) continue;
+    const [place, id] = k.split('|');
+    // a building lost, or a province lost, ends its training
+    if (!drillYards(g).some((y) => y.place === place && y.b.id === Number(id))) { delete g.train[k]; continue; }
+    j.left -= secs;
+    if (j.left > 0) continue;
+    q.shift();
+    const reg = mkReg(g, j.unit);
+    if (countOf(g.town, 'bloodarena')) reg.xp = 80;
+    if (place === 'home') {
+      const army = armiesAt(g, g.home, 'player').find((a) => a.regs.length < MAX_REGS);
+      (army ? army.regs : g.cities[g.home].garrison).push(reg);
+      say(g, `${UNIT[j.unit].name} have finished training${army ? ` and join ${army.hero.name}` : ' and guard the city'}.`, 'good');
+    } else {
+      g.cities[place].garrison.push(reg);
+      say(g, `${UNIT[j.unit].name} have finished training and guard ${CITY_DEF[place].name}.`, 'good');
+    }
+  }
+}
+/** Militia are raised from the founding people; every other regiment from its own people. */
+export const recruitRace = (g: Game, unitId: string): RaceId => (unitId === 'militia' ? g.race : UNIT[unitId].race);
 export function recruit(g: Game, unitId: string, target: Regiment[]): boolean {
   if (canRecruit(g, unitId, target)) return false;
   pay(g, unitCost(g, unitId));
+  takePop(g, UNIT[unitId].men, recruitRace(g, unitId));
   const reg = mkReg(g, unitId);
   if (countOf(g.town, 'bloodarena')) reg.xp = 80;
   target.push(reg);
@@ -492,7 +642,10 @@ export function refill(g: Game, r: Regiment): string | null {
   if (r.men >= UNIT[r.unit].men) return 'Already full';
   const c = refillCost(g, r), short = canPay(g, c);
   if (short) return `Not enough ${short}`;
+  const need = UNIT[r.unit].men - r.men, race = recruitRace(g, r.unit);
+  if (spare(g, race) < need) return `Needs ${need} ${RACES[race].plural.toLowerCase()} to fill the ranks`;
   pay(g, c);
+  takePop(g, need, race);
   r.men = UNIT[r.unit].men;
   return null;
 }
@@ -515,7 +668,7 @@ export function equip(g: Game, r: Regiment, which: 'wt' | 'at'): boolean {
   mark(g, 'equip');
   return true;
 }
-export function disband(list: Regiment[], r: Regiment) { const i = list.indexOf(r); if (i >= 0) list.splice(i, 1); }
+export function disband(list: Regiment[], r: Regiment, g?: Game) { const i = list.indexOf(r); if (i >= 0) { list.splice(i, 1); if (g) sendHome(g, r); } }
 export function transfer(from: Regiment[], to: Regiment[], r: Regiment): boolean {
   const i = from.indexOf(r);
   if (i < 0 || to.length >= MAX_REGS) return false;
@@ -633,7 +786,7 @@ export const emptyPost = (): Town => ({ occ: new Array(POST_W * POST_H).fill(0),
 export const postDone = (c: City, def: string) => c.post?.town.bl.filter((b) => b.def === def && !b.left).length ?? 0;
 export const postBuilding = (c: City) => c.post?.town.bl.find((b) => (b.left ?? 0) > 0);
 /** Villagers busy building rather than working. */
-const builders = (c: City) => (postBuilding(c) ? Math.min(4, Math.floor(c.post!.pop)) : 0);
+const builders = (c: City) => (postBuilding(c) ? Math.min(10, Math.floor(c.post!.pop)) : 0);
 export const kindsOf = (id: string) => CITY_DEF[id].kinds ?? (CITY_DEF[id].site ? [CITY_DEF[id].site!] : []);
 const isGather = (def: string) => def in GATHER_KIND;
 /** What a province sends home each minute: its gatherers, staffed by villagers not busy building, and tax from the rest. */
@@ -641,17 +794,17 @@ export function siteYield(g: Game, c: City): { out: Partial<Record<Res, number>>
   const done = c.post?.town.bl.filter((b) => !b.left && isGather(b.def)) ?? [];
   const all = Math.floor(c.post?.pop ?? 0), bu = builders(c), free = all - bu;
   const gatherers = done.length;
-  const staffed = gatherers ? Math.min(1, free / (6 * gatherers)) : 0;
+  const staffed = gatherers ? Math.min(1, free / (12 * gatherers)) : 0;
   const out: Partial<Record<Res, number>> = {};
   for (const b of done) { const k = SITE_KIND[GATHER_KIND[b.def]]; out[k.res] = (out[k.res] ?? 0) + k.out * staffed; }
-  const idle = Math.max(0, free - 6 * gatherers);
+  const idle = Math.max(0, free - 12 * gatherers);
   const tax = postDone(c, 'hall') ? idle * SUBURB_TAX : 0;
   if (tax) out.gold = (out.gold ?? 0) + tax;
   const total = Object.values(out).reduce((x, y) => x + (y ?? 0), 0);
   return { out, total, staffed, workers: all, gatherers, builders: bu, tax, idle };
 }
 /** Room for villagers: the settlers' own camp, then 6 a house. */
-export const postCap = (c: City) => SETTLERS + 6 * postDone(c, 'house');
+export const postCap = (c: City) => SETTLERS + 12 * postDone(c, 'house');
 export const postModel = (g: Game, _c: City, def: string) => def === 'house' ? raceHome(g.race) : POST_DEFS[def].model ?? def;
 const raceHome = (race: RaceId) => Object.values(BUILDING).find((d) => d.house?.race === race && d.age === 1)?.id ?? 'cottage';
 export const postName = (_c: City, def: string) => POST_DEFS[def]?.name ?? def;
@@ -663,7 +816,7 @@ export function foundBlock(g: Game, id: string): string | null {
   if (c.owner !== 'neutral') return c.owner === 'player' ? 'Already yours' : `Held by ${ownerName(c.owner)}`;
   if (c.garrison.length) return 'Guarded: march an army there';
   if (!nb(g, id).some((n) => g.cities[n].owner === 'player') && !armiesAt(g, id, 'player').length) return 'Must border a town or land you hold';
-  if (racePop(g, null) < 24) return `Needs ${SETTLERS} settlers to spare (at least 24 people in the city)`;
+  if (racePop(g, null) < 60) return `Needs ${SETTLERS} settlers to spare (at least 60 people in the city)`;
   const short = canPay(g, FOUND_COST);
   return short ? `Not enough ${short}` : null;
 }
@@ -751,16 +904,16 @@ function postTick(g: Game, dt: number) {
     if (!c.post || c.owner !== 'player' || g.t < c.post.arrive) continue;
     const b = postBuilding(c);
     if (!b) continue;
-    const n = Math.min(4, Math.floor(c.post.pop));
-    b.left = Math.max(0, (b.left ?? 0) - dt * (n / 4));
+    const n = Math.min(10, Math.floor(c.post.pop));
+    b.left = Math.max(0, (b.left ?? 0) - dt * (n / 10));
     if (b.left <= 0) {
       delete b.left; delete b.total;
       say(g, `${CITY_DEF[c.id].name}: the ${postName(c, b.def).toLowerCase()} is finished.`, 'good');
     }
   }
 }
-function takePop(g: Game, n: number) {
-  const homes = g.town.bl.filter((b) => BUILDING[b.def].house && b.pop > 0);
+function takePop(g: Game, n: number, race: RaceId | null = null) {
+  const homes = g.town.bl.filter((b) => BUILDING[b.def].house && b.pop > 0 && (race === null || BUILDING[b.def].house!.race === race));
   const total = homes.reduce((a, b) => a + b.pop, 0);
   if (!total) return;
   for (const b of homes) b.pop = Math.max(0, b.pop - (b.pop / total) * n);
@@ -840,12 +993,11 @@ export function newGame(mapId: string, race: RaceId, heroCls: HeroClass, slot = 
   const g: Game = {
     v: SAVE_V, mission: mapId, slot, t: 0, day: 1, frac: 0, speed: 1,
     res: { gold: 150, food: 280, wood: 400, stone: 80, ore: 0, iron: 0, arms: 0, lore: 0 }, hungry: false, tax: 1,
-    race, home, age: 1, tech: {}, research: null, town: { occ: [], bl: [] }, cities: {}, armies: [], factions: {}, lairs: {},
+    race, home, age: 1, tech: {}, labs: {}, train: {}, town: { occ: [], bl: [] }, cities: {}, armies: [], factions: {}, lairs: {},
     raid: { next: m.raidFirst || Infinity, wave: 0, won: 0, from: '', plan: [], lost: 0 },
     stash: [], log: [], pending: null, report: null, nextId: 1, over: null, tut: legacy.games === 0 ? 0 : -2, done: {},
     lvl, reward: null, savedAt: 0, rev: 0, priority: 'balanced', opening: null, relicOffer: null,
   };
-  for (const r of RACE_IDS) g.done[`start_${r}`] = 0;
   g.town = seedTown(g);
   FACTIONS.forEach((f, i) => {
     const ally = m.allies.includes(f.id), enemy = m.enemies.includes(f.id);
@@ -865,7 +1017,6 @@ export function newGame(mapId: string, race: RaceId, heroCls: HeroClass, slot = 
     if (owner === 'player') {
       const basic = { human: 'footmen', elf: 'bladedancers', dwarf: 'footmen', orc: 'brutes', goblin: 'rabble' }[race];
       g.armies.push({ id: g.nextId++, owner: 'player', hero: mkHero(g, heroCls, undefined, 1, maxRarity(lvl)), regs: [mkReg(g, basic), mkReg(g, basic)], at: id, path: [], prog: 0 });
-      g.done[`start_${UNIT[basic].race}`] = 2; // the founding companies need no homes
       city.garrison.push(mkReg(g, 'militia'));
     } else if (owner === 'neutral') {
       const pool = neutralUnits(id);
@@ -958,6 +1109,13 @@ function migrate(g: Game, slot: number): Game | null {
     for (const c of Object.values(g.cities) as City[]) for (const b of c.post?.town.bl ?? []) if (b.def === 'gatherer') b.def = SITE_KIND[CITY_DEF[c.id].site!].def;
     g.v = 8;
   }
+  if (g.v === 8) { // research and training moved into buildings
+    const old = (g as unknown as { research?: { id: string; left: number; total: number } | null }).research;
+    g.labs = {};
+    if (old && TECH[old.id]) g.labs[TECH[old.id].at] = old;
+    g.train = {};
+    g.v = 9;
+  }
   if (g.v !== SAVE_V) return null;
   g.slot = slot;
   if (g.raid.next === null) g.raid.next = Infinity; // JSON cannot store Infinity
@@ -1044,7 +1202,7 @@ export function advice(g: Game): { title: string; hint: string } {
   if (s.eff < 0.9) return { title: 'Not enough workers', hint: `${Math.round(s.workers)} workers for ${s.jobs} jobs. Build homes.` };
   if (s.net.gold < 0) return { title: 'You are losing gold', hint: 'Raise taxes, build a market, or disband a regiment.' };
   if (s.net.wood < 12) return { title: 'Wood is short', hint: 'Build another Lumber Camp.' };
-  if (!g.research && g.age < 4 && !researchBlock(g, `age${g.age + 1}`)) return { title: 'Ready for the next age', hint: 'Tap the Town Hall and advance.' };
+  if (!g.labs.townhall && g.age < 4 && !researchBlock(g, `age${g.age + 1}`)) return { title: 'Ready for the next age', hint: 'Tap the Town Hall and advance.' };
   if (s.pop > s.cap * 0.9) return { title: 'Homes are full', hint: 'Build more homes to grow.' };
   const weak = sitesOf(g, 'player').find((c) => exposure(g, c.id).level === 'danger');
   if (weak) return { title: `${CITY_DEF[weak.id].name} is exposed`, hint: 'Station a regiment there, build a palisade, or accept the risk.' };
@@ -1053,7 +1211,7 @@ export function advice(g: Game): { title: string; hint: string } {
   if (idle) return { title: `Put ${CITY_DEF[idle.id].name} to work`, hint: idle.post!.town.bl.length ? `Lay out a ${SITE_KIND[CITY_DEF[idle.id].site!].gatherer.toLowerCase()} there.` : 'The settlers have arrived: lay out the outpost hall.' };
   if (g.t > 240 && !g.done.land && !sitesOf(g, 'player').length) return { title: 'Claim land', hint: 'World map → a resource site next to your town → Found outpost.' };
   if (g.stash.length) return { title: 'Unused treasure', hint: 'Equip looted items on a hero in the Army tab.' };
-  if (!g.research) return { title: 'Nothing is being researched', hint: 'Tap a building to see what it can teach.' };
+  if (!researching(g).length) return { title: 'Nothing is being researched', hint: 'Tap a building to see what it can teach.' };
   const next = goals(g).find((x) => !x.done);
   return { title: 'Conquest', hint: next?.text ?? 'All done.' };
 }
@@ -1361,7 +1519,8 @@ function relicPair(): string[] {
 // ----- the opening decision -----
 /** After the first new building, the advisor offers two plans for the first minutes. */
 function openingTick(g: Game) {
-  if (g.opening || g.t > 420 || g.town.bl.length < 5) return;
+  // after your first building is finished (or two minutes in)
+  if (g.opening || g.t > 420 || (!Object.keys(g.done).some((k) => k.startsWith('built_')) && g.t < 120)) return;
   const H = CITY_DEF[g.home];
   // the nearest free town, at most two provinces away
   const ring = new Set(nb(g, g.home));
@@ -1509,20 +1668,29 @@ function dayTick(g: Game) {
   economyTick(g);
   for (const a of g.armies) if (a.hero.wounded > 0) a.hero.wounded--;
   // regiments resting in a friendly town fill their ranks again, fastest at home
-  const heal = (regs: Regiment[], rate: number) => { for (const r of regs) { const max = UNIT[r.unit].men; if (r.men < max) r.men = Math.min(max, r.men + Math.max(1, Math.round(max * rate))); } };
+  // your own regiments fill up with new recruits from your homes; with no one to spare they stay thin
+  const heal = (regs: Regiment[], rate: number, mine = false) => {
+    for (const r of regs) {
+      const max = UNIT[r.unit].men;
+      if (r.men >= max) continue;
+      let add = Math.min(max - r.men, Math.max(1, Math.round(max * rate)));
+      if (mine) { const race = recruitRace(g, r.unit); add = Math.min(add, spare(g, race)); if (add > 0) takePop(g, add, race); }
+      r.men += add;
+    }
+  };
   const well = countOf(g.town, 'moonwell') ? 2 : 1;
   for (const a of g.armies) {
     if (a.path.length || (a.away ?? 0) > g.t || !friendly(g, a.owner, a.at)) continue;
-    heal(a.regs, a.owner === 'player' ? (a.at === g.home ? 0.04 : 0.02) * well : 0.015);
+    heal(a.regs, a.owner === 'player' ? (a.at === g.home ? 0.04 : 0.02) * well : 0.015, a.owner === 'player');
   }
-  heal(g.cities[g.home].garrison, 0.04 * well);
+  heal(g.cities[g.home].garrison, 0.04 * well, true);
   lairTick(g);
   openingTick(g);
   const linked = supplied(g);
   for (const c of sitesOf(g, 'player')) {
     if (!c.post) continue;
     const cap = postCap(c);
-    if (c.post.pop < cap && postDone(c, 'hall') && linked.has(c.id) && !g.hungry) c.post.pop = Math.min(cap, c.post.pop + 0.3);
+    if (c.post.pop < cap && postDone(c, 'hall') && linked.has(c.id) && !g.hungry) c.post.pop = Math.min(cap, c.post.pop + 0.8);
     if (c.post.pop > cap) c.post.pop = cap;
   }
 
@@ -1608,6 +1776,8 @@ export function advance(g: Game, dt: number) {
   const secs = dt * g.speed, days = secs / DAY_SECONDS;
   g.t += secs;
   researchTick(g, secs);
+  buildTick(g, secs);
+  trainTick(g, secs);
   postTick(g, secs);
   for (const a of [...g.armies]) {
     if (!a.path.length || !g.armies.includes(a)) continue;

@@ -28,9 +28,11 @@ export const RES_META: Record<Res, { name: string; glyph: string }> = {
 export type Cost = Partial<Record<Res, number>>;
 
 export const AGES = ['', 'Settlement', 'Township', 'Kingdom', 'Empire'];
-/** Total regiments you may keep, by age. */
-export const ARMY_CAP = [0, 4, 6, 8, 10];
-export const SUPPLY_POP = 25; // people of a race needed to support one of its regiments
+/** Regiments each military building can quarter. Regiments are people: raising one takes its soldiers from your homes. */
+export const QUARTERS: Record<string, number> = { barracks: 3, range: 2, stables: 2, warpens: 1, citadel: 2 };
+/** A house grows in steps as services reach it: base, then half again, then double. */
+export const HOUSE_TIERS = [1, 1.5, 2];
+export const TIER_NAMES = ['Cottages', 'Townhouses', 'Burgher houses'];
 
 // ---------- Buildings ----------
 
@@ -59,61 +61,61 @@ export const BUILDINGS: BuildingDef[] = [
   B({ id: 'road', name: 'Road', glyph: '🛣️', cat: 'road', age: 1, w: 1, h: 1, cost: { wood: 1 }, jobs: 0, desc: 'Buildings only work beside a road that leads to the gate.' }),
 
   // homes: 4x4
-  B({ id: 'cottage', name: 'Cottage', glyph: '🏠', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 25 }, jobs: 0, house: { race: 'human', cap: 12 }, desc: 'Home for 12 humans.' }),
-  B({ id: 'treehouse', name: 'Treehouse', glyph: '🌳', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 35 }, jobs: 0, house: { race: 'elf', cap: 10 }, desc: 'Home for 10 elves.' }),
-  B({ id: 'stonehall', name: 'Stone Lodge', glyph: '🏛️', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 15, stone: 12 }, jobs: 0, house: { race: 'dwarf', cap: 11 }, desc: 'Home for 11 dwarves.' }),
-  B({ id: 'longhouse', name: 'Longhouse', glyph: '🛖', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 22 }, jobs: 0, house: { race: 'orc', cap: 14 }, appeal: { elf: -0.15, human: -0.05 }, radius: 5, desc: 'Home for 14 orcs. Elves dislike them nearby.' }),
-  B({ id: 'burrow', name: 'Burrow', glyph: '🕳️', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 18 }, jobs: 0, house: { race: 'goblin', cap: 16 }, appeal: { elf: -0.1, dwarf: -0.05 }, radius: 5, desc: 'Home for 16 goblins.' }),
+  B({ id: 'cottage', name: 'Cottage', glyph: '🏠', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 25 }, jobs: 0, house: { race: 'human', cap: 24 }, desc: 'Home for 24 humans.' }),
+  B({ id: 'treehouse', name: 'Treehouse', glyph: '🌳', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 35 }, jobs: 0, house: { race: 'elf', cap: 20 }, desc: 'Home for 20 elves.' }),
+  B({ id: 'stonehall', name: 'Stone Lodge', glyph: '🏛️', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 15, stone: 12 }, jobs: 0, house: { race: 'dwarf', cap: 22 }, desc: 'Home for 22 dwarves.' }),
+  B({ id: 'longhouse', name: 'Longhouse', glyph: '🛖', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 22 }, jobs: 0, house: { race: 'orc', cap: 28 }, appeal: { elf: -0.15, human: -0.05 }, radius: 5, desc: 'Home for 28 orcs. Elves dislike them nearby.' }),
+  B({ id: 'burrow', name: 'Burrow', glyph: '🕳️', cat: 'housing', age: 1, w: 4, h: 4, cost: { wood: 18 }, jobs: 0, house: { race: 'goblin', cap: 32 }, appeal: { elf: -0.1, dwarf: -0.05 }, radius: 5, desc: 'Home for 32 goblins.' }),
 
   // food
-  B({ id: 'hunter', name: "Hunter's Lodge", glyph: '🦌', cat: 'food', age: 1, w: 5, h: 5, cost: { wood: 35 }, jobs: 3, out: { food: 11 }, max: 2, desc: '+11 food a minute. At most two.' }),
-  B({ id: 'farm', name: 'Farm', glyph: '🌾', cat: 'food', age: 1, w: 6, h: 8, cost: { wood: 40 }, jobs: 5, out: { food: 9 }, desc: '+9 food a minute, doubled when a Mill grinds its grain.' }),
-  B({ id: 'mill', name: 'Windmill', glyph: '🌬️', cat: 'food', age: 2, w: 5, h: 5, cost: { wood: 70, stone: 30 }, jobs: 3, desc: 'Grinds the grain of up to three farms: their food doubles.' }),
-  B({ id: 'bakery', name: 'Bakery', glyph: '🥖', cat: 'food', age: 3, w: 5, h: 5, cost: { wood: 80, stone: 60 }, jobs: 3, desc: 'Bakes the flour of one mill: +50% more food from its farms.' }),
+  B({ id: 'hunter', name: "Hunter's Lodge", glyph: '🦌', cat: 'food', age: 1, w: 5, h: 5, cost: { wood: 35 }, jobs: 6, out: { food: 11 }, max: 2, desc: '+11 food a minute. At most two.' }),
+  B({ id: 'farm', name: 'Farm', glyph: '🌾', cat: 'food', age: 1, w: 6, h: 8, cost: { wood: 40 }, jobs: 10, out: { food: 9 }, desc: '+9 food a minute, doubled when a Mill grinds its grain.' }),
+  B({ id: 'mill', name: 'Windmill', glyph: '🌬️', cat: 'food', age: 2, w: 5, h: 5, cost: { wood: 70, stone: 30 }, jobs: 6, desc: 'Grinds the grain of up to three farms: their food doubles.' }),
+  B({ id: 'bakery', name: 'Bakery', glyph: '🥖', cat: 'food', age: 3, w: 5, h: 5, cost: { wood: 80, stone: 60 }, jobs: 6, desc: 'Bakes the flour of one mill: +50% more food from its farms.' }),
 
   // industry
-  B({ id: 'lumber', name: 'Lumber Camp', glyph: '🪓', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 40 }, jobs: 5, out: { wood: 18 }, desc: '+18 wood a minute.' }),
-  B({ id: 'quarry', name: 'Quarry', glyph: '🪨', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 55 }, jobs: 5, out: { stone: 13 }, appeal: { dwarf: 0.1 }, radius: 8, desc: '+13 stone a minute.' }),
-  B({ id: 'mine', name: 'Mine', glyph: '⛏️', cat: 'industry', age: 2, w: 6, h: 6, cost: { wood: 90, stone: 30 }, jobs: 6, out: { ore: 12 }, appeal: { dwarf: 0.2, goblin: 0.1, elf: -0.2 }, radius: 8, desc: '+12 ore a minute. Ore must be smelted.' }),
-  B({ id: 'smelter', name: 'Smelter', glyph: '🔥', cat: 'industry', age: 2, w: 5, h: 6, cost: { wood: 70, stone: 50 }, jobs: 4, uses: { ore: 12 }, out: { iron: 12 }, appeal: { elf: -0.15 }, radius: 7, desc: 'Turns 12 ore into 12 iron a minute.' }),
-  B({ id: 'forge', name: 'Forge', glyph: '⚒️', cat: 'industry', age: 2, w: 6, h: 6, cost: { wood: 80, stone: 60 }, jobs: 4, uses: { iron: 8 }, out: { arms: 8 }, appeal: { dwarf: 0.25, elf: -0.1 }, radius: 8, desc: 'Turns 8 iron into 8 arms a minute. Troops need arms.' }),
+  B({ id: 'lumber', name: 'Lumber Camp', glyph: '🪓', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 40 }, jobs: 10, out: { wood: 18 }, desc: '+18 wood a minute.' }),
+  B({ id: 'quarry', name: 'Quarry', glyph: '🪨', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 55 }, jobs: 10, out: { stone: 13 }, appeal: { dwarf: 0.1 }, radius: 8, desc: '+13 stone a minute.' }),
+  B({ id: 'mine', name: 'Mine', glyph: '⛏️', cat: 'industry', age: 2, w: 6, h: 6, cost: { wood: 90, stone: 30 }, jobs: 12, out: { ore: 12 }, appeal: { dwarf: 0.2, goblin: 0.1, elf: -0.2 }, radius: 8, desc: '+12 ore a minute. Ore must be smelted.' }),
+  B({ id: 'smelter', name: 'Smelter', glyph: '🔥', cat: 'industry', age: 2, w: 5, h: 6, cost: { wood: 70, stone: 50 }, jobs: 8, uses: { ore: 12 }, out: { iron: 12 }, appeal: { elf: -0.15 }, radius: 7, desc: 'Turns 12 ore into 12 iron a minute.' }),
+  B({ id: 'forge', name: 'Forge', glyph: '⚒️', cat: 'industry', age: 2, w: 6, h: 6, cost: { wood: 80, stone: 60 }, jobs: 8, uses: { iron: 8 }, out: { arms: 8 }, appeal: { dwarf: 0.25, elf: -0.1 }, radius: 8, desc: 'Turns 8 iron into 8 arms a minute. Troops need arms.' }),
 
   // town
   B({ id: 'townhall', name: 'Town Hall', glyph: '🏰', cat: 'civic', age: 1, w: 8, h: 8, cost: {}, jobs: 0, out: { gold: 8 }, max: 1, appeal: { human: 0.1, elf: 0.1, dwarf: 0.1, orc: 0.1, goblin: 0.1 }, radius: 12, desc: 'The heart of your city. Advance to the next age here.' }),
   B({ id: 'well', name: 'Well', glyph: '⛲', cat: 'civic', age: 1, w: 3, h: 3, cost: { stone: 20 }, jobs: 0, appeal: { human: 0.15, elf: 0.1, dwarf: 0.1, orc: 0.1, goblin: 0.1 }, radius: 8, desc: 'Every race likes fresh water close by.' }),
-  B({ id: 'tavern', name: 'Tavern', glyph: '🍺', cat: 'civic', age: 1, w: 6, h: 6, cost: { wood: 60 }, jobs: 3, out: { gold: 5 }, appeal: { human: 0.25, dwarf: 0.3, orc: 0.2, goblin: 0.15 }, radius: 10, desc: 'Humans, dwarves and orcs love it. Heroes for hire.' }),
+  B({ id: 'tavern', name: 'Tavern', glyph: '🍺', cat: 'civic', age: 1, w: 6, h: 6, cost: { wood: 60 }, jobs: 6, out: { gold: 5 }, appeal: { human: 0.25, dwarf: 0.3, orc: 0.2, goblin: 0.15 }, radius: 10, desc: 'Humans, dwarves and orcs love it. Heroes for hire.' }),
   B({ id: 'grove', name: 'Moon Grove', glyph: '🌙', cat: 'civic', age: 1, w: 6, h: 6, cost: { wood: 50 }, jobs: 0, appeal: { elf: 0.4, human: 0.1, goblin: -0.1 }, radius: 10, desc: 'Elves will not settle without one.' }),
-  B({ id: 'arena', name: 'Fighting Pit', glyph: '🏟️', cat: 'civic', age: 1, w: 8, h: 8, cost: { wood: 70 }, jobs: 2, out: { gold: 3 }, appeal: { orc: 0.4, goblin: 0.3, human: 0.05, elf: -0.25 }, radius: 11, desc: 'Orcs and goblins flock to it. Elves leave.' }),
-  B({ id: 'market', name: 'Market', glyph: '🛒', cat: 'civic', age: 2, w: 8, h: 8, cost: { wood: 100, stone: 50 }, jobs: 4, out: { gold: 12 }, appeal: { human: 0.15, elf: 0.1, dwarf: 0.15, orc: 0.1, goblin: 0.3 }, radius: 11, desc: '+12 gold a minute and +10% tax.' }),
-  B({ id: 'temple', name: 'Temple', glyph: '⛪', cat: 'civic', age: 2, w: 8, h: 10, cost: { wood: 120, stone: 90 }, jobs: 3, appeal: { human: 0.3, elf: 0.15, dwarf: 0.1, orc: -0.1 }, radius: 13, desc: 'Draws humans and elves. Blessings for your troops.' }),
-  B({ id: 'library', name: 'Library', glyph: '📚', cat: 'civic', age: 2, w: 6, h: 6, cost: { wood: 100, stone: 60 }, jobs: 3, out: { lore: 8 }, appeal: { elf: 0.2, human: 0.1 }, radius: 9, desc: '+8 lore a minute. Lore pays for research.' }),
-  B({ id: 'bank', name: 'Counting House', glyph: '🏦', cat: 'civic', age: 3, w: 6, h: 6, cost: { wood: 100, stone: 150 }, jobs: 3, out: { gold: 18 }, appeal: { dwarf: 0.1, goblin: 0.15 }, radius: 8, desc: '+18 gold a minute.' }),
-  B({ id: 'magetower', name: 'Mage Tower', glyph: '🔮', cat: 'civic', age: 3, w: 6, h: 6, cost: { stone: 150, gold: 100 }, jobs: 3, out: { lore: 12 }, appeal: { elf: 0.25, human: 0.15, orc: -0.1 }, radius: 12, desc: '+12 lore a minute. Stronger hero magic.' }),
-  B({ id: 'academy', name: 'Academy', glyph: '🎓', cat: 'civic', age: 4, w: 8, h: 8, cost: { wood: 200, stone: 300 }, jobs: 5, out: { lore: 20 }, max: 1, appeal: { elf: 0.2, human: 0.2, dwarf: 0.1 }, radius: 12, desc: '+20 lore a minute. Research is a quarter faster.' }),
-  B({ id: 'grandtemple', name: 'Grand Temple', glyph: '🕍', cat: 'civic', age: 4, w: 10, h: 12, cost: { stone: 400, gold: 200 }, jobs: 4, max: 1, appeal: { human: 0.35, elf: 0.3, dwarf: 0.25, orc: 0.2, goblin: 0.2 }, radius: 18, desc: 'Every race is drawn to it from far across the city.' }),
+  B({ id: 'arena', name: 'Fighting Pit', glyph: '🏟️', cat: 'civic', age: 1, w: 8, h: 8, cost: { wood: 70 }, jobs: 4, out: { gold: 3 }, appeal: { orc: 0.4, goblin: 0.3, human: 0.05, elf: -0.25 }, radius: 11, desc: 'Orcs and goblins flock to it. Elves leave.' }),
+  B({ id: 'market', name: 'Market', glyph: '🛒', cat: 'civic', age: 2, w: 8, h: 8, cost: { wood: 100, stone: 50 }, jobs: 8, out: { gold: 12 }, appeal: { human: 0.15, elf: 0.1, dwarf: 0.15, orc: 0.1, goblin: 0.3 }, radius: 11, desc: '+12 gold a minute and +10% tax.' }),
+  B({ id: 'temple', name: 'Temple', glyph: '⛪', cat: 'civic', age: 2, w: 8, h: 10, cost: { wood: 120, stone: 90 }, jobs: 6, appeal: { human: 0.3, elf: 0.15, dwarf: 0.1, orc: -0.1 }, radius: 13, desc: 'Draws humans and elves. Blessings for your troops.' }),
+  B({ id: 'library', name: 'Library', glyph: '📚', cat: 'civic', age: 2, w: 6, h: 6, cost: { wood: 100, stone: 60 }, jobs: 6, out: { lore: 8 }, appeal: { elf: 0.2, human: 0.1 }, radius: 9, desc: '+8 lore a minute. Lore pays for research.' }),
+  B({ id: 'bank', name: 'Counting House', glyph: '🏦', cat: 'civic', age: 3, w: 6, h: 6, cost: { wood: 100, stone: 150 }, jobs: 6, out: { gold: 18 }, appeal: { dwarf: 0.1, goblin: 0.15 }, radius: 8, desc: '+18 gold a minute.' }),
+  B({ id: 'magetower', name: 'Mage Tower', glyph: '🔮', cat: 'civic', age: 3, w: 6, h: 6, cost: { stone: 150, gold: 100 }, jobs: 6, out: { lore: 12 }, appeal: { elf: 0.25, human: 0.15, orc: -0.1 }, radius: 12, desc: '+12 lore a minute. Stronger hero magic.' }),
+  B({ id: 'academy', name: 'Academy', glyph: '🎓', cat: 'civic', age: 4, w: 8, h: 8, cost: { wood: 200, stone: 300 }, jobs: 10, out: { lore: 20 }, max: 1, appeal: { elf: 0.2, human: 0.2, dwarf: 0.1 }, radius: 12, desc: '+20 lore a minute. Research is a quarter faster.' }),
+  B({ id: 'grandtemple', name: 'Grand Temple', glyph: '🕍', cat: 'civic', age: 4, w: 10, h: 12, cost: { stone: 400, gold: 200 }, jobs: 8, max: 1, appeal: { human: 0.35, elf: 0.3, dwarf: 0.25, orc: 0.2, goblin: 0.2 }, radius: 18, desc: 'Every race is drawn to it from far across the city.' }),
   B({ id: 'monument', name: 'Great Monument', glyph: '🗿', cat: 'civic', age: 4, w: 10, h: 10, cost: { stone: 900, gold: 500, iron: 250 }, jobs: 0, max: 1, desc: 'A wonder of the age. Some missions are won by raising it.' }),
 
   // special buildings, one pair per people, earned through the legacy
-  B({ id: 'granary', name: 'Granary', glyph: '🌽', cat: 'food', age: 1, w: 5, h: 5, cost: { wood: 80 }, jobs: 2, max: 1, race: 'human', lvl: 2, model: 'stables', desc: 'People and troops eat a fifth less.' }),
-  B({ id: 'guildhall', name: 'Guildhall', glyph: '⚜️', cat: 'civic', age: 2, w: 8, h: 8, cost: { wood: 200, stone: 150 }, jobs: 4, out: { gold: 10 }, max: 1, race: 'human', lvl: 6, model: 'bank', desc: 'Every workshop yields 15% more. +10 gold.' }),
+  B({ id: 'granary', name: 'Granary', glyph: '🌽', cat: 'food', age: 1, w: 5, h: 5, cost: { wood: 80 }, jobs: 4, max: 1, race: 'human', lvl: 2, model: 'stables', desc: 'People and troops eat a fifth less.' }),
+  B({ id: 'guildhall', name: 'Guildhall', glyph: '⚜️', cat: 'civic', age: 2, w: 8, h: 8, cost: { wood: 200, stone: 150 }, jobs: 8, out: { gold: 10 }, max: 1, race: 'human', lvl: 6, model: 'bank', desc: 'Every workshop yields 15% more. +10 gold.' }),
   B({ id: 'eldertree', name: 'Elder Tree', glyph: '🌲', cat: 'civic', age: 1, w: 6, h: 6, cost: { wood: 90 }, jobs: 0, out: { lore: 6 }, max: 1, race: 'elf', lvl: 2, model: 'treehouse', appeal: { elf: 0.3 }, radius: 14, desc: '+6 lore. Elves gather round it from far off.' }),
-  B({ id: 'moonwell', name: 'Moonwell', glyph: '🌕', cat: 'military', age: 2, w: 6, h: 6, cost: { stone: 150, gold: 100 }, jobs: 2, max: 1, race: 'elf', lvl: 6, model: 'grove', desc: 'Wounded regiments recover twice as fast.' }),
-  B({ id: 'wardrums', name: 'War Drums', glyph: '🥁', cat: 'military', age: 1, w: 3, h: 3, cost: { wood: 70 }, jobs: 1, max: 1, race: 'orc', lvl: 2, model: 'watchtower', desc: '+1 regiment.' }),
-  B({ id: 'bloodarena', name: 'Blood Arena', glyph: '🩸', cat: 'military', age: 2, w: 8, h: 8, cost: { wood: 180, stone: 120 }, jobs: 3, out: { gold: 6 }, max: 1, race: 'orc', lvl: 6, model: 'arena', appeal: { orc: 0.2 }, radius: 12, desc: 'New regiments start as veterans.' }),
-  B({ id: 'deepvault', name: 'Deep Vault', glyph: '⛰️', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 90 }, jobs: 3, max: 1, race: 'dwarf', lvl: 2, model: 'mine', desc: '+30% stone and ore.' }),
-  B({ id: 'greatforge', name: 'Great Forge', glyph: '🔨', cat: 'industry', age: 2, w: 8, h: 8, cost: { wood: 150, stone: 200 }, jobs: 5, max: 1, race: 'dwarf', lvl: 6, model: 'forge', desc: 'Forges work half again as fast. Gear costs a third less.' }),
-  B({ id: 'scrapyard', name: 'Scrap Yard', glyph: '♻️', cat: 'industry', age: 1, w: 5, h: 5, cost: { wood: 60 }, jobs: 3, out: { wood: 8, iron: 3 }, max: 1, race: 'goblin', lvl: 2, model: 'lumber', desc: '+8 wood and +3 iron from scavenging.' }),
-  B({ id: 'blackmarket', name: 'Black Market', glyph: '🎭', cat: 'civic', age: 2, w: 6, h: 6, cost: { wood: 150, stone: 80 }, jobs: 3, out: { gold: 20 }, max: 1, race: 'goblin', lvl: 6, model: 'market', desc: '+20 gold. Troops cost 15% less.' }),
+  B({ id: 'moonwell', name: 'Moonwell', glyph: '🌕', cat: 'military', age: 2, w: 6, h: 6, cost: { stone: 150, gold: 100 }, jobs: 4, max: 1, race: 'elf', lvl: 6, model: 'grove', desc: 'Wounded regiments recover twice as fast.' }),
+  B({ id: 'wardrums', name: 'War Drums', glyph: '🥁', cat: 'military', age: 1, w: 3, h: 3, cost: { wood: 70 }, jobs: 2, max: 1, race: 'orc', lvl: 2, model: 'watchtower', desc: '+1 regiment.' }),
+  B({ id: 'bloodarena', name: 'Blood Arena', glyph: '🩸', cat: 'military', age: 2, w: 8, h: 8, cost: { wood: 180, stone: 120 }, jobs: 6, out: { gold: 6 }, max: 1, race: 'orc', lvl: 6, model: 'arena', appeal: { orc: 0.2 }, radius: 12, desc: 'New regiments start as veterans.' }),
+  B({ id: 'deepvault', name: 'Deep Vault', glyph: '⛰️', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 90 }, jobs: 6, max: 1, race: 'dwarf', lvl: 2, model: 'mine', desc: '+30% stone and ore.' }),
+  B({ id: 'greatforge', name: 'Great Forge', glyph: '🔨', cat: 'industry', age: 2, w: 8, h: 8, cost: { wood: 150, stone: 200 }, jobs: 10, max: 1, race: 'dwarf', lvl: 6, model: 'forge', desc: 'Forges work half again as fast. Gear costs a third less.' }),
+  B({ id: 'scrapyard', name: 'Scrap Yard', glyph: '♻️', cat: 'industry', age: 1, w: 5, h: 5, cost: { wood: 60 }, jobs: 6, out: { wood: 8, iron: 3 }, max: 1, race: 'goblin', lvl: 2, model: 'lumber', desc: '+8 wood and +3 iron from scavenging.' }),
+  B({ id: 'blackmarket', name: 'Black Market', glyph: '🎭', cat: 'civic', age: 2, w: 6, h: 6, cost: { wood: 150, stone: 80 }, jobs: 6, out: { gold: 20 }, max: 1, race: 'goblin', lvl: 6, model: 'market', desc: '+20 gold. Troops cost 15% less.' }),
 
   // military
-  B({ id: 'watchtower', name: 'Watchtower', glyph: '🗼', cat: 'military', age: 1, w: 3, h: 3, cost: { wood: 30, stone: 30 }, jobs: 1, max: 6, desc: 'Adds a band of tower archers when the city is attacked.' }),
-  B({ id: 'barracks', name: 'Barracks', glyph: '🛡️', cat: 'military', age: 1, w: 8, h: 6, cost: { wood: 80, stone: 20 }, jobs: 4, appeal: { orc: 0.15 }, radius: 9, desc: 'Recruit and drill infantry.' }),
-  B({ id: 'walls', name: 'Gatehouse & Walls', glyph: '🧱', cat: 'military', age: 2, w: 4, h: 4, cost: { wood: 120, stone: 110 }, jobs: 2, max: 1, desc: 'Rings the city. Attackers must break the gate.' }),
-  B({ id: 'range', name: 'Archery Range', glyph: '🎯', cat: 'military', age: 2, w: 8, h: 6, cost: { wood: 90, stone: 30 }, jobs: 3, appeal: { elf: 0.05 }, radius: 8, desc: 'Recruit missile troops.' }),
-  B({ id: 'stables', name: 'Stables', glyph: '🐴', cat: 'military', age: 3, w: 8, h: 8, cost: { wood: 150, stone: 80 }, jobs: 4, desc: 'Recruit cavalry.' }),
-  B({ id: 'runesmith', name: 'Runesmith', glyph: '💠', cat: 'military', age: 3, w: 6, h: 6, cost: { stone: 150, iron: 80 }, jobs: 4, max: 1, appeal: { dwarf: 0.2 }, radius: 10, desc: 'Runed weapons and plate armour.' }),
-  B({ id: 'warpens', name: 'War Pens', glyph: '🐗', cat: 'military', age: 3, w: 8, h: 8, cost: { wood: 200, stone: 150, iron: 60 }, jobs: 4, max: 1, desc: 'House the great war-beasts: trolls, treants and golems.' }),
-  B({ id: 'citadel', name: 'Citadel', glyph: '🏯', cat: 'military', age: 4, w: 10, h: 10, cost: { stone: 500, iron: 200, gold: 300 }, jobs: 6, max: 1, desc: '+2 regiments, an elite guard in every defence.' }),
+  B({ id: 'watchtower', name: 'Watchtower', glyph: '🗼', cat: 'military', age: 1, w: 3, h: 3, cost: { wood: 30, stone: 30 }, jobs: 2, max: 6, desc: 'Adds a band of tower archers when the city is attacked.' }),
+  B({ id: 'barracks', name: 'Barracks', glyph: '🛡️', cat: 'military', age: 1, w: 8, h: 6, cost: { wood: 80, stone: 20 }, jobs: 8, appeal: { orc: 0.15 }, radius: 9, desc: 'Recruit and drill infantry.' }),
+  B({ id: 'walls', name: 'Gatehouse & Walls', glyph: '🧱', cat: 'military', age: 2, w: 4, h: 4, cost: { wood: 120, stone: 110 }, jobs: 4, max: 1, desc: 'Rings the city. Attackers must break the gate.' }),
+  B({ id: 'range', name: 'Archery Range', glyph: '🎯', cat: 'military', age: 2, w: 8, h: 6, cost: { wood: 90, stone: 30 }, jobs: 6, appeal: { elf: 0.05 }, radius: 8, desc: 'Recruit missile troops.' }),
+  B({ id: 'stables', name: 'Stables', glyph: '🐴', cat: 'military', age: 3, w: 8, h: 8, cost: { wood: 150, stone: 80 }, jobs: 8, desc: 'Recruit cavalry.' }),
+  B({ id: 'runesmith', name: 'Runesmith', glyph: '💠', cat: 'military', age: 3, w: 6, h: 6, cost: { stone: 150, iron: 80 }, jobs: 8, max: 1, appeal: { dwarf: 0.2 }, radius: 10, desc: 'Runed weapons and plate armour.' }),
+  B({ id: 'warpens', name: 'War Pens', glyph: '🐗', cat: 'military', age: 3, w: 8, h: 8, cost: { wood: 200, stone: 150, iron: 60 }, jobs: 8, max: 1, desc: 'House the great war-beasts: trolls, treants and golems.' }),
+  B({ id: 'citadel', name: 'Citadel', glyph: '🏯', cat: 'military', age: 4, w: 10, h: 10, cost: { stone: 500, iron: 200, gold: 300 }, jobs: 12, max: 1, desc: '+2 regiments, an elite guard in every defence.' }),
 ];
 export const BUILDING: Record<string, BuildingDef> = Object.fromEntries(BUILDINGS.map((b) => [b.id, b]));
 
@@ -292,16 +294,17 @@ export const SITE_KIND: Record<SiteKind, { name: string; res: Res; out: number; 
   gold: { name: 'Crossroads', res: 'gold', out: 12, gatherer: 'Trading post', icon: 'market', def: 'tradepost' },
 };
 /** The clearing an outpost is built in, in tiles. */
-export const POST_W = 30, POST_H = 20;
+export const POST_W = 40, POST_H = 28;
 /** Gold a minute paid by each villager who has no work: a province of houses is a suburb. */
-export const SUBURB_TAX = 0.25;
+export const SUBURB_TAX = 0.125;
 /** The building that works each kind of land. */
 export const GATHER_KIND: Record<string, SiteKind> = { woodcutter: 'wood', quarry: 'stone', mine: 'ore', farmstead: 'food', tradepost: 'gold' };
 /** Buildings an outpost can hold, built by its villagers one at a time. `secs` is the time four villagers take. */
 export interface PostDef { name: string; w: number; h: number; cost: Cost; secs: number; max: number; desc: string; icon: string; model?: string }
 export const POST_DEFS: Record<string, PostDef> = {
   hall: { name: 'Outpost hall', w: 6, h: 6, cost: {}, secs: 30, max: 1, desc: 'The heart of the outpost. Build it first.', icon: 'townhall', model: 'townhall' },
-  house: { name: 'House', w: 4, h: 4, cost: { wood: 30 }, secs: 18, max: 6, desc: 'Room for 6 villagers. Those without work pay tax.', icon: 'cottage' },
+  house: { name: 'House', w: 4, h: 4, cost: { wood: 30 }, secs: 18, max: 8, desc: 'Room for 12 villagers. Those without work pay tax.', icon: 'cottage' },
+  barracks: { name: 'Barracks', w: 8, h: 6, cost: { wood: 80, stone: 20 }, secs: 40, max: 1, desc: 'Quarters 2 regiments and trains infantry who guard this province.', icon: 'barracks', model: 'barracks' },
   woodcutter: { name: 'Woodcutter', w: 6, h: 6, cost: { wood: 30, gold: 10 }, secs: 30, max: 2, desc: 'Fells the woods at the edge. Six villagers work it at full pace.', icon: 'lumber', model: 'lumber' },
   quarry: { name: 'Quarry', w: 6, h: 6, cost: { wood: 45, gold: 10 }, secs: 30, max: 2, desc: 'Cuts the rock at the edge. Six villagers work it at full pace.', icon: 'quarry', model: 'quarry' },
   mine: { name: 'Mine', w: 6, h: 6, cost: { wood: 60, gold: 15 }, secs: 35, max: 2, desc: 'Digs the ore seam at the edge. Six villagers work it at full pace.', icon: 'mine', model: 'mine' },
@@ -310,7 +313,7 @@ export const POST_DEFS: Record<string, PostDef> = {
   palisade: { name: 'Palisade', w: 3, h: 3, cost: { wood: 90 }, secs: 45, max: 1, desc: 'A wooden wall: attackers must break a gate.', icon: 'walls', model: 'walls' },
   tower: { name: 'Watchtower', w: 3, h: 3, cost: { wood: 35, stone: 35 }, secs: 25, max: 2, desc: 'Each adds a band of archers.', icon: 'watchtower', model: 'watchtower' },
 };
-export const SETTLERS = 4;
+export const SETTLERS = 10;
 export const FOUND_COST: Cost = { wood: 50, gold: 20 };
 
 const sb = { human: 1, elf: 1, dwarf: 1, orc: 1, goblin: 1 };
@@ -400,8 +403,8 @@ export const RAID_UNITS = ['rabble', 'slingers', 'rabble', 'brutes', 'slingers',
 
 // ---------- City grid ----------
 
-export const GRID_W = 44;
-export const GRID_H = 32;
+export const GRID_W = 64;
+export const GRID_H = 48;
 export const TILE = 2.5;
 /** The city gate: a fixed road tile on the south edge that every road network must reach. */
 export const GATE = (GRID_H - 1) * GRID_W + Math.floor(GRID_W / 2);

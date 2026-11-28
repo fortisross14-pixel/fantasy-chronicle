@@ -351,3 +351,9 @@ button.plain::before { display: none; }
 .prov.target { stroke: #ffdf6a; stroke-opacity: 1; stroke-width: 4; stroke-dasharray: 12 8; animation: provpulse 1.4s ease-in-out infinite; }
 @keyframes provpulse { 50% { stroke-opacity: 0.35; } }
 .yield-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; color: var(--gold); } .yield-row span { display: inline-flex; gap: 4px; align-items: center; } .yield-row em { color: var(--muted); font-style: normal; font-size: 0.85rem; }
+
+.stage-chips { position: absolute; left: 18px; top: 64px; display: flex; flex-direction: column; gap: 6px; z-index: 2; pointer-events: none; }
+.stage-chips .research-chip { position: static; display: flex; align-items: center; gap: 6px; }
+button.mini { min-height: 30px; width: 30px; padding: 0; flex: none; }
+.stage-chips .research-chip { flex-wrap: wrap; } .stage-chips .research-chip i { flex-basis: 100%; }
+.stage-chips .research-chip { flex-direction: row; }
