@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { CityScene, type Ghost } from '../city/city3d';
 import {
-  AGES, ARMOUR_TIERS, BUILDING, BUILDINGS, CATS, CITY_DEF, GATE, GRID_W, HERO_CLASSES, MAX_REGS, RACES, RACE_IDS, RARITIES, TECH, TECHS, UNIT, UNITS, WEAPON_TIERS,
+  AGES, ARMOUR_TIERS, BUILDING, BUILDINGS, CATS, CITY_DEF, GATE, GRID_W, HERO_CLASSES, MAX_REGS, RACES, RACE_IDS, FORKS, RARITIES, TECH, TECHS, UNIT, UNITS, WEAPON_TIERS,
   type BuildingCat, type HeroClass, type RaceId,
 } from '../game/data';
 import {
   HERO_COST, TAX_NAMES, armiesAt, armyCap, bldOf, canRecruit, costText, countOf, demolish, disband, equip, equipBlock, equipItem, has, heroStat, hireHero,
   houseAppeal, houseCap, links, mark, place, placeBlock, playerRegs, racePop, recruit, recruitCost, refill, refillCost, regLevel, researchBlock, spendPoint,
-  startResearch, stats, tierCost, transfer,
+  startResearch, stats, tierCost, transfer, buildCost, techCost, foodLinks, MILL_REACH, supplyPer, pickFork, forkOf,
   type Army, type Game, type Regiment,
 } from '../game/state';
 import { heroSlots } from '../game/legacy';
@@ -95,13 +95,26 @@ export function CityView({ g }: { g: Game }) {
       heat = new Map();
       for (const b of g.town.bl) if (BUILDING[b.def].house?.race === overlay) heat.set(b.id, houseAppeal(g, b, ok).appeal);
     }
+    // mills and bakeries: show exactly which farms they would serve, or do serve
+    const millish = (d: string) => d === 'mill' || d === 'bakery';
+    if ((tool && millish(tool) && spot !== null) || (selB && millish(selB.def))) {
+      heat = new Map();
+      const fl = foodLinks(g, ok);
+      if (selB && millish(selB.def)) for (const id of fl.byMill.get(selB.id) ?? []) heat.set(id, 1);
+      else {
+        const p = ghostAt(spot!), cx = p.x + fw / 2, cy = p.y + fh / 2;
+        const pool = g.town.bl.filter((b) => b.def === 'farm' && ok.has(b.id) && Math.max(Math.abs(b.x + b.w / 2 - cx), Math.abs(b.y + b.h / 2 - cy)) <= MILL_REACH && (tool === 'mill' ? !fl.milled.has(b.id) : fl.milled.has(b.id) && !fl.baked.has(b.id)));
+        pool.slice(0, 3).forEach((b) => heat!.set(b.id, 1));
+        for (const b of g.town.bl) if (b.def === 'farm' && ok.has(b.id) && !heat.has(b.id)) heat.set(b.id, 0.25);
+      }
+    }
     let ghost: Ghost | null = null;
     if (def && tool !== 'road' && spot !== null) {
       const p = ghostAt(spot);
-      ghost = { ...p, w: fw, h: fh, ok: !placeBlock(g, tool!, p.x, p.y, fw, fh), radius: def.appeal ? def.radius ?? 0 : 0 };
+      ghost = { ...p, w: fw, h: fh, ok: !placeBlock(g, tool!, p.x, p.y, fw, fh), radius: def.appeal ? def.radius ?? 0 : tool === 'mill' || tool === 'bakery' ? MILL_REACH : 0 };
     }
     const sd = selB ? BUILDING[selB.def] : null;
-    sc.sync(g.town, { sel: selB?.id ?? null, ghost, bad, heat, reach: selB && sd?.appeal ? { x: selB.x + selB.w / 2, y: selB.y + selB.h / 2, r: sd.radius ?? 0 } : null, pop: s.pop });
+    sc.sync(g.town, { sel: selB?.id ?? null, ghost, bad, heat, reach: selB && (sd?.appeal || selB.def === 'mill' || selB.def === 'bakery') ? { x: selB.x + selB.w / 2, y: selB.y + selB.h / 2, r: sd?.appeal ? sd.radius ?? 0 : MILL_REACH } : null, pop: s.pop });
   });
 
   const pickTool = (id: string) => { setTool(tool === id ? null : id); setSel(null); setSpot(null); setTurned(false); };
@@ -145,15 +158,17 @@ export function CityView({ g }: { g: Game }) {
                     {BUILDING[selB.def].house ? <div className="big-row"><b>{Math.round(selB.pop)}</b><span>of {houseCap(g, selB)} living here</span></div> : <p className="hint">{BUILDING[selB.def].desc}</p>}
                   </div>
                 </div>
-                {TECHS.filter((t) => t.at === selB.def && !has(g, t.id) && t.age <= g.age).map((t) => <TechRow key={t.id} g={g} id={t.id} run={run} />)}
+                {(selB.def === 'mill' || selB.def === 'bakery') && <p className="dim">Serves {foodLinks(g, links(g.town).ok).byMill.get(selB.id)?.length ?? 0} of up to 3 {selB.def === 'mill' ? 'farms' : 'milled farms'} within {MILL_REACH} tiles (lit green).</p>}
+                {selB.def === 'farm' && <p className="dim">{foodLinks(g, links(g.town).ok).baked.has(selB.id) ? 'Milled and baked: triple food.' : foodLinks(g, links(g.town).ok).milled.has(selB.id) ? 'Milled: double food. A bakery nearby adds half again.' : 'Not milled. A windmill within 12 tiles doubles it.'}</p>}
+                {TECHS.filter((t) => t.at === selB.def && !has(g, t.id) && t.age <= g.age && (!t.race || t.race === g.race)).map((t) => <TechRow key={t.id} g={g} id={t.id} run={run} />)}
                 {selB.def !== 'townhall' && <button className="danger" onClick={() => { act((gg) => demolish(gg, selB.y * GRID_W + selB.x)); setSel(null); }}>Demolish · half refund</button>}
               </div>
             )}
-            {nextAge && !has(g, nextAge) && (
-              <div className="card">
-                <span className="eyebrow">{ageWord(g.age)} age</span>
-                <TechRow g={g} id={nextAge} run={run} />
-              </div>
+            {g.age === 1 && !TECHS.some((t) => t.race === g.race && has(g, t.id)) && (
+              <button className="strip" onClick={() => setTab('research')}><Icon n="flag" size={18} /><span><b>Founding oath</b> · choose one of two</span><Icon n="arrow" size={16} /></button>
+            )}
+            {nextAge && !has(g, nextAge) && !g.research && !researchBlock(g, nextAge) && (
+              <button className="strip gold" onClick={() => run((gg) => startResearch(gg, nextAge))}><Icon n="crest" size={18} /><span><b>{TECH[nextAge].name}</b> · {costText(techCost(g, nextAge))}</span><Icon n="arrow" size={16} /></button>
             )}
             <div className="cats">
               {CATS.map((c) => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => { setCat(c.id); if (c.id === 'road') pickTool('road'); }}><Icon n={c.id} size={26} />{c.name}</button>)}
@@ -163,14 +178,15 @@ export function CityView({ g }: { g: Game }) {
                 <div className="grid2">
                   {BUILDINGS.filter((b) => b.cat === c.id && b.id !== 'townhall' && (!b.race || b.race === g.race) && (!b.house || b.house.race === g.race || racePop(g, b.house.race) > 0 || g.age >= 2)).map((b) => {
                     const sealed = !!b.lvl && g.lvl < b.lvl;
-                    const locked = b.age > g.age || sealed;
+                    const locked = (b.age > g.age && !(g.tech.ironworks && (b.id === 'mine' || b.id === 'smelter'))) || sealed;
                     const full = !!b.max && countOf(g.town, b.id) >= b.max;
-                    const short = !locked && !full && (Object.keys(b.cost) as (keyof typeof b.cost)[]).some((r) => (b.cost[r] ?? 0) > g.res[r]);
+                    const cost = buildCost(g, b.id), early = g.tech.ironworks && (b.id === 'mine' || b.id === 'smelter');
+                    const short = !locked && !full && (Object.keys(cost) as (keyof typeof cost)[]).some((r) => (cost[r] ?? 0) > g.res[r]);
                     return (
                       <button key={b.id} disabled={locked || full} className={`bcard ${tool === b.id ? 'on' : ''} ${short ? 'off' : ''}`} onClick={() => pickTool(b.id)}>
                         <span className="bg">{b.id === 'road' ? <Icon n="road" size={32} /> : <Thumb b={b.id} size={54} />}</span>
                         <span className="bn">{b.name}</span>
-                        <span className="bc">{sealed ? `★ ${RACES[g.race].name} level ${b.lvl}` : locked ? `${ageWord(b.age)} age` : full ? 'Built' : `${b.race ? '★ ' : ''}${costText(b.cost)}`}</span>
+                        <span className="bc">{sealed ? `★ ${RACES[g.race].name} level ${b.lvl}` : locked ? `${ageWord(b.age)} age` : full ? 'Built' : `${b.race ? '★ ' : ''}${early ? 'Oath · ' : ''}${costText(cost)}`}</span>
                         <span className="bd">{b.desc}{b.id !== 'road' ? ` · ${b.w}×${b.h}` : ''}</span>
                       </button>
                     );
@@ -190,6 +206,13 @@ export function CityView({ g }: { g: Game }) {
               <span className="dim">Taxes bring {Math.round(s.tax)} gold a minute · the army costs {Math.round(s.upkeep)}</span>
               <span className="dim">{s.farms} farm{s.farms === 1 ? '' : 's'}, {s.milled} milled, {s.baked} baked · people and troops eat {Math.round(s.eat)} food a minute</span>
               <div className="seg">{TAX_NAMES.map((n, i) => <button key={n} className={g.tax === i ? 'on' : ''} onClick={() => act((gg) => { gg.tax = i; })}>{n} tax</button>)}</div>
+              <span className="dim">When workers are short, who gets them first:</span>
+              <div className="seg">{(['balanced', 'food', 'industry'] as const).map((p) => <button key={p} className={g.priority === p ? 'on' : ''} onClick={() => act((gg) => { gg.priority = p; })}>{p === 'balanced' ? 'Balanced' : p === 'food' ? 'Food first' : 'Industry first'}</button>)}</div>
+              <div className="workbars">
+                {([['Food', s.effFood, s.jobsBy.food], ['Industry', s.effWork, s.jobsBy.industry], ['Town', s.effTown, s.jobsBy.town]] as const).map(([n, e, j]) => (
+                  <div key={n}><span>{n}</span><div className="meter"><u style={{ width: `${e * 100}%`, background: e < 0.9 ? '#e8c14a' : '#62c98a' }} /></div><em>{Math.round(e * 100)}% of {j}</em></div>
+                ))}
+              </div>
             </div>
             {RACE_IDS.filter((r) => s.races[r].cap > 0 || r === g.race).map((r) => {
               const rs = s.races[r];
@@ -200,6 +223,7 @@ export function CityView({ g }: { g: Game }) {
                     <div className="rt"><b>{RACES[r].plural}</b><span>{Math.round(rs.pop)} / {rs.cap}</span></div>
                     <div className="meter"><u style={{ width: `${rs.cap ? (rs.pop / rs.cap) * 100 : 0}%`, background: RACES[r].color }} /><em style={{ left: `${rs.appeal * 100}%` }} /></div>
                     <span className="dim">{rs.wish} · {RACES[r].perk}</span>
+                    <span className="dim">Supports <b>{Math.floor(rs.pop / supplyPer(g, r))}</b> regiment{Math.floor(rs.pop / supplyPer(g, r)) === 1 ? '' : 's'} now · {Math.floor(rs.cap / supplyPer(g, r))} when the homes are full</span>
                   </div>
                 </button>
               );
@@ -213,10 +237,16 @@ export function CityView({ g }: { g: Game }) {
         {tab === 'research' && (
           <div className="scroll">
             {g.research && <div className="card accent"><span className="eyebrow">Researching</span><h3>{TECH[g.research.id].name}</h3><div className="meter"><u style={{ width: `${(1 - g.research.left / g.research.total) * 100}%`, background: '#d8ad61' }} /></div><span className="dim">{Math.ceil(g.research.left)} seconds left</span></div>}
+            {g.age === 1 && !TECHS.some((t) => t.race === g.race && has(g, t.id)) && (
+              <div className="card accent">
+                <span className="eyebrow">Founding oath · you may swear only one</span>
+                {TECHS.filter((t) => t.race === g.race).map((t) => <TechRow key={t.id} g={g} id={t.id} run={run} />)}
+              </div>
+            )}
             <h4>Available now</h4>
-            {TECHS.filter((t) => !has(g, t.id) && t.age <= g.age && g.research?.id !== t.id).map((t) => <TechRow key={t.id} g={g} id={t.id} run={run} showAt />)}
+            {TECHS.filter((t) => !has(g, t.id) && t.age <= g.age && g.research?.id !== t.id && (!t.race || (t.race === g.race && !(t.rival && has(g, t.rival))))).map((t) => <TechRow key={t.id} g={g} id={t.id} run={run} showAt />)}
             <h4>Later ages</h4>
-            {TECHS.filter((t) => t.age > g.age).map((t) => <div className="tech off" key={t.id}><div><b>{t.name}</b><span className="dim">{ageWord(t.age)} age · {BUILDING[t.at].name} · {t.desc}</span></div></div>)}
+            {TECHS.filter((t) => t.age > g.age && !t.race).map((t) => <div className="tech off" key={t.id}><div><b>{t.name}</b><span className="dim">{ageWord(t.age)} age · {BUILDING[t.at].name} · {t.desc}</span></div></div>)}
             <h4>Known</h4>
             <p className="dim pad">{TECHS.filter((t) => has(g, t.id)).map((t) => t.name).join(' · ') || 'Nothing yet.'}</p>
           </div>
@@ -230,7 +260,7 @@ function TechRow({ g, id, run, showAt }: { g: Game; id: string; run: (fn: (gg: G
   const t = TECH[id], err = researchBlock(g, id);
   return (
     <div className={`tech ${err ? 'off' : ''}`}>
-      <div><b>{t.name}</b><span className="dim">{showAt ? `${BUILDING[t.at].name} · ` : ''}{t.desc}</span><span className="bc">{costText(t.cost)} · {t.secs}s</span>{err && <span className="warn">{err}</span>}</div>
+      <div><b>{t.name}</b><span className="dim">{showAt ? `${BUILDING[t.at].name} · ` : ''}{t.desc}</span><span className="bc">{costText(techCost(g, id))} · {t.secs}s</span>{err && <span className="warn">{err}</span>}</div>
       <button className={err ? '' : 'primary'} onClick={() => run((gg) => startResearch(gg, id))}>{id.startsWith('age') ? 'Advance' : 'Research'}</button>
     </div>
   );
@@ -320,7 +350,13 @@ function HeroCard({ g, army }: { g: Game; army: Army }) {
         ))}
       </div>
       {h.points > 0 && <p className="hint">{h.points} point{h.points > 1 ? 's' : ''} to spend.</p>}
-      {h.items.length > 0 && <span className="dim">Carries: {h.items.map((i) => i.name).join(', ')}</span>}
+      {forkOf(h) ? <span className="dim">Path: <b>{forkOf(h)!.name}</b> · {forkOf(h)!.desc}</span> : h.level >= 3 ? (
+        <div className="sub">
+          <span className="eyebrow">Choose a path · for good</span>
+          <div className="grid2">{FORKS[h.cls].map((f, i) => <button key={f.name} className="pick" onClick={() => act(() => pickFork(h, i + 1))}><b>{f.name}</b><span>{f.desc}</span></button>)}</div>
+        </div>
+      ) : <span className="dim">At level 3 {h.name} chooses a path: {FORKS[h.cls][0].name} or {FORKS[h.cls][1].name}.</span>}
+      {h.items.length > 0 && <span className="dim">Carries: {h.items.map((i) => (i.relic ? `${i.name} (relic)` : i.name)).join(', ')}</span>}
       {g.stash.length > 0 && (
         <div className="sub">
           <span className="dim">Treasury</span>

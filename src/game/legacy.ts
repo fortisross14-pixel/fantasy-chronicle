@@ -2,7 +2,7 @@
 // on its own and earns special buildings, special units, hero slots and hero rarities.
 import { BUILDINGS, MAPS, RACES, UNITS, type MapDef, type RaceId } from './data';
 
-export interface Legacy { v: number; wins: number; games: number; first: RaceId | null; xp: Record<RaceId, number>; best: Record<string, number> }
+export interface Legacy { v: number; wins: number; games: number; first: RaceId | null; xp: Record<RaceId, number>; best: Record<string, number>; long?: number }
 const KEY = 'citadels-legions-legacy';
 export const MAIN_RACES: RaceId[] = ['human', 'elf', 'orc'];
 /** Wins needed before a people can be played (after your first choice). */
@@ -24,6 +24,8 @@ export function levelOf(xp: number): number {
 export const raceLevel = (l: Legacy, r: RaceId) => levelOf(l.xp[r]);
 export function raceOpen(l: Legacy, r: RaceId): boolean {
   if (l.first === null) return MAIN_RACES.includes(r);
+  // the other great peoples also open after two full games (15 minutes or more), won or not
+  if (MAIN_RACES.includes(r) && (l.long ?? 0) >= 2) return true;
   return r === l.first || l.wins >= RACE_WINS[r];
 }
 export const mapOpen = (l: Legacy, m: MapDef) => l.wins >= m.wins;
@@ -42,14 +44,15 @@ export function track(r: RaceId): { lvl: number; text: string }[] {
 
 export interface Reward { xp: number; from: number; to: number; unlocks: string[] }
 /** Bank the result of a finished game. */
-export function award(race: RaceId, map: MapDef, won: boolean, cities: number, minutes: number): Reward {
+export function award(race: RaceId, map: MapDef, won: boolean, cities: number, minutes: number, extra = 0): Reward {
   const l = loadLegacy();
-  const before = { wins: l.wins, lvl: raceLevel(l, race) };
+  const before = { wins: l.wins, lvl: raceLevel(l, race), open: Object.fromEntries((Object.keys(RACE_WINS) as RaceId[]).map((r) => [r, raceOpen({ ...l, first: l.first ?? race }, r)])) as Record<RaceId, boolean> };
   const total = map.cities.length - map.allies.length;
   let xp = won ? 110 + 15 * cities + 40 * map.enemies.length : 25 + Math.min(45, Math.round(minutes * 1.5)) + 8 * Math.max(0, cities - 1);
   if (won && minutes <= map.par) xp += 40;
   if (won && cities >= total) xp += 60; // every town on the map is yours
-  xp = Math.round(xp * map.mult);
+  xp = Math.round(xp * map.mult) + extra;
+  if (minutes >= 15) l.long = (l.long ?? 0) + 1;
   l.games++;
   if (l.first === null) l.first = race;
   if (won) { l.wins++; if (!l.best[map.id] || minutes < l.best[map.id]) l.best[map.id] = Math.round(minutes * 10) / 10; }
@@ -58,7 +61,8 @@ export function award(race: RaceId, map: MapDef, won: boolean, cities: number, m
   const unlocks: string[] = [];
   const after = raceLevel(l, race);
   for (const t of track(race)) if (t.lvl > before.lvl && t.lvl <= after) unlocks.push(`${RACES[race].plural}: ${t.text}`);
-  for (const r of Object.keys(RACE_WINS) as RaceId[]) if (r !== l.first && before.wins < RACE_WINS[r] && l.wins >= RACE_WINS[r]) unlocks.push(`New people: ${RACES[r].plural}`);
+  if (extra) unlocks.unshift(`${map.bonus.name}: +${extra} legacy`);
+  for (const r of Object.keys(RACE_WINS) as RaceId[]) if (r !== l.first && !before.open[r] && raceOpen(l, r)) unlocks.push(`New people: ${RACES[r].plural}`);
   for (const m of MAPS) if (before.wins < m.wins && l.wins >= m.wins) unlocks.push(`New map: ${m.name} (${m.kind})`);
   return { xp, from: before.lvl, to: after, unlocks };
 }

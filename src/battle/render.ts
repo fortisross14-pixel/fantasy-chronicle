@@ -2,10 +2,15 @@
 import * as THREE from 'three';
 import { CameraRig, addLights, box, cone, cyl, lowPolyMat, makeRenderer, merge } from '../ui/three-util';
 import { corpseModel, heroKey, soldierMaterial, soldierModel } from './models';
-import { FIELD_D, FIELD_W, active, unitDepth, unitWidth, type BUnit, type Battle } from './sim';
+import { BRIDGE_HALF, FIELD_D, FIELD_W, RIVER_HALF, active, unitDepth, unitWidth, type BUnit, type Battle } from './sim';
 
+/** When a river crosses the field, the ground dips to a flat bed along it. */
+let riverBed = false;
 export function groundH(x: number, z: number): number {
-  return 2.2 * Math.sin(x / 55) * Math.cos(z / 48) + 1.4 * Math.sin((x + z) / 31) + 0.8 * Math.cos((x - z * 1.3) / 19);
+  const h = 2.2 * Math.sin(x / 55) * Math.cos(z / 48) + 1.4 * Math.sin((x + z) / 31) + 0.8 * Math.cos((x - z * 1.3) / 19);
+  if (!riverBed) return h;
+  const k = Math.max(0, Math.min(1, 1 - (Math.abs(z) - RIVER_HALF) / 10));
+  return h * (1 - k) - 0.6 * k;
 }
 
 interface Squad { mesh: THREE.InstancedMesh; far: THREE.InstancedMesh; anim: THREE.InstancedBufferAttribute; n: number }
@@ -35,7 +40,7 @@ export class BattleRenderer {
   private tmpC = new THREE.Color();
   private dummy = new THREE.Object3D();
   private clock = 0;
-  private gate: THREE.Mesh | null = null;
+  private gateMeshes: THREE.Mesh[] = [];
   private zoneMesh: THREE.Mesh | null = null;
   private trauma = 0;
   shake = true;
@@ -53,6 +58,7 @@ export class BattleRenderer {
     addLights(this.scene);
     this.colors = [new THREE.Color(battle.setup.sides[0].color), new THREE.Color(battle.setup.sides[1].color)];
     for (const c of this.colors) { const h = { h: 0, s: 0, l: 0 }; c.getHSL(h); c.setHSL(h.h, Math.min(1, h.s * 1.15), Math.min(0.62, h.l * 1.12)); }
+    riverBed = !!battle.setup.river;
     this.buildTerrain();
 
     // one instanced mesh per unit type on the field
@@ -171,25 +177,56 @@ export class BattleRenderer {
     const wz = this.battle.wallZ;
     if (wz !== null) {
       const parts: THREE.BufferGeometry[] = [];
-      const stone = 0xa39d92, dark = 0x86817a, gh = this.battle.gateHalf, half = FIELD_W / 2 + 30;
-      const seg = (half - gh) ;
-      for (const sgn of [-1, 1]) {
-        parts.push(box(seg, 9, 5, sgn * (gh + seg / 2), 0, wz, stone));
-        for (let x = gh + 3; x < half; x += 7) parts.push(box(3.5, 2, 5, sgn * x, 9, wz, dark));
-        parts.push(box(11, 17, 11, sgn * (gh + 5.5), 0, wz, dark), cone(8.5, 8, sgn * (gh + 5.5), 17, wz, 0x8a3b32));
-        parts.push(box(11, 15, 11, sgn * (half - 40), 0, wz, dark), cone(8.5, 7, sgn * (half - 40), 15, wz, 0x8a3b32));
-        parts.push(box(11, 15, 11, sgn * (gh + seg / 2 - 10), 0, wz, dark), cone(8.5, 7, sgn * (gh + seg / 2 - 10), 15, wz, 0x8a3b32));
+      const stone = 0xa39d92, dark = 0x86817a, half = FIELD_W / 2 + 30;
+      // wall runs between the gate gaps, sorted left to right
+      const gaps = [...this.battle.gates].sort((a, b) => a.x - b.x);
+      let from = -half;
+      const runs: [number, number][] = [];
+      for (const gp of gaps) { runs.push([from, gp.x - gp.half]); from = gp.x + gp.half; }
+      runs.push([from, half]);
+      for (const [a, b] of runs) {
+        const w = b - a;
+        if (w <= 0) continue;
+        parts.push(box(w, 9, 5, (a + b) / 2, 0, wz, stone));
+        for (let x = a + 3; x < b - 2; x += 7) parts.push(box(3.5, 2, 5, x, 9, wz, dark));
       }
-      parts.push(box(gh * 2, 3.5, 6, 0, 12, wz, dark));
+      for (const gp of gaps) {
+        const tall = gp.half > 12;
+        for (const sgn of [-1, 1]) {
+          const tx = gp.x + sgn * (gp.half + 5.5);
+          parts.push(box(11, tall ? 17 : 15, 11, tx, 0, wz, dark), cone(8.5, 8, tx, tall ? 17 : 15, wz, 0x8a3b32));
+        }
+        parts.push(box(gp.half * 2, 3.5, 6, gp.x, tall ? 12 : 9.5, wz, dark));
+      }
+      parts.push(box(11, 15, 11, -(half - 40), 0, wz, dark), cone(8.5, 7, -(half - 40), 15, wz, 0x8a3b32));
+      parts.push(box(11, 15, 11, half - 40, 0, wz, dark), cone(8.5, 7, half - 40, 15, wz, 0x8a3b32));
       const wall = new THREE.Mesh(merge(parts), lowPolyMat());
       wall.position.y = -1.5;
       this.scene.add(wall);
-      const gparts = [box(gh * 2 - 10, 12, 2, 0, 0, wz, 0x5a3f28)];
-      for (let x = -gh + 8; x < gh - 6; x += 5) gparts.push(box(0.8, 12, 2.4, x, 0, wz, 0x3a2a1c));
-      gparts.push(box(gh * 2 - 10, 1, 2.6, 0, 4, wz, 0x77777c), box(gh * 2 - 10, 1, 2.6, 0, 9, wz, 0x77777c));
-      this.gate = new THREE.Mesh(merge(gparts), lowPolyMat());
-      this.gate.position.y = -1.5;
-      this.scene.add(this.gate);
+      for (const gp of this.battle.gates) {
+        const h = gp.half > 12 ? 12 : 9.5;
+        const gparts = [box(gp.half * 2 - 4, h, 2, gp.x, 0, wz, 0x5a3f28)];
+        for (let x = gp.x - gp.half + 4; x < gp.x + gp.half - 3; x += 5) gparts.push(box(0.8, h, 2.4, x, 0, wz, 0x3a2a1c));
+        gparts.push(box(gp.half * 2 - 4, 1, 2.6, gp.x, h * 0.33, wz, 0x77777c), box(gp.half * 2 - 4, 1, 2.6, gp.x, h * 0.75, wz, 0x77777c));
+        const m = new THREE.Mesh(merge(gparts), lowPolyMat());
+        m.position.y = -1.5;
+        this.scene.add(m);
+        this.gateMeshes.push(m);
+      }
+    }
+    if (this.battle.setup.river) {
+      // a shallow river across the middle, with a stone bridge; the rest is a slow ford
+      const water = new THREE.Mesh(new THREE.PlaneGeometry(FIELD_W + 500, RIVER_HALF * 2), new THREE.MeshLambertMaterial({ color: 0x3f8fb4, transparent: true, opacity: 0.85 }));
+      water.rotation.x = -Math.PI / 2;
+      water.position.y = 0.1;
+      this.scene.add(water);
+      const bank = new THREE.Mesh(new THREE.PlaneGeometry(FIELD_W + 500, RIVER_HALF * 2 + 5), new THREE.MeshLambertMaterial({ color: 0x8a7a55 }));
+      bank.rotation.x = -Math.PI / 2;
+      bank.position.y = -0.2;
+      this.scene.add(bank);
+      const bp: THREE.BufferGeometry[] = [box(BRIDGE_HALF * 2, 1.2, RIVER_HALF * 2 + 8, 0, -0.4, 0, 0xa39d92)];
+      for (const sx of [-1, 1]) for (let z = -RIVER_HALF - 3; z <= RIVER_HALF + 3; z += 4) bp.push(box(1, 1.4, 1, sx * (BRIDGE_HALF - 0.5), 0.8, z, 0x86817a));
+      this.scene.add(new THREE.Mesh(merge(bp), lowPolyMat()));
     }
     const zn = this.battle.zone(this.battle.playerSide);
     this.zoneMesh = new THREE.Mesh(new THREE.PlaneGeometry(zn.x1 - zn.x0, zn.z1 - zn.z0), new THREE.MeshBasicMaterial({ color: 0x4f9dff, transparent: true, opacity: 0.07, depthWrite: false }));
@@ -283,11 +320,13 @@ export class BattleRenderer {
     this.clock += simDt;
     const t = this.clock;
     this.rig.update(dt);
-    if (this.gate) {
-      const k = this.battle.gateHp / this.battle.gateMax;
-      this.gate.visible = k > 0;
-      this.gate.rotation.z = k < 0.5 ? Math.sin(t * 30) * 0.004 * (1 - k) * 10 : 0;
-    }
+    this.battle.gates.forEach((gp, i) => {
+      const m = this.gateMeshes[i];
+      if (!m) return;
+      const k = gp.hp / gp.max;
+      m.visible = k > 0;
+      m.position.x = k < 0.5 ? Math.sin(t * 30) * 0.05 * (1 - k) * 4 : 0;
+    });
     if (this.zoneMesh) this.zoneMesh.visible = this.battle.deploying;
     // trauma-based shake: builds up with impacts, decays, and is squared so small hits stay subtle
     if (this.trauma > 0) {

@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from 'react';
-import { CITIES, CITY_DEF, FACTION, FACTIONS, HERO_CLASSES, LAIRS, MAP, MAP_H, MAP_W, RACES, RES, RACE_IDS, ROADS, SAVAGE_COLOR, ownerColor, ownerName } from '../game/data';
+import { CITIES, CITY_DEF, FACTION, FACTIONS, HERO_CLASSES, LAIRS, MAP, MAP_H, MAP_W, RACES, RES, UNIT, RACE_IDS, ROADS, SAVAGE_COLOR, ownerColor, ownerName } from '../game/data';
 import {
-  armiesAt, armyPos, armyPower, attackLair, cityHasWalls, clock, costText, defenders, defencePower, goals, moveTargets, orderMove, peaceCost, regsPower, suePeace,
+  armiesAt, armyPos, armyPower, attackLair, friendly, travelSecs, LAIR_MARCH, cityHasWalls, clock, costText, defenders, defencePower, goals, moveTargets, orderMove, peaceCost, regsPower, suePeace,
   type Army, type Game,
 } from '../game/state';
 import { ART } from './art';
@@ -143,6 +143,8 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
 
   const stationed: Record<string, number> = {};
   const tokens = g.armies.filter((a) => a.owner !== 'savage').map((a) => {
+    const quest = a.quest ? LAIRS.find((l) => l.id === a.quest) : (a.away ?? 0) > g.t ? null : undefined;
+    if (quest) return { a, x: quest.x + 30, y: quest.y - 30 };
     const p = armyPos(a);
     let ox = 0;
     if (!a.path.length) { const n = (stationed[a.at] = (stationed[a.at] ?? 0) + 1); ox = (n - 1) * 46; }
@@ -237,6 +239,7 @@ function LairCard({ g, id }: { g: Game; id: string }) {
   const l = LAIRS.find((x) => x.id === id)!, st = g.lairs[id];
   const men = st.guards.reduce((s, r) => s + r.men, 0);
   const armies = armiesAt(g, g.home, 'player').filter((a) => a.regs.length);
+  const out = g.armies.find((a) => a.owner === 'player' && a.quest === id);
   return (
     <div className="card accent">
       <span className="eyebrow" style={{ color: '#c9a0ff' }}>Raider lair</span>
@@ -245,13 +248,15 @@ function LairCard({ g, id }: { g: Game; id: string }) {
         <>
           <div className="big-row"><b>{fmt(men)}</b><span>savages guard it</span></div>
           <p className="hint">Raids come from here. It grows stronger the longer it stands.</p>
+          <p className="dim">The army marches out for about {LAIR_MARCH} seconds, fights, then takes about 25 seconds to return. Your city has only its garrison and towers meanwhile.</p>
           {armies.map((a) => {
             const mine = armyPower(a), theirs = regsPower(st.guards);
             return <button key={a.id} className="primary big" onClick={() => { const e = act((gg) => attackLair(gg, a, id)); if (e) window.alert(e); else sfx('march'); }}>Attack with {a.hero.name} · {mine > theirs * 1.4 ? 'strong odds' : mine > theirs * 0.9 ? 'even fight' : 'poor odds'}</button>;
           })}
-          {!armies.length && <p className="warn">You need an army with soldiers in your capital.</p>}
+          {out && <p className="warn">{out.hero.name} is on the march here: {clock(Math.max(0, (out.away ?? 0) - g.t))}.</p>}
+          {!armies.length && !out && <p className="warn">You need an army with soldiers in your capital.</p>}
         </>
-      ) : <p className="hint">Burnt out. No more raiders will come from here.</p>}
+      ) : <p className="hint">Burnt out. Savages return in {clock(Math.max(0, (st.regrow ?? 0) - g.t))}.</p>}
     </div>
   );
 }
@@ -263,7 +268,7 @@ function ArmyCard({ army }: { army: Army }) {
       <span className="eyebrow">Your army</span>
       <h3>{army.hero.name}</h3>
       <div className="big-row"><b>{fmt(men)}</b><span>soldiers in {army.regs.length} regiments</span></div>
-      <p className="hint">{army.path.length ? `Marching to ${CITY_DEF[army.path[army.path.length - 1]].name}.` : army.regs.length ? 'Tap a ringed city to march there, or a lair to attack it.' : 'No soldiers yet. Recruit in your city.'}</p>
+      <p className="hint">{army.quest ? 'On the march to the lair.' : army.path.length ? `Marching to ${CITY_DEF[army.path[army.path.length - 1]].name}.` : army.regs.length ? 'Tap a ringed city to march there, or a lair to attack it.' : 'No soldiers yet. Recruit in your city.'}</p>
       {army.hero.wounded > 0 && <p className="warn">The hero is wounded.</p>}
       <span className="dim">Strength {fmt(armyPower(army))} · at {CITY_DEF[army.at].name}</span>
     </div>
@@ -272,19 +277,27 @@ function ArmyCard({ army }: { army: Army }) {
 
 function MarchCard({ g, army, cityId, onDone }: { g: Game; army: Army; cityId: string; onDone: () => void }) {
   const city = g.cities[cityId];
-  const own = city.owner === 'player';
+  const own = city.owner === 'player', ally = !own && friendly(g, 'player', cityId);
   const mine = armyPower(army), theirs = defencePower(g, cityId);
   const odds = mine > theirs * 1.4 ? 'Strong odds' : mine > theirs * 0.9 ? 'Even fight' : 'Poor odds';
   const f = g.factions[city.owner];
+  const secs = travelSecs(g, army, cityId);
+  const field = !own && !ally && armiesAt(g, cityId, city.owner).some((a) => a.regs.length) && city.garrison.length > 0;
+  const walls = cityHasWalls(g, city);
   return (
     <div className="card accent">
-      <span className="eyebrow">{own ? 'March' : 'Attack'}</span>
+      <span className="eyebrow">{own ? 'March' : ally ? 'Allied passage' : 'Attack'}</span>
       <h3>{CITY_DEF[cityId].name}</h3>
-      {!own && <div className="versus"><div><b>{fmt(mine)}</b><span>you</span></div><i>vs</i><div><b>{fmt(theirs)}</b><span>them</span></div></div>}
-      {!own && <p className={mine > theirs * 0.9 ? 'hint' : 'warn'}>{odds}{cityHasWalls(g, city) ? ' · walled city' : ''}</p>}
-      {!own && <p className="dim">If taken it sends you {costText(CITY_DEF[cityId].tribute)} a minute.</p>}
-      {!own && f && !f.war && <p className="warn">This starts a war with the {FACTION[city.owner].name}.</p>}
-      <button className="primary big" disabled={!own && army.regs.length === 0} onClick={() => { act((gg) => orderMove(gg, army, cityId)); sfx('march'); onDone(); }}>{own ? 'March here' : 'March army'}</button>
+      <div className="rows">
+        <div><Icon n="army" size={18} /><span>Arrives in {Number.isFinite(secs) ? clock(secs) : '—'}</span><em>at normal speed</em></div>
+        {!own && !ally && <div><Icon n="shield" size={18} /><span>{field ? 'Field battle, then the walls' : walls ? 'Siege: break a gate' : 'Straight assault'}</span><em>{ownerName(city.owner)}</em></div>}
+        {!own && !ally && <div><Icon n="gold" size={18} /><span>{costText(CITY_DEF[cityId].tribute)} a minute</span><em>if taken</em></div>}
+      </div>
+      {ally && <p className="hint">Your ally's town. You may pass through, stand here and refill your ranks.</p>}
+      {!own && !ally && <div className="versus"><div><b>{fmt(mine)}</b><span>you</span></div><i>vs</i><div><b>{fmt(theirs)}</b><span>them</span></div></div>}
+      {!own && !ally && <p className={mine > theirs * 0.9 ? 'hint' : 'warn'}>{odds}</p>}
+      {!own && !ally && f && !f.war && <p className="warn">This starts a war with the {FACTION[city.owner].name}.</p>}
+      <button className="primary big" disabled={!own && !ally && army.regs.length === 0} onClick={() => { act((gg) => orderMove(gg, army, cityId)); sfx('march'); onDone(); }}>{own || ally ? 'March here' : 'March army'}</button>
     </div>
   );
 }
@@ -331,8 +344,9 @@ function Overview({ g, onDiplomacy }: { g: Game; onDiplomacy: () => void }) {
       </div>
       <div className="card">
         <span className="eyebrow" style={{ color: '#c9a0ff' }}>Savage raiders</span>
-        {Number.isFinite(raidIn) ? <div className="big-row"><b className={raidIn < 60 ? 'bad' : ''}>{clock(Math.max(0, raidIn))}</b><span>to raid {g.raid.wave + 1}</span></div> : <p className="hint">No lair remains. The raids are over.</p>}
-        <span className="dim">{g.raid.won} beaten off · each raid is bigger than the last · tap a lair to attack it</span>
+        {Number.isFinite(raidIn) ? <div className="big-row"><b className={raidIn < 60 ? 'bad' : ''}>{clock(Math.max(0, raidIn))}</b><span>to raid {g.raid.wave + 1}</span></div> : <p className="hint">Every lair is burnt. Raids resume when the savages return.</p>}
+        {Number.isFinite(raidIn) && <div className="raidplan">{[...g.raid.plan.reduce((m, u) => m.set(u, (m.get(u) ?? 0) + 1), new Map<string, number>())].map(([u, n]) => <span key={u}><b>{n} ×</b> {UNIT[u].name}</span>)}</div>}
+        <span className="dim">From {LAIRS.find((l) => l.id === g.raid.from)?.name ?? 'the wilds'} · {g.raid.won} beaten off · tap a lair to attack it</span>
       </div>
       <div className="card">
         <span className="eyebrow">Other nations</span>

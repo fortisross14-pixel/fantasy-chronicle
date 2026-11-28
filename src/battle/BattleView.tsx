@@ -7,16 +7,23 @@ import { reducedMotion, setMode, settings, sfx, type Sfx } from '../ui/audio';
 import { BattleRenderer } from './render';
 import { Battle, active, fighting, type BattleSetup, type BUnit } from './sim';
 
+const SPELL_ICON: Record<string, string> = { warcry: 'flag', cleave: 'arms', fireball: 'fire', blizzard: 'snow', heal: 'spark', rally: 'banner', volley: 'bow', snare: 'web' };
 const KIND_GLYPH: Record<string, string> = { sword: '⚔', spear: '🔱', bow: '🏹', cav: '🐎' };
 
-function stateLabel(u: BUnit): { text: string; cls: string } {
+/** Plain-language state of a regiment, most important first. */
+function stateLabel(u: BUnit, t: number): { text: string; cls: string } {
   if (u.state === 'dead') return { text: 'Lost', cls: 'dead' };
   if (u.state === 'fled') return { text: 'Fled', cls: 'dead' };
   if (u.state === 'rout') return { text: 'Routing', cls: 'rout' };
   if (u.isHero) return { text: u.state === 'fight' ? 'Fighting' : 'Hero', cls: 'ok' };
-  if (u.morale < 25) return { text: 'Wavering', cls: 'warn' };
+  if (t - u.flankT < 1.5) return { text: 'Flanked!', cls: 'rout' };
+  if (u.morale < 25) return { text: 'Low morale', cls: 'warn' };
+  if (u.blocked) return { text: u.state === 'fight' ? 'Battering gate' : 'Blocked by gate', cls: 'warn' };
+  if (u.ford) return { text: 'In the ford', cls: 'warn' };
+  if (u.state === 'fight' && u.chargeBuff > 0) return { text: 'Charging', cls: 'fight' };
   if (u.state === 'fight') return { text: 'Fighting', cls: 'fight' };
-  if (u.range > 0 && u.ammo <= 0) return { text: 'No ammo', cls: 'warn' };
+  if (u.range > 0 && u.ammo <= 0) return { text: 'Out of ammo', cls: 'warn' };
+  if (u.kind === 'spear' && !u.moving) return { text: 'Braced', cls: 'ok' };
   return { text: u.state === 'move' ? 'Moving' : 'Ready', cls: 'ok' };
 }
 
@@ -155,10 +162,17 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
 
       {gate !== null && !over && (
         <div className="b-gate">
-          <span>{gate > 0 ? (attacking ? 'Break the gate: send troops to it' : 'The gate holds') : attacking ? 'The gate is down: charge through' : 'The gate has fallen: hold the breach'}</span>
-          <div className="meter"><u style={{ width: `${gate * 100}%`, background: gate > 0.5 ? '#62c98a' : '#e8c14a' }} /></div>
+          <span>{battle.anyOpen() ? (attacking ? 'A gate is down: charge through' : 'A gate has fallen: hold the breach') : attacking ? 'Tap a gate to send troops at it' : 'The gates hold'}</span>
+          {battle.gates.map((gt) => (
+            <div className="gate-row" key={gt.name}>
+              <em>{gt.name}</em>
+              <div className="meter"><u style={{ width: `${(gt.hp / gt.max) * 100}%`, background: gt.hp / gt.max > 0.5 ? '#62c98a' : '#e8c14a' }} /></div>
+            </div>
+          ))}
+          {attacking && !battle.anyOpen() && <span className="dim">The postern is weaker but narrow, and its towers shoot hard at anyone near it.</span>}
         </div>
       )}
+      {setup.river && !over && battle.deploying && <div className="b-river">River ahead: the bridge is fast, the ford is slow and leaves troops easier to hit.</div>}
       {battle.deploying && !over && (
         <div className="b-deploy">
           <div><b>Deploy your army</b><span>Tap a regiment, then tap inside the blue zone to place it.</span></div>
@@ -182,7 +196,7 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
             const dead = !active(hero);
             return (
               <button key={id} className={`ability ${casting === slot ? 'on' : ''}`} disabled={dead || cd > 0} onClick={() => useAbility(slot)} title={ab.desc}>
-                <span className="glyph">{ab.glyph}</span>
+                <span className="glyph"><Icon n={SPELL_ICON[ab.id] ?? 'hero'} size={30} /></span>
                 <span className="nm">{ab.name}</span>
                 {cd > 0 && <span className="cd">{Math.ceil(cd)}</span>}
               </button>
@@ -204,7 +218,7 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
         </div>
         <div className="b-cards">
           {mine.map((u) => {
-            const st = stateLabel(u);
+            const st = stateLabel(u, battle.time);
             const k = u.hp / (u.maxMen * u.hpPer);
             return (
               <button
@@ -233,6 +247,16 @@ export function BattleView({ setup, onDone }: { setup: BattleSetup; onDone: (o: 
           <div className="b-card">
             <h2 className={won ? 'good' : 'bad'}>{won ? 'Victory' : 'Defeat'}</h2>
             <p>{won ? 'The enemy has broken.' : 'Your army has broken.'}</p>
+            {setup.drill && (() => {
+              const d = battle.drillScore();
+              return (
+                <div className="reward">
+                  <b>Drill score {d.score} / 100 · {d.score >= 80 ? 'Gold' : d.score >= 60 ? 'Silver' : 'Bronze'}</b>
+                  <span>{Math.round(d.kept * 100)}% of your troops kept · {d.flanks} enemy regiment{d.flanks === 1 ? '' : 's'} struck in the flank</span>
+                  {d.flanks === 0 && <em>Next time: hold them with the spearmen, then send the knights round the side.</em>}
+                </div>
+              );
+            })()}
             <button className="primary big" onClick={() => onDone(battle.finish())}>Continue</button>
           </div>
         </div>

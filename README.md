@@ -7,6 +7,7 @@ Made for tablets (landscape) and laptops. Not for phones. It can be installed to
 - **Requirements and roadmap:** [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
 - **Game design (ages, buildings, research, raids, missions, balance):** [docs/DESIGN.md](docs/DESIGN.md)
 - **Fun and navigation review:** [docs/REVIEW.md](docs/REVIEW.md)
+- **Changes from the gameplay audit:** [docs/AUDIT_RESPONSE.md](docs/AUDIT_RESPONSE.md)
 - **Play:** the `main` branch is published to GitHub Pages by `.github/workflows/deploy-pages.yml`.
 
 ## How to play

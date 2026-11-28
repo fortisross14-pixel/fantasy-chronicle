@@ -300,3 +300,34 @@ button.plain::before { display: none; }
 .banner { width: calc(100% + 52px); margin: -28px -26px 4px; aspect-ratio: 16 / 9; object-fit: cover; display: block; max-width: none; }
 .ucard .ug { margin: -2px 0 -2px -2px; }
 .thumb { object-fit: contain; }
+
+.gate-row { display: grid; grid-template-columns: 82px 1fr; gap: 8px; align-items: center; } .gate-row em { font-style: normal; font-size: 0.74rem; color: var(--muted); text-align: left; }
+.b-river { position: absolute; top: 112px; left: 50%; transform: translateX(-50%); background: #0c181ef0; border: 1px solid #3f8fb4; padding: 7px 14px; font-size: 0.88rem; pointer-events: none; white-space: nowrap; }
+.battle:has(.b-river) .b-deploy { top: 160px; }
+
+/* ---------- audit pass: compact HUD, ledger, opening, aftermath ---------- */
+.hud { gap: 2px; padding: 0 10px; }
+.hud > .brand, .hud > .place, .hud > .raid, .hud > .speed, .hud > .nav { flex: none; }
+.res-strip { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }
+.res-strip .res { flex: none; }
+.ledger-btn { flex: none; min-height: 38px; padding: 4px 10px; margin-left: 6px; font-size: 0.68rem; gap: 6px; color: var(--gold); }
+.ledger { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 20; width: min(380px, 92%); display: flex; flex-direction: column; gap: 6px; padding: 14px 16px;
+  background: linear-gradient(180deg, #16303af8, #0d1d25f8) padding-box, linear-gradient(140deg, var(--gold), var(--line2)) border-box; border: 1px solid transparent; clip-path: var(--notch); animation: rise 220ms var(--ease) both; }
+.ledger > div { display: grid; grid-template-columns: 22px 1fr auto 56px; gap: 8px; align-items: center; color: var(--gold); }
+.ledger > div span { color: var(--text); } .ledger > div b { font-variant-numeric: tabular-nums; color: var(--text); } .ledger > div i { font-style: normal; font-size: 0.82rem; text-align: right; }
+.stale { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 21; background: #3a1c1cf4; border: 1px solid var(--red); padding: 8px 10px 8px 14px; display: flex; gap: 12px; align-items: center; max-width: 92%; }
+.opening { position: absolute; left: 16px; bottom: 16px; width: min(620px, calc(100% - 32px)); z-index: 5; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px;
+  background: linear-gradient(180deg, #1d2a2af7, #121e22f7) padding-box, linear-gradient(140deg, var(--gold), var(--teal2)) border-box; border: 1px solid transparent; clip-path: var(--notch); animation: rise 320ms var(--ease) both; }
+.opening .pick { min-height: 110px; } .opening .plain { align-self: flex-end; min-height: 34px; color: var(--muted); }
+.aftermath { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.aftermath div { background: var(--well); border: 1px solid var(--line); padding: 8px 10px; display: flex; flex-direction: column; }
+.aftermath b { font: 600 1.25rem var(--display); } .aftermath span { font-size: 0.76rem; color: var(--muted); }
+.raidplan { display: flex; flex-wrap: wrap; gap: 6px; } .raidplan span { display: flex; align-items: center; gap: 4px; background: #261a30; border: 1px solid #5a3f74; padding: 2px 9px 2px 4px; font-size: 0.86rem; }
+.workbars { display: flex; flex-direction: column; gap: 5px; } .workbars > div { display: grid; grid-template-columns: 70px 1fr 90px; gap: 8px; align-items: center; font-size: 0.84rem; }
+.workbars em { font-style: normal; color: var(--muted); font-size: 0.76rem; text-align: right; }
+@media (max-width: 1380px) { .res em { display: none; } .res { padding: 0 8px; gap: 6px; } }
+@media (max-width: 1180px) { .place { display: none; } .res i { display: none; } .nav button { padding: 0 10px; letter-spacing: 0.08em; } }
+@media (max-width: 980px) { .ledger-btn span { display: none; } .raid { min-width: 74px; padding: 4px 8px; margin: 0 4px; } .speed button { min-width: 36px; padding: 0 4px; } .res b { font-size: 0.95rem; } .res .ico { width: 18px; height: 18px; } .res { padding: 0 5px; gap: 4px; } }
+
+.strip { width: 100%; justify-content: flex-start; text-transform: none; letter-spacing: 0; font-weight: 400; margin-bottom: 8px; color: var(--gold); --fill: #14262c; }
+.strip span { flex: 1; text-align: left; color: var(--text); } .strip.gold { --edge: var(--gold); --fill: #241f12; }

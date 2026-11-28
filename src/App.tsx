@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { BattleView } from './battle/BattleView';
 import type { BattleSetup, SideSetup } from './battle/sim';
-import { AGES, CITY_DEF, FACTION, FACTIONS, HERO_CLASSES, LAIRS, MAP, MAPS, MAX_REGS, PLAYER_COLOR, RACES, RACE_IDS, RARITIES, RES, RES_META, UNIT, ownerColor, ownerName, type HeroClass, type RaceId } from './game/data';
+import { AGES, CITY_DEF, FACTION, FACTIONS, HERO_CLASSES, LAIRS, MAP, MAPS, MAX_REGS, PLAYER_COLOR, RACES, RACE_IDS, RARITIES, RES, RES_META, UNIT, ownerColor, ownerName, HABITS, RELICS, type HeroClass, type RaceId } from './game/data';
 import { LEVEL_XP, MAX_LEVEL, RACE_WINS, heroSlots, loadLegacy, mapOpen, maxRarity, raceLevel, raceOpen, track } from './game/legacy';
 import {
   GIFT_COST, GOALS, GOAL_REWARD, SLOTS, advance, advice, alliance, autoResolvePending, battleBuffs, checkGoals, cityHasWalls, clearSave, clock, concede, concludeBattle, costText,
-  declareWarOn, demandTribute, goals, loadGame, newGame, peaceCost, pendingSides, regPower, relWord, retreatPending, saveGame, sendGift,
+  declareWarOn, demandTribute, goals, homeCover, loadGame, newGame, peaceCost, peekGame, pendingSides, pickRelic, planRaid, regPower, chooseOpening, staleSlots, OPENING_SECS, LAIR_MARCH, relWord, retreatPending, saveGame, sendGift,
   stats, suePeace, tradeIncome, tradePact, type Game, type Hero, type Regiment,
 } from './game/state';
 import { pauseAudio, saveSettings, setMode, settings, sfx, unlockAudio } from './ui/audio';
@@ -13,11 +13,16 @@ import { CityView } from './ui/CityView';
 import { MapView } from './ui/MapView';
 import { ART } from './ui/art';
 import { Icon } from './ui/Icon';
-import { act, setGame, touch, useGame } from './ui/store';
+import { Thumb } from './ui/thumbs';
+import { act, flushSave, setGame, setSaver, touch, useGame } from './ui/store';
 
 const fmt = (n: number) => Math.floor(n).toLocaleString();
 const signed = (n: number) => `${n >= 0 ? '+' : '−'}${Math.abs(n) < 10 ? Math.abs(Math.round(n * 10) / 10) : Math.abs(Math.round(n))}`;
 const best = (regs: Regiment[]) => [...regs].sort((a, b) => regPower(b) - regPower(a)).slice(0, MAX_REGS + 4);
+
+const armyPowerOf = (a: { regs: Regiment[] }) => a.regs.reduce((n, r) => n + regPower(r), 0);
+const defensePowerOf = (g: Game, id: string) => g.cities[id].garrison.reduce((n, r) => n + regPower(r), 0);
+const lairPowerOf = (g: Game, id: string) => g.lairs[id].guards.reduce((n, r) => n + regPower(r), 0);
 
 function battleSetup(g: Game): BattleSetup | null {
   const p = g.pending;
@@ -38,7 +43,7 @@ function battleSetup(g: Game): BattleSetup | null {
   const field = p.stage === 'field';
   const att: SideSetup = { name: mine ? 'Your army' : ownerName(army.owner), color: ownerColor(army.owner), regs: best(army.regs), hero: army.hero.wounded > 0 ? null : army.hero, walls: false, player: mine, buffs: mine ? buffs : undefined };
   const def: SideSetup = { name: city.owner === 'player' ? 'Your army' : city.owner === 'neutral' ? CITY_DEF[city.id].name : ownerName(city.owner), color: ownerColor(city.owner), regs: best(s.def), hero: s.defHero, walls: !field && cityHasWalls(g, city), player: city.owner === 'player', buffs: city.owner === 'player' ? buffs : undefined };
-  return { sides: [att, def], siege: !field, place: CITY_DEF[city.id].name };
+  return { sides: [att, def], siege: !field, place: CITY_DEF[city.id].name, river: !def.walls && !!CITY_DEF[city.id].river };
 }
 
 export function App() {
@@ -47,10 +52,11 @@ export function App() {
   const [selCity, setSelCity] = useState<string | null>(null);
   const [selArmy, setSelArmy] = useState<number | null>(null);
   const [fighting, setFighting] = useState<BattleSetup | null>(null);
-  const [panel, setPanel] = useState<null | 'menu' | 'diplomacy' | 'goals'>(null);
+  const [panel, setPanel] = useState<null | 'menu' | 'diplomacy' | 'goals' | 'ledger'>(null);
   const [, setRedraw] = useState(0);
 
   useEffect(() => {
+    setSaver((gg) => saveGame(gg));
     saveSettings();
     const first = () => unlockAudio();
     const click = (e: MouseEvent) => { if ((e.target as HTMLElement).closest?.('button')) sfx('click'); };
@@ -89,26 +95,34 @@ export function App() {
   if (fighting) {
     return <BattleView setup={fighting} onDone={(o) => { act((gg) => { concludeBattle(gg, o); saveGame(gg); }); setFighting(null); }} />;
   }
-  if (!g) return <StartScreen onSkirmish={(siege) => setFighting(skirmishSetup(siege))} onBegin={() => setView('city')} />;
+  if (!g) return <StartScreen onSkirmish={(kind, race) => setFighting(skirmishSetup(kind, race))} onBegin={() => setView('city')} />;
 
   const s = stats(g);
   const m = MAP[g.mission];
   const toasts = g.log.filter((l) => g.day - l.day <= 5).slice(-3);
   const goal = g.tut >= 0 && g.tut < GOALS.length ? GOALS[g.tut] : null;
-  const tip = goal ?? advice(g);
+  const op = g.opening;
+  const tip = goal ?? (op && (op.stage === 'town' || op.stage === 'lair') ? { title: op.stage === 'town' ? `Take ${CITY_DEF[op.town].name}` : `Burn ${LAIRS.find((l) => l.id === op.lair)!.name}`, hint: `Your plan: ${clock(Math.max(0, op.until - g.t))} left for the reward. ${op.stage === 'town' ? 'World map → your army → the town.' : 'World map → the lair → Attack.'}` } : advice(g));
   const raidIn = g.raid.next - g.t;
-  const shown = RES.filter((r) => r !== 'ore' || g.age >= 2 || g.res.ore > 0).filter((r) => g.age >= 2 || !['iron', 'arms', 'lore'].includes(r) || g.res[r] > 0);
+  const CORE = ['gold', 'food', 'wood', 'stone'] as const;
+  const extra = RES.filter((r) => !(CORE as readonly string[]).includes(r)).filter((r) => g.age >= 2 || g.res[r] > 0 || (r === 'ore' && g.tech.ironworks));
 
   return (
     <div className="app">
       <header className="hud">
         <button className="brand" aria-label="Menu" onClick={() => setPanel('menu')}><Icon n="crest" size={30} /></button>
         <div className="place"><b>{CITY_DEF[g.home].name}</b><span>{['', 'I', 'II', 'III', 'IV'][g.age]} · {AGES[g.age]}</span></div>
-        {shown.map((r) => (
-          <div className="res" key={r} title={RES_META[r].name}><Icon n={r} size={24} /><div><em>{RES_META[r].name}</em><b>{fmt(g.res[r])}<i className={s.net[r] >= 0 ? 'good' : 'bad'}>{signed(s.net[r])}</i></b></div></div>
-        ))}
-        <div className="res" title="People"><Icon n="people" size={24} /><div><em>People</em><b>{fmt(s.pop)} / {s.cap}</b></div></div>
-        <div className="grow" />
+        <div className="res-strip">
+          {CORE.map((r) => (
+            <div className="res" key={r} title={RES_META[r].name}><Icon n={r} size={24} /><div><em>{RES_META[r].name}</em><b>{fmt(g.res[r])}<i className={s.net[r] >= 0 ? 'good' : 'bad'}>{signed(s.net[r])}</i></b></div></div>
+          ))}
+          <div className="res" title="People"><Icon n="people" size={24} /><div><em>People</em><b>{fmt(s.pop)} / {s.cap}</b></div></div>
+          {extra.length > 0 && (
+            <button className={`ledger-btn ${panel === 'ledger' ? 'on' : ''}`} onClick={() => setPanel(panel === 'ledger' ? null : 'ledger')} aria-label="All resources">
+              <Icon n="iron" size={20} /><span>{extra.length} more</span>
+            </button>
+          )}
+        </div>
         <button className={`raid ${Number.isFinite(raidIn) ? '' : 'calm'} ${raidIn < 45 ? 'soon' : ''}`} onClick={() => setPanel('goals')} title="Goals and raids">
           <span>{Number.isFinite(raidIn) ? 'Next raid' : 'Time'}</span><b>{clock(Number.isFinite(raidIn) ? Math.max(0, raidIn) : g.t)}</b>
         </button>
@@ -127,7 +141,18 @@ export function App() {
             <MapView g={g} selCity={selCity} selArmy={selArmy} onSelCity={setSelCity} onSelArmy={setSelArmy} onEnterCity={() => setView('city')} onDiplomacy={() => setPanel('diplomacy')} />
           )}
         </div>
-        {g.tut !== -3 && (
+        {panel === 'ledger' && (
+          <div className="ledger" onClick={() => setPanel(null)}>
+            <span className="eyebrow">Stores · per minute</span>
+            {RES.map((r) => <div key={r}><Icon n={r} size={20} /><span>{RES_META[r].name}</span><b>{fmt(g.res[r])}</b><i className={s.net[r] >= 0 ? 'good' : 'bad'}>{signed(s.net[r])}</i></div>)}
+            <span className="dim">Workers: food {Math.round(s.effFood * 100)}% · industry {Math.round(s.effWork * 100)}% · town {Math.round(s.effTown * 100)}%</span>
+          </div>
+        )}
+        {staleSlots.has(g.slot) && (
+          <div className="stale">This game was opened in another tab, so this tab has stopped saving it. <button onClick={() => { const fresh = loadGame(g.slot); if (fresh) setGame(fresh); }}>Load the newer copy</button></div>
+        )}
+        {g.opening?.stage === 'brief' && <OpeningCard g={g} />}
+        {g.tut !== -3 && g.opening?.stage !== 'brief' && (
           <div className={`advisor ${goal ? 'goal' : ''}`}>
             <div>
               <span className="eyebrow">{goal ? `Step ${g.tut + 1} of ${GOALS.length} · reward ${costText(GOAL_REWARD)}` : 'Advisor'}</span>
@@ -141,6 +166,16 @@ export function App() {
         {g.speed === 0 && <div className="paused-tag">Paused</div>}
       </main>
 
+      {g.relicOffer && !g.report && !g.pending && (
+        <div className="modal">
+          <div className="b-card">
+            <span className="eyebrow">Spoils of the lair</span>
+            <h2>Choose a relic</h2>
+            <p>It goes to the hero who led the attack, in place of their trinket.</p>
+            <div className="grid2">{g.relicOffer.ids.map((id) => <button key={id} className="pick" onClick={() => act((gg) => pickRelic(gg, id))}><b>{RELICS[id].name}</b><span>{RELICS[id].desc}</span></button>)}</div>
+          </div>
+        </div>
+      )}
       {g.pending && !g.report && <PendingModal g={g} onFight={() => setFighting(battleSetup(g))} />}
       {g.report && (
         <div className="modal">
@@ -175,7 +210,8 @@ export function App() {
             <h2>{m.name}</h2>
             <p className="dim">{m.brief}</p>
             {goals(g).map((st, i) => <p key={i} className={`goal ${st.done ? 'done' : ''}`}>{st.done ? '✔' : '○'} {st.text}</p>)}
-            <p className="dim">{Number.isFinite(raidIn) ? `Next raid in ${clock(Math.max(0, raidIn))} · raid ${g.raid.wave + 1} · ${g.raid.won} beaten off` : 'No raids.'}</p>
+            <p className="dim">{Number.isFinite(raidIn) ? `Next raid in ${clock(Math.max(0, raidIn))} from ${LAIRS.find((l) => l.id === g.raid.from)?.name ?? 'the wilds'} · raid ${g.raid.wave + 1} · ${g.raid.won} beaten off` : 'No raids while every lair is burnt.'}</p>
+            {Number.isFinite(raidIn) && <RaidPreview g={g} />}
             <p className="dim">Time {clock(g.t)} · time bonus under {m.par} minutes · {RACES[g.race].plural} at legacy level {g.lvl}</p>
             <button className="primary big" onClick={() => setPanel(null)}>Close</button>
           </div>
@@ -189,7 +225,7 @@ export function App() {
             <p className="dim">{m.name} · save {g.slot} · saves itself on this device</p>
             <SettingsRows onChange={() => setRedraw((n) => n + 1)} />
             <button className="big" onClick={() => { act((gg) => { gg.tut = GOALS.length; }); setPanel(null); }}>Show the advisor</button>
-            <button className="big" onClick={() => { saveGame(g); setGame(null); setPanel(null); }}>Save and go to the title screen</button>
+            <button className="big" onClick={() => { flushSave(); saveGame(g); setGame(null); setPanel(null); }}>Save and go to the title screen</button>
             <button className="big danger" onClick={() => { if (window.confirm('Give up this game? It counts as a loss, and you keep a little legacy.')) { act((gg) => concede(gg)); setPanel(null); } }}>Concede</button>
             <button className="primary big" onClick={() => setPanel(null)}>Back to the game</button>
           </div>
@@ -233,6 +269,7 @@ function Diplomacy({ g, onClose }: { g: Game; onClose: () => void }) {
                 <div className="dip-main">
                   <b>{fd.name}</b>
                   <span className={f.war ? 'warn' : 'dim'}>{status} · {relWord(f.rel)} · {n} {n === 1 ? 'city' : 'cities'}</span>
+                  {HABITS[fd.id] && <span className="dim"><i>Habit:</i> {HABITS[fd.id].text}</span>}
                   <div className="meter rel"><u style={{ width: `${(f.rel + 100) / 2}%`, background: f.rel >= 15 ? '#62c98a' : f.rel > -15 ? '#e8c14a' : '#e8695c' }} /></div>
                 </div>
                 <div className="dip-acts">
@@ -259,48 +296,131 @@ function Diplomacy({ g, onClose }: { g: Game; onClose: () => void }) {
 function PendingModal({ g, onFight }: { g: Game; onFight: () => void }) {
   const p = g.pending!;
   const s = pendingSides(g);
-  const attMen = s.att.reduce((a, r) => a + r.men, 0), defMen = s.def.reduce((a, r) => a + r.men, 0);
+  const men = (rs: Regiment[]) => rs.reduce((a, r) => a + r.men, 0);
+  const attMen = men(s.att), defMen = men(s.def);
   const mine = p.playerAttacks ? s.attPower : s.defPower, theirs = p.playerAttacks ? s.defPower : s.attPower;
   const name = p.lair ? LAIRS.find((l) => l.id === p.lair)!.name : CITY_DEF[p.cityId].name;
-  const field = p.stage === 'field';
+  const field = p.stage === 'field', storm = p.stage === 'walls' && !!p.after;
   const walls = !p.lair && !field && cityHasWalls(g, g.cities[p.cityId]);
-  const guards = field ? g.cities[p.cityId].garrison.reduce((a, r) => a + r.men, 0) : 0;
-  const second = p.stage === 'walls' && !!g.done.win && s.army.regs.some((r) => r.men < UNIT[r.unit].men);
+  const guards = field ? men(g.cities[p.cityId].garrison) : 0;
   const ratio = mine / Math.max(1, theirs);
   const predict = ratio > 1.35 ? 'Auto-resolve would very likely win.' : ratio > 1.1 ? 'Auto-resolve would probably win.' : ratio > 0.9 ? 'Auto-resolve is a coin toss.' : 'Auto-resolve would probably lose. Leading it yourself gives you a chance.';
+  const full = s.att.reduce((a, r) => a + UNIT[r.unit].men, 0);
+  const owner = g.cities[p.cityId]?.owner;
+  const back = owner && g.factions[owner] ? Math.max(0, (g.factions[owner].respawn - g.day) * 4) : 0;
   return (
     <div className="modal">
-      <div className="b-card">
-        <span className="eyebrow">{p.raid ? `Raid ${g.raid.wave}` : field ? 'Battle in the field' : p.playerAttacks ? 'Assault on the walls' : 'You are under attack'}</span>
-        <h2>{p.raid ? 'Savages at the gate' : p.lair ? name : field ? `Their army meets you before ${name}` : p.playerAttacks ? `The gates of ${name}` : `${ownerName(s.army.owner)} at ${name}`}</h2>
-        <div className="versus">
-          <div><b>{fmt(p.playerAttacks ? attMen : defMen)}</b><span>your soldiers</span></div><i>vs</i>
-          <div><b>{fmt(p.playerAttacks ? defMen : attMen)}</b><span>enemy soldiers</span></div>
-        </div>
+      <div className="b-card wide left">
+        <span className="eyebrow">{p.raid ? `Raid ${g.raid.wave}` : storm ? 'After the field battle' : field ? 'Battle in the field' : p.playerAttacks ? 'Assault on the walls' : 'You are under attack'}</span>
+        <h2>{p.raid ? 'Savages at the gate' : p.lair ? name : storm ? `Their army is broken before ${name}` : field ? `Their army meets you before ${name}` : p.playerAttacks ? `The gates of ${name}` : `${ownerName(s.army.owner)} at ${name}`}</h2>
+        {storm && (
+          <div className="aftermath">
+            <div><b>{attMen}</b><span>of {full} soldiers still stand</span></div>
+            <div><b>{s.army.regs.length}</b><span>regiments</span></div>
+            <div><b className={s.army.hero.wounded > 0 ? 'bad' : 'good'}>{s.army.hero.wounded > 0 ? 'Wounded' : 'Ready'}</b><span>{s.army.hero.name}</span></div>
+            <div><b>{defMen}</b><span>guards on the walls</span></div>
+            <div><b>{walls ? 'Shut' : 'None'}</b><span>gate</span></div>
+            <div><b>{back ? clock(back) : 'Soon'}</b><span>until a new army</span></div>
+          </div>
+        )}
+        {storm && p.after!.map((l, i) => <p key={i} className="dim">{l}</p>)}
+        {!storm && (
+          <div className="versus">
+            <div><b>{fmt(p.playerAttacks ? attMen : defMen)}</b><span>your soldiers</span></div><i>vs</i>
+            <div><b>{fmt(p.playerAttacks ? defMen : attMen)}</b><span>enemy soldiers</span></div>
+          </div>
+        )}
+        {p.raid && <RaidPreview g={g} regs={s.att.map((r) => r.unit)} />}
         <p className={ratio >= 0.9 ? 'hint' : 'warn'}>{predict}</p>
-        {walls && <p className="dim">{p.playerAttacks ? 'The city is walled: you must break the gate.' : 'Your walls will hold them at the gate.'}</p>}
+        {walls && <p className="dim">{p.playerAttacks ? 'The city is walled: break the main gate, or the weaker postern under its towers.' : 'Your walls will hold them at the gate.'}</p>}
         {field && <p className="dim">Beat this army and {guards} guards will still hold the walls behind it.</p>}
-        {second && <p className="dim">Your army is worn. Falling back lets it refill at home before you return.</p>}
-        <button className="primary big" onClick={onFight}>Fight the battle</button>
-        <button className="big" onClick={() => act((gg) => { autoResolvePending(gg); saveGame(gg); })}>Auto-resolve</button>
+        {storm && <p className="dim"><b>Storm now:</b> no time for their guards to grow, but your worn ranks fight as they are. <b>Fall back:</b> your army refills in a held town, but their new army returns first.</p>}
+        <div className="grid2">
+          <button className="primary big" onClick={onFight}>{storm ? 'Storm now' : 'Fight the battle'}</button>
+          <button className="big" onClick={() => act((gg) => { autoResolvePending(gg); saveGame(gg); })}>Auto-resolve</button>
+        </div>
         {p.playerAttacks && <button className="big" onClick={() => act(retreatPending)}>{p.stage === 'walls' ? 'Fall back and recover' : 'Call off the attack'}</button>}
       </div>
     </div>
   );
 }
 
-function skirmishSetup(siege = false): BattleSetup {
+/** What the next raid brings, so the player can prepare to hold, intercept or bring the army home. */
+function RaidPreview({ g, regs }: { g: Game; regs?: string[] }) {
+  const list = regs ?? g.raid.plan;
+  const counts = new Map<string, number>();
+  for (const u of list) counts.set(u, (counts.get(u) ?? 0) + 1);
+  return (
+    <div className="raidplan">
+      {[...counts].map(([u, n]) => <span key={u}><Thumb u={u} size={34} /><b>{n} ×</b> {UNIT[u].name}</span>)}
+    </div>
+  );
+}
+
+/** The opening decision, shown in place of the advisor. */
+function OpeningCard({ g }: { g: Game }) {
+  const o = g.opening!;
+  const town = CITY_DEF[o.town], tc = g.cities[o.town];
+  const lair = LAIRS.find((l) => l.id === o.lair)!;
+  const guards = tc.garrison.reduce((a, r) => a + r.men, 0);
+  const lairMen = g.lairs[o.lair].guards.reduce((a, r) => a + r.men, 0);
+  const cover = homeCover(g);
+  const raidIn = g.raid.next - g.t;
+  const army = g.armies.find((a) => a.owner === 'player' && a.at === g.home);
+  const odds = (theirs: number) => { const m = army ? armyPowerOf(army) : 0; return m > theirs * 1.4 ? 'strong odds' : m > theirs * 0.9 ? 'an even fight' : 'poor odds for your founding army'; };
+  return (
+    <div className="opening">
+      <span className="eyebrow">Scout report · choose your opening</span>
+      <p className="hint">Raid in {Number.isFinite(raidIn) ? clock(Math.max(0, raidIn)) : '—'} · without your army the city {cover.mine >= cover.raid ? 'can hold it' : 'would struggle to hold it'}.</p>
+      <div className="grid2">
+        <button className="pick" onClick={() => act((gg) => chooseOpening(gg, 'town'))}>
+          <b>Secure {town.name}</b>
+          <span>{guards} guards · {odds(defensePowerOf(g, o.town))}. Sends {costText(town.tribute)} a minute once held.</span>
+          <em>Take it within {Math.round(OPENING_SECS / 60)} min: +150 gold, +100 food. Raids go on.</em>
+        </button>
+        <button className="pick" onClick={() => act((gg) => chooseOpening(gg, 'lair'))}>
+          <b>Strike {lair.name}</b>
+          <span>{lairMen} savages · {odds(lairPowerOf(g, o.lair))}. Your army is away about {LAIR_MARCH + 25} seconds.</span>
+          <em>Burn it: raids stop for 9 minutes, and you choose one of two relics.</em>
+        </button>
+      </div>
+      <button className="plain" onClick={() => act((gg) => { gg.opening!.stage = 'done'; })}>Skip both plans</button>
+    </div>
+  );
+}
+
+type Practice = 'field' | 'siege' | 'drill';
+const PRACTICE_ARMY: Record<RaceId, string[]> = {
+  human: ['footmen', 'footmen', 'spearmen', 'spearmen', 'halberdiers', 'rangers', 'rangers', 'knights', 'knights', 'paladins'],
+  elf: ['bladedancers', 'bladedancers', 'spearmen', 'rangers', 'rangers', 'starbows', 'starbows', 'treants', 'treants', 'knights'],
+  orc: ['brutes', 'brutes', 'brutes', 'blackguard', 'rabble', 'slingers', 'wolfriders', 'wolfriders', 'trolls', 'trolls'],
+  dwarf: ['ironbreakers', 'ironbreakers', 'hammerers', 'thunderers', 'thunderers', 'spearmen', 'golems', 'golems', 'footmen', 'knights'],
+  goblin: ['rabble', 'rabble', 'rabble', 'slingers', 'slingers', 'firepots', 'wargs', 'wargs', 'trolls', 'brutes'],
+};
+function skirmishSetup(kind: Practice, race: RaceId = 'human'): BattleSetup {
   let id = 1;
   const regs = (units: string[]): Regiment[] => units.map((unit) => ({ id: id++, unit, men: UNIT[unit].men, xp: 0, wt: 1, at: 1 }));
   const hero = (name: string, cls: HeroClass): Hero => ({ id: id++, name, cls, level: 5, xp: 0, ...HERO_CLASSES[cls].base, might: HERO_CLASSES[cls].base.might + 3, arcana: HERO_CLASSES[cls].base.arcana + 3, points: 0, wounded: 0, items: [], rar: 1 });
+  if (kind === 'drill') {
+    // three regiments: hold the line with spears, ride round the flank, break them
+    return {
+      place: 'the training field', siege: false, drill: true,
+      sides: [
+        { name: 'Your company', color: PLAYER_COLOR, player: true, walls: false, hero: null, regs: regs(['spearmen', 'footmen', 'knights']) },
+        { name: 'Raiders', color: ownerColor('savage'), player: false, walls: false, hero: null, regs: regs(['brutes', 'rabble', 'slingers']) },
+      ],
+    };
+  }
+  const siege = kind === 'siege';
   return {
-    place: siege ? 'Kragmaw' : 'Ashford', siege,
+    place: siege ? 'Kragmaw' : 'Ashford', siege, river: !siege,
     sides: [
-      { name: 'Your army', color: PLAYER_COLOR, player: true, walls: false, hero: hero('Seraphine', 'archmage'), regs: regs(['footmen', 'footmen', 'spearmen', 'ironbreakers', 'bladedancers', 'rangers', 'thunderers', 'knights', 'golems', 'treants']) },
+      { name: 'Your army', color: PLAYER_COLOR, player: true, walls: false, hero: hero('Seraphine', 'archmage'), regs: regs(PRACTICE_ARMY[race]) },
       { name: 'Ironfang Horde', color: FACTION.horde.color, player: false, walls: siege, hero: hero('Gorzak the Red', 'warlord'), regs: regs(siege ? ['brutes', 'brutes', 'rabble', 'rabble', 'slingers', 'slingers', 'trolls'] : ['brutes', 'brutes', 'brutes', 'rabble', 'rabble', 'slingers', 'slingers', 'wolfriders', 'wargs', 'trolls']) },
     ],
   };
 }
+
 
 /** Placeholder key art in the house style: a keep on a faceted cliff, gate lit from within. Replaced by painted art when supplied. */
 function TitleArt() {
@@ -341,8 +461,9 @@ function TitleArt() {
 }
 
 type Sheet = null | 'new' | 'legacy' | 'settings' | 'practice';
-function StartScreen({ onSkirmish, onBegin }: { onSkirmish: (siege: boolean) => void; onBegin: () => void }) {
-  const [saves, setSaves] = useState(() => SLOTS.map((sl) => loadGame(sl)));
+function StartScreen({ onSkirmish, onBegin }: { onSkirmish: (kind: Practice, race: RaceId) => void; onBegin: () => void }) {
+  const [saves, setSaves] = useState(() => SLOTS.map((sl) => peekGame(sl)));
+  const [prace, setPrace] = useState<RaceId>('human');
   const [sheet, setSheet] = useState<Sheet>(null);
   const [, redraw] = useState(0);
   const L = loadLegacy();
@@ -352,7 +473,9 @@ function StartScreen({ onSkirmish, onBegin }: { onSkirmish: (siege: boolean) => 
   const [cls, setCls] = useState<HeroClass>('warlord');
   const lvl = raceLevel(L, race);
   const next = track(race).find((t) => t.lvl > lvl);
-  const latest = saves.filter((x): x is Game => !!x).sort((a, b) => b.t - a.t)[0];
+  // the slot played most recently, by when it was last saved (not by how far its clock has run)
+  const latest = saves.filter((x): x is Game => !!x).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0) || b.t - a.t)[0];
+  const resume = (sv: Game) => { const fresh = loadGame(sv.slot); if (fresh) { setGame(fresh); onBegin(); } };
   const open = (sh: Sheet) => setSheet(sheet === sh ? null : sh);
 
   const peoples = (
@@ -389,8 +512,8 @@ function StartScreen({ onSkirmish, onBegin }: { onSkirmish: (siege: boolean) => 
         <div className="logo"><Icon n="crest" size={72} /><h1>Citadels<br />&amp; Legions</h1></div>
         {latest ? (
           <>
-            <button className="primary cta" onClick={() => { setGame(latest); onBegin(); }}><span>Continue</span><Icon n="arrow" size={26} /></button>
-            <div className="cta-sub">{CITY_DEF[latest.home].name} · {MAP[latest.mission].name}</div>
+            <button className="primary cta" onClick={() => resume(latest)}><span>Continue</span><Icon n="arrow" size={26} /></button>
+            <div className="cta-sub">Save {latest.slot} · {CITY_DEF[latest.home].name} · {MAP[latest.mission].name} · {clock(latest.t)}</div>
           </>
         ) : (
           <>
@@ -402,7 +525,7 @@ function StartScreen({ onSkirmish, onBegin }: { onSkirmish: (siege: boolean) => 
         <button className={`tm ${sheet === 'legacy' ? 'on' : ''}`} onClick={() => open('legacy')}>Legacy</button>
         <button className={`tm ${sheet === 'practice' ? 'on' : ''}`} onClick={() => open('practice')}>Battle practice</button>
         <button className={`tm rule ${sheet === 'settings' ? 'on' : ''}`} onClick={() => open('settings')}><Icon n="gear" size={22} />Settings</button>
-        <div className="title-foot"><InstallButton /><span className="dim">{L.wins} {L.wins === 1 ? 'win' : 'wins'} in {L.games} {L.games === 1 ? 'game' : 'games'} · made for tablets and laptops</span></div>
+        <div className="title-foot"><InstallButton /><OfflineState /><span className="dim">{L.wins} {L.wins === 1 ? 'win' : 'wins'} in {L.games} {L.games === 1 ? 'game' : 'games'} · made for tablets and laptops</span></div>
       </div>
       <div className="title-art"><TitleArt /><div className="mist" /></div>
 
@@ -419,8 +542,8 @@ function StartScreen({ onSkirmish, onBegin }: { onSkirmish: (siege: boolean) => 
                   {sv ? (
                     <>
                       <b>{MAP[sv.mission].name}</b><span>{RACES[sv.race].plural} · {AGES[sv.age]} · {clock(sv.t)}</span>
-                      <button onClick={() => { setGame(sv); onBegin(); }}>Continue</button>
-                      <button className="danger" onClick={() => { if (window.confirm(`Delete save ${sl}?`)) { clearSave(sl); setSaves(SLOTS.map((x) => loadGame(x))); } }}>Delete</button>
+                      <button onClick={() => resume(sv)}>Continue</button>
+                      <button className="danger" onClick={() => { if (window.confirm(`Delete save ${sl}?`)) { clearSave(sl); setSaves(SLOTS.map((x) => peekGame(x))); } }}>Delete</button>
                     </>
                   ) : <><b>Empty</b><span>{slot === sl ? 'The new campaign goes here.' : 'Tap to use this slot.'}</span></>}
                 </div>
@@ -453,6 +576,12 @@ function StartScreen({ onSkirmish, onBegin }: { onSkirmish: (siege: boolean) => 
             ))}
           </div>
           <h4>{RACES[race].plural} on {MAP[map].name}</h4>
+          <div className="card">
+            <span className="eyebrow">To win</span>
+            <p className="hint">{MAP[map].enemies.length === 1 ? 'Take every town of the ' + FACTION[MAP[map].enemies[0]].name + '.' : `Break ${MAP[map].enemies.map((e) => 'the ' + FACTION[e].name).join(' and ')}.`}{MAP[map].keepAlly ? ' Keep your ally alive.' : ''}</p>
+            <span className="dim">Bonus · {MAP[map].bonus.name}: {MAP[map].bonus.text} (+{MAP[map].bonus.xp} legacy)</span>
+            {L.first === null && <span className="dim">Your first people is the one you start with. The other two great peoples open after your first win, or after two full games.</span>}
+          </div>
           <button className="primary big" disabled={!raceOpen(L, race) || !mapOpen(L, MAP[map])} onClick={() => { if (saves[SLOTS.indexOf(slot)] && !window.confirm(`Replace save ${slot}?`)) return; const ng = newGame(map, race, cls, slot); saveGame(ng); setGame(ng); onBegin(); }}>Begin the campaign<Icon n="arrow" /></button>
         </div>
       )}
@@ -472,10 +601,13 @@ function StartScreen({ onSkirmish, onBegin }: { onSkirmish: (siege: boolean) => 
         <div className="sheet" key="practice">
           <h2>Battle practice</h2>
           <p className="hint">A single battle with a ready-made army. Nothing is saved and no legacy is earned.</p>
+          <h4>Your army</h4>
+          <div className="seg wrap">{RACE_IDS.map((r) => <button key={r} className={prace === r ? 'on' : ''} onClick={() => setPrace(r)}>{RACES[r].plural}</button>)}</div>
           <h4>Choose a field</h4>
           <div className="grid2">
-            <button className="pick" onClick={() => onSkirmish(false)}><b>Open battle</b><span>Two full armies meet in the field.</span></button>
-            <button className="pick" onClick={() => onSkirmish(true)}><b>Storm a walled city</b><span>Break the gate, then the guards.</span></button>
+            <button className="pick" onClick={() => onSkirmish('drill', prace)}><b>Hold and flank</b><span>Three regiments. Hold with spears, ride round, break them. Scored.</span></button>
+            <button className="pick" onClick={() => onSkirmish('field', prace)}><b>River crossing</b><span>Two full armies, a bridge and a slow ford.</span></button>
+            <button className="pick" onClick={() => onSkirmish('siege', prace)}><b>Storm a walled city</b><span>Main gate or the weaker postern under its towers.</span></button>
           </div>
         </div>
       )}
@@ -503,4 +635,19 @@ function InstallButton() {
   if (installEvent) return <button className="big wide" onClick={() => { void installEvent?.prompt(); installEvent = null; bump((n) => n + 1); }}>Install as an app</button>;
   const ios = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   return ios ? <p className="dim">To install on iPad: tap Share, then “Add to Home Screen”.</p> : null;
+}
+
+/** Whether the whole game is stored on this device, so it can start without a connection. */
+function OfflineState() {
+  const [ready, setReady] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!('caches' in window) || !('serviceWorker' in navigator)) return;
+    let live = true;
+    const check = () => caches.open('citadels-legions-v2').then((c) => c.match('./')).then((r) => { if (live) setReady(!!r); }).catch(() => {});
+    void navigator.serviceWorker.ready.then(check);
+    const id = window.setInterval(check, 3000);
+    return () => { live = false; window.clearInterval(id); };
+  }, []);
+  if (ready === null) return null;
+  return <span className="dim">{ready ? 'Ready to play offline' : 'Preparing offline play…'}</span>;
 }

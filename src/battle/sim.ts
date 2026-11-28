@@ -1,10 +1,13 @@
 // Real-time battle simulation. Pure logic: no rendering here.
 import { ABILITIES, HERO_CLASSES, UNIT, type UnitKind } from '../game/data';
-import { heroStat, regLevel, type Hero, type Regiment } from '../game/state';
+import { hasRelic, heroStat, regLevel, type Hero, type Regiment } from '../game/state';
 
-export interface Buffs { lead: number; inf: number; missile: number; cavAr: number; hp: number; magic: number; siege: number }
+export interface Buffs { lead: number; inf: number; infDef?: number; missile: number; cavAr: number; hp: number; magic: number; siege: number; cd?: number; arc?: number }
 export interface SideSetup { name: string; color: string; regs: Regiment[]; hero: Hero | null; walls: boolean; player: boolean; buffs?: Buffs }
-export interface BattleSetup { sides: [SideSetup, SideSetup]; siege: boolean; place: string }
+/** `river`: a river crosses the middle of the field, with a bridge and a slow ford. `drill`: a scored practice. */
+export interface BattleSetup { sides: [SideSetup, SideSetup]; siege: boolean; place: string; river?: boolean; drill?: boolean }
+export interface Gate { x: number; half: number; hp: number; max: number; name: string }
+export const RIVER_HALF = 8, BRIDGE_HALF = 11;
 
 export type UState = 'idle' | 'move' | 'fight' | 'rout' | 'dead' | 'fled';
 
@@ -19,6 +22,8 @@ export interface BUnit {
   morale: number; state: UState; files: number; sp: number;
   engaged: BUnit[]; wasFighting: boolean; run: number; chargeBuff: number; reload: number;
   buffUntil: number; slow: number; breakT: number; rallies: number; kills: number; think: number; moving: boolean; shotAt: number;
+  /** Readable state for the player: last flanked, held up at a shut gate, wading the ford, hardened by Mend. */
+  flankT: number; blocked: boolean; ford: boolean; guardUntil: number; gateIdx: number;
 }
 
 export type Fx =
@@ -68,9 +73,22 @@ export class Battle {
   playerSide: 0 | 1;
   /** Wall line (defender side) with a gate at x = 0, or null in the open field. */
   wallZ: number | null = null;
-  gateHalf = 17;
-  gateMax = 2600;
-  gateHp = 0;
+  /** The main gate and a narrow postern; attackers may batter either. */
+  gates: Gate[] = [];
+  /** Enemy regiments your troops have struck in the flank or rear (for the drill score). */
+  flanked = new Set<number>();
+  get gateHp() { return this.gates[0]?.hp ?? 0; }
+  get gateMax() { return this.gates[0]?.max ?? 1; }
+  get gateHalf() { return this.gates[0]?.half ?? 17; }
+  private openAt(x: number, margin: number) { return this.gates.some((g) => g.hp <= 0 && Math.abs(x - g.x) < g.half + margin); }
+  anyOpen() { return this.gates.some((g) => g.hp <= 0); }
+  private nearestGate(x: number, open?: boolean) {
+    let best = -1, bd = 1e9;
+    this.gates.forEach((g, i) => { if (open !== undefined && (g.hp <= 0) !== open) return; const d = Math.abs(x - g.x); if (d < bd) { bd = d; best = i; } });
+    return best;
+  }
+  /** Defenders shoot harder at anyone crowding the postern: its towers cover it. */
+  private posternZone(x: number, z: number) { const p = this.gates[1]; return !!p && this.wallZ !== null && Math.abs(x - p.x) < 40 && z < this.wallZ && z > this.wallZ - 45; }
   deploying = true;
   sounds: string[] = [];
   private aiTimer = 0;
@@ -78,7 +96,10 @@ export class Battle {
 
   constructor(public setup: BattleSetup) {
     this.playerSide = setup.sides[0].player ? 0 : 1;
-    if (setup.sides[1].walls) { this.wallZ = 52; this.gateHp = this.gateMax; }
+    if (setup.sides[1].walls) {
+      this.wallZ = 52;
+      this.gates = [{ x: 0, half: 17, hp: 2600, max: 2600, name: 'Main gate' }, { x: -150, half: 8, hp: 1500, max: 1500, name: 'Postern' }];
+    }
     for (const s of [0, 1] as const) this.deploy(s);
   }
 
@@ -97,12 +118,12 @@ export class Battle {
       id: this.nextId++, side, name: d.name, kind: d.kind, race: d.race, scale: d.scale, src: r, hero: null, isHero: false,
       x: 0, z: 0, face: 0, tx: 0, tz: 0, hasDest: false, targetId: 0, forceMove: false,
       men: r.men, maxMen: r.men, hp: r.men * d.hp * bf.hp, hpPer: d.hp * bf.hp, virt: 0,
-      ma: d.ma + r.wt * 4 + lvl * 2 + foot, md: d.md + r.at * 3 + lvl * 2 + foot, wd: d.wd * (1 + 0.2 * r.wt), ar: d.ar + r.at * 20 + (d.kind === 'cav' ? bf.cavAr : 0),
+      ma: d.ma + r.wt * 4 + lvl * 2 + foot, md: d.md + r.at * 3 + lvl * 2 + foot + (d.kind === 'sword' || d.kind === 'spear' ? bf.infDef ?? 0 : 0), wd: d.wd * (1 + 0.2 * r.wt), ar: d.ar + r.at * 20 + (d.kind === 'cav' ? bf.cavAr : 0),
       speed: d.speed, charge: d.charge, range: d.range, rdmg: d.rdmg * (1 + 0.2 * r.wt) * bf.missile, ammo: d.ammo, pierce: d.rdmg >= 15 ? 170 : 70,
       lead: d.lead + cmd * 1.5 + lvl * 2 + wall * 8 + bf.lead,
       morale: 0, state: 'idle', files: d.big ? Math.max(1, r.men) : Math.max(4, Math.ceil(Math.sqrt(r.men * 3))), sp,
       engaged: [], wasFighting: false, run: 0, chargeBuff: 0, reload: Math.random() * 3,
-      buffUntil: 0, slow: 1, breakT: 0, rallies: 0, kills: 0, think: Math.random(), moving: false, shotAt: -99,
+      buffUntil: 0, slow: 1, breakT: 0, flankT: -99, blocked: false, ford: false, guardUntil: 0, gateIdx: -1, rallies: 0, kills: 0, think: Math.random(), moving: false, shotAt: -99,
     };
   }
 
@@ -117,7 +138,7 @@ export class Battle {
       ma: 48 + might * 3, md: 46 + might * 2, wd: 26 + might * 4, ar: 70, speed: 11, charge: 8,
       range: cd.ranged ? 90 : 0, rdmg: 20 + arc * 3 + might * 2, ammo: 999, pierce: 150, lead: 100,
       morale: 100, state: 'idle', files: 1, sp: 3,
-      engaged: [], wasFighting: false, run: 0, chargeBuff: 0, reload: 1, buffUntil: 0, slow: 1, breakT: 0, rallies: 0, kills: 0, think: Math.random(), moving: false, shotAt: -99,
+      engaged: [], wasFighting: false, run: 0, chargeBuff: 0, reload: 1, buffUntil: 0, slow: 1, breakT: 0, flankT: -99, blocked: false, ford: false, guardUntil: 0, gateIdx: -1, rallies: 0, kills: 0, think: Math.random(), moving: false, shotAt: -99,
     };
   }
 
@@ -231,7 +252,11 @@ export class Battle {
     if (!us.length) return;
     const cx = us.reduce((a, u) => a + u.x, 0) / us.length, cz = us.reduce((a, u) => a + u.z, 0) / us.length;
     // tapping the wall or the gate means "storm the gate"
-    if (this.wallZ !== null && this.gateHp > 0 && us[0].side === 0 && z > this.wallZ - 16) z = this.wallZ + 8 + (cz - Math.min(...us.map((u) => u.z)));
+    if (this.wallZ !== null && us[0].side === 0 && z > this.wallZ - 16) {
+      const gi = this.nearestGate(x);
+      for (const u of us) u.gateIdx = gi;
+      if (!this.anyOpen()) { x = this.gates[gi].x; z = this.wallZ + 8 + (cz - Math.min(...us.map((u) => u.z))); }
+    }
     for (const u of us) {
       u.tx = clamp(x + (u.x - cx), -FIELD_W / 2 + 8, FIELD_W / 2 - 8);
       u.tz = clamp(z + (u.z - cz), -FIELD_D / 2 + 8, FIELD_D / 2 - 8);
@@ -266,54 +291,64 @@ export class Battle {
     if (!h || !active(h) || !h.hero) return 'Your hero has fallen';
     if (this.cds[side][slot] > 0) return 'Not ready';
     const ab = ABILITIES[HERO_CLASSES[h.hero.cls].abilities[slot]];
-    if (ab.target === 'ground' && Math.hypot(x - h.x, z - h.z) > ab.range) return 'Out of range';
-    const mg = this.setup.sides[side].buffs?.magic ?? 1;
-    const arc = heroStat(h.hero, 'arcana') * mg, might = heroStat(h.hero, 'might') * mg;
+    const fk = h.hero.fork ?? 0, cls = h.hero.cls;
+    const reach = ab.range * (cls === 'archmage' && fk === 1 ? 1.5 : cls === 'ranger' && fk === 1 ? 1.4 : 1);
+    if (ab.target === 'ground' && Math.hypot(x - h.x, z - h.z) > reach) return 'Out of range';
+    const bf = this.setup.sides[side].buffs;
+    const mg = bf?.magic ?? 1;
+    const arc = (heroStat(h.hero, 'arcana') + (bf?.arc ?? 0)) * mg, might = heroStat(h.hero, 'might') * mg;
+    const area = cls === 'archmage' && fk === 2 ? 1.4 : 1;
+    let cd = ab.cd * (bf?.cd ?? 1);
     const near = (cx: number, cz: number, r: number, enemy: boolean) =>
       this.units.filter((u) => active(u) && (u.side !== side) === enemy && Math.hypot(u.x - cx, u.z - cz) < r + unitRadius(u) * 0.5);
     switch (ab.id) {
       case 'fireball':
-        this.hits.push({ at: this.time + 0.8, x, z, r: ab.radius, side, dmg: 160 + arc * 22, target: null, from: h });
-        this.fx.push({ k: 'fireball', x0: h.x, z0: h.z, x1: x, z1: z, t: 0.8, r: ab.radius });
+        this.hits.push({ at: this.time + 0.8, x, z, r: ab.radius * area, side, dmg: 160 + arc * 22, target: null, from: h });
+        this.fx.push({ k: 'fireball', x0: h.x, z0: h.z, x1: x, z1: z, t: 0.8, r: ab.radius * area });
         break;
       case 'volley':
-        this.hits.push({ at: this.time + 1.1, x, z, r: ab.radius, side, dmg: 140 + might * 15 + arc * 6, target: null, from: h });
+        this.hits.push({ at: this.time + 1.1, x, z, r: ab.radius, side, dmg: (140 + might * 15 + arc * 6) * (cls === 'ranger' && fk === 1 ? 1.2 : 1), target: null, from: h });
         this.fx.push({ k: 'volley', x0: h.x, z0: h.z, x1: x, z1: z, n: 60, t: 1.1, spread: ab.radius });
         break;
       case 'blizzard':
-        this.zones.push({ x, z, r: ab.radius, until: this.time + 12, side, dps: 10 + arc * 2, slow: 0.5, mor: 1.2 });
-        this.fx.push({ k: 'zone', x, z, r: ab.radius, color: 0x9fd8ff, t: 12 });
+        this.zones.push({ x, z, r: ab.radius * area, until: this.time + 12, side, dps: 10 + arc * 2, slow: 0.5, mor: 1.2 });
+        this.fx.push({ k: 'zone', x, z, r: ab.radius * area, color: 0x9fd8ff, t: 12 });
         break;
       case 'snare':
-        this.zones.push({ x, z, r: ab.radius, until: this.time + 9, side, dps: 4 + arc, slow: 0.15, mor: 0.5 });
-        this.fx.push({ k: 'zone', x, z, r: ab.radius, color: 0x7ac46a, t: 9 });
+        { const trap = cls === 'ranger' && fk === 2, dur = trap ? 18 : 9;
+        this.zones.push({ x, z, r: ab.radius, until: this.time + dur, side, dps: 4 + arc, slow: trap ? 0.06 : 0.15, mor: 0.5 });
+        this.fx.push({ k: 'zone', x, z, r: ab.radius, color: 0x7ac46a, t: dur }); }
         break;
       case 'warcry':
-        for (const u of near(h.x, h.z, ab.radius, false)) { u.buffUntil = this.time + 20; if (!u.isHero && u.state !== 'rout') u.morale = Math.min(100, u.morale + 15); }
-        this.fx.push({ k: 'ring', x: h.x, z: h.z, r: ab.radius, color: 0xffc84a, t: 1.2 });
+        { const lord = cls === 'warlord' && fk === 2, r = ab.radius * (lord ? 1.6 : 1);
+        for (const u of near(h.x, h.z, r, false)) { u.buffUntil = this.time + (lord ? 40 : 20); if (!u.isHero && u.state !== 'rout') u.morale = Math.min(100, u.morale + 15); }
+        this.fx.push({ k: 'ring', x: h.x, z: h.z, r, color: 0xffc84a, t: 1.2 }); }
         break;
       case 'cleave':
         { const ts = near(h.x, h.z, ab.radius, true); for (const u of ts) this.hurt(u, (120 + might * 18) * Math.min(1, 3 / ts.length), h, 1.5); }
         this.fx.push({ k: 'ring', x: h.x, z: h.z, r: ab.radius, color: 0xff5a3a, t: 0.6 });
+        if (cls === 'warlord' && fk === 1) cd = 15 * (bf?.cd ?? 1);
         break;
       case 'heal':
         for (const u of near(h.x, h.z, ab.radius, false)) {
           u.hp = Math.min(u.maxMen * u.hpPer, u.hp + 120 + arc * 20);
           u.men = Math.ceil(u.hp / u.hpPer);
           if (!u.isHero && u.state !== 'rout') u.morale = Math.min(100, u.morale + 10);
+          if (cls === 'paladin' && fk === 2) u.guardUntil = this.time + 15;
         }
         this.fx.push({ k: 'ring', x: h.x, z: h.z, r: ab.radius, color: 0x7dffa8, t: 1.4 });
         break;
       case 'rally':
-        for (const u of near(h.x, h.z, ab.radius, false)) {
+        { const shep = cls === 'paladin' && fk === 1;
+        for (const u of near(h.x, h.z, ab.radius * (shep ? 1.5 : 1), false)) {
           if (u.isHero) continue;
-          if (u.state === 'rout') { u.state = 'idle'; u.hasDest = false; u.targetId = 0; u.morale = 50; }
+          if (u.state === 'rout') { u.state = 'idle'; u.hasDest = false; u.targetId = 0; u.morale = shep ? 70 : 50; }
           else u.morale = Math.min(100, u.morale + 20);
         }
-        this.fx.push({ k: 'ring', x: h.x, z: h.z, r: ab.radius, color: 0xffffff, t: 1.4 });
+        this.fx.push({ k: 'ring', x: h.x, z: h.z, r: ab.radius * (shep ? 1.5 : 1), color: 0xffffff, t: 1.4 }); }
         break;
     }
-    this.cds[side][slot] = ab.cd;
+    this.cds[side][slot] = cd;
     this.sounds.push('spell');
     return null;
   }
@@ -341,14 +376,17 @@ export class Battle {
     const l = Math.hypot(dx, dz) || 1;
     const dot = (dx / l) * Math.sin(e.face) + (dz / l) * Math.cos(e.face);
     const routing = e.state === 'rout';
-    const flank = routing ? 0.5 : e.isHero ? 1 : dot < -0.4 ? 0.55 : dot < 0.3 ? 0.78 : 1;
+    const eh = this.heroOf(e.side);
+    const standard = !!eh && active(eh) && hasRelic(eh.hero, 'banner') && Math.hypot(eh.x - e.x, eh.z - e.z) < 45;
+    const flank = routing ? 0.5 : e.isHero || standard ? 1 : dot < -0.4 ? 0.55 : dot < 0.3 ? 0.78 : 1;
+    if (flank < 1 && !routing) { e.flankT = this.time; if (u.side === this.playerSide) this.flanked.add(e.id); }
     let ma = u.ma, wd = u.wd;
     if (u.chargeBuff > 0) { ma += u.charge; wd += u.charge / 3; }
     if (this.time < u.buffUntil) { ma += 12; wd *= 1.15; }
     if (u.kind === 'spear' && e.kind === 'cav') { ma += 14; wd *= 1.3; }
     if (u.kind === 'bow' && !u.isHero) ma -= 6;
     const n = u.isHero ? u.virt : Math.min(u.men, u.files * 2.2) * share;
-    const md = e.md + (e.kind === 'spear' && u.kind === 'cav' ? 12 : 0);
+    const md = e.md + (e.kind === 'spear' && u.kind === 'cav' ? 12 : 0) - (e.ford ? 10 : 0) + (this.time < e.guardUntil ? 10 : 0);
     const hit = clamp(0.35 + (ma - md * flank) / 80, 0.08, 0.92);
     const per = Math.max(1, wd * (1 - e.ar / (e.ar + 80)));
     this.hurt(e, n * 0.06 * hit * per * dt * (0.7 + Math.random() * 0.6), u, flank < 1 ? 1.35 : 1);
@@ -360,7 +398,7 @@ export class Battle {
     const flight = 0.5 + dist / 75;
     const shooters = u.isHero ? 12 : u.men;
     const acc = 0.09 * (t.kind === 'cav' ? 1.3 : 1) * (t.isHero ? 0.25 : 1) * (t.moving ? 0.8 : 1);
-    const cover = this.across(u, t.z) && t.side === 1 ? 0.5 : 1; // defenders behind the wall are sheltered
+    const cover = (this.across(u, t.z) && t.side === 1 ? 0.5 : 1) * (u.side === 1 && this.posternZone(t.x, t.z) ? 1.6 : 1); // sheltered behind the wall; exposed under the postern towers
     const per = Math.max(1, u.rdmg * (1 - t.ar / (t.ar + u.pierce)));
     this.hits.push({ at: this.time + flight, x: t.x, z: t.z, r: 0, side: u.side, dmg: shooters * acc * per * cover * (0.7 + Math.random() * 0.6), target: t, from: u });
     this.sounds.push('volley');
@@ -377,11 +415,11 @@ export class Battle {
     const wz = this.wallZ;
     if (wz !== null && !isBow) {
       const spread = ((u.id * 53) % 21) - 10;
-      if (u.side === 0 && this.gateHp > 0) { u.tx = spread; u.tz = wz + 8; u.hasDest = true; u.targetId = 0; return; }
+      if (u.side === 0 && !this.anyOpen()) { const gt = this.gates[u.gateIdx >= 0 ? u.gateIdx : 0]; u.tx = gt.x + spread * (gt.half / 17); u.tz = wz + 8; u.hasDest = true; u.targetId = 0; return; }
       if (u.side === 1) {
         // hold the breach: only fight what has reached the wall
         const e = this.nearestEnemy(u, 1e9, (x) => x.z > wz - 14);
-        if (e && this.gateHp <= 0) { u.targetId = e.id; u.hasDest = false; }
+        if (e && this.anyOpen()) { u.targetId = e.id; u.hasDest = false; }
         else { u.tx = spread * 2; u.tz = wz + 16 + ((u.id * 7) % 12); u.hasDest = true; u.targetId = 0; }
         return;
       }
@@ -416,7 +454,7 @@ export class Battle {
       const attacker = side === 0;
       const close = this.units.some((e) => e.side !== side && fighting(e) && Math.abs(e.z) < 45);
       const shot = this.units.some((u) => u.side === side && this.time - u.shotAt < 2);
-      if (side === 1 && this.wallZ !== null && this.gateHp > 0) { /* hold the walls */ }
+      if (side === 1 && this.wallZ !== null && !this.anyOpen()) { /* hold the walls */ }
       else if ((attacker && this.time > 2) || close || shot || this.time > 25) this.aiAdvance[side] = true;
     }
     const h = this.heroOf(side);
@@ -445,10 +483,15 @@ export class Battle {
     this.time += dt;
     const us = this.units;
     for (const s of [0, 1]) for (let i = 0; i < 2; i++) this.cds[s][i] = Math.max(0, this.cds[s][i] - dt);
+    for (const h of us) if (h.isHero && active(h) && hasRelic(h.hero, 'charm')) h.hp = Math.min(h.hpPer, h.hp + h.hpPer * 0.006 * dt);
 
     // zones
     this.zones = this.zones.filter((z) => z.until > this.time);
-    for (const u of us) u.slow = 1;
+    for (const u of us) {
+      u.slow = 1;
+      u.ford = !!this.setup.river && Math.abs(u.z) < RIVER_HALF && Math.abs(u.x) > BRIDGE_HALF;
+      if (u.ford && !u.isHero) u.slow = u.kind === 'cav' ? 0.5 : 0.42;
+    }
     for (const z of this.zones) {
       for (const u of us) {
         if (u.side === z.side || !active(u) || Math.hypot(u.x - z.x, u.z - z.z) > z.r + unitRadius(u) * 0.4) continue;
@@ -490,7 +533,7 @@ export class Battle {
         const cd = Math.hypot(a.x - b.x, a.z - b.z);
         const ra = unitRadius(a), rb = unitRadius(b);
         if (cd > ra + rb + 3) continue;
-        if (a.side !== b.side && this.across(a, b.z) && (this.gateHp > 0 || Math.abs(a.x) > this.gateHalf + 12 || Math.abs(b.x) > this.gateHalf + 12)) continue;
+        if (a.side !== b.side && this.across(a, b.z) && !(this.openAt(a.x, 12) && this.openAt(b.x, 12))) continue;
         if (a.side === b.side) {
           if (cd < (ra + rb) * 0.6 && cd > 0.01 && !this.deploying && a.state !== 'fight' && b.state !== 'fight') {
             const p = (6 * dt) / cd;
@@ -523,6 +566,8 @@ export class Battle {
       const dirZ = u.side === 0 ? -1 : 1; // home edge
 
       if (u.state === 'rout') {
+        const hh = this.heroOf(u.side);
+        if (u.rallies < 1 && hh && active(hh) && hasRelic(hh.hero, 'horn') && Math.hypot(hh.x - u.x, hh.z - u.z) < 50) { u.state = 'idle'; u.rallies++; u.morale = 45; u.hasDest = false; u.targetId = 0; this.fx.push({ k: 'ring', x: u.x, z: u.z, r: 14, color: 0xffd45a, t: 0.8 }); continue; }
         u.face += clamp(angDiff(u.face, dirZ > 0 ? 0 : Math.PI), -4 * dt, 4 * dt);
         u.z += dirZ * u.speed * 1.25 * u.slow * dt;
         u.moving = true;
@@ -603,21 +648,29 @@ export class Battle {
       if (target) { gx = target.x; gz = target.z; go = true; }
       else if (u.hasDest) { gx = u.tx; gz = u.tz; go = true; }
       const wz = this.wallZ;
+      u.blocked = false;
       if (go && wz !== null && this.across(u, gz)) {
-        // the only way through a wall is the gate
+        // the only ways through a wall are its gates
         const sgn = u.z < wz ? -1 : 1;
-        const nearGate = Math.hypot(u.x, u.z - (wz + sgn * 9)) < 7 || (Math.abs(u.x) < this.gateHalf - 4 && Math.abs(u.z - wz) < 10);
-        if (this.gateHp > 0) {
+        const oi = this.nearestGate(u.x, true);
+        if (oi < 0) {
           if (u.side === 1) go = false;
-          else if (Math.abs(u.x) < this.gateHalf + 14 && wz - u.z < 13 + unitDepth(u) / 2 && !u.isHero && u.kind !== 'bow') {
-            // battering the gate
-            this.gateHp -= Math.min(u.men, u.files * 2.2) * u.wd * 0.12 * dt * (this.setup.sides[0].buffs?.siege ?? 1);
-            u.state = 'fight'; u.run = 0;
-            if (this.gateHp <= 0) { this.gateHp = 0; this.fx.push({ k: 'ring', x: 0, z: wz, r: 26, color: 0xffb03a, t: 1.2 }); this.sounds.push('boom'); }
-            continue;
-          } else { gx = ((u.id * 53) % 21) - 10; gz = wz + sgn * 7; }
-        } else if (nearGate) { gx = 0; gz = wz - sgn * 12; }
-        else { gx = 0; gz = wz + sgn * 9; }
+          else {
+            const gt = this.gates[u.gateIdx >= 0 ? u.gateIdx : this.nearestGate(u.x)];
+            if (Math.abs(u.x - gt.x) < gt.half + 14 && wz - u.z < 13 + unitDepth(u) / 2 && !u.isHero && u.kind !== 'bow') {
+              // battering the gate
+              gt.hp -= Math.min(u.men, u.files * 2.2) * u.wd * 0.12 * dt * (this.setup.sides[0].buffs?.siege ?? 1);
+              u.state = 'fight'; u.run = 0; u.blocked = true;
+              if (gt.hp <= 0) { gt.hp = 0; this.fx.push({ k: 'ring', x: gt.x, z: wz, r: gt.half + 9, color: 0xffb03a, t: 1.2 }); this.sounds.push('boom'); }
+              continue;
+            }
+            gx = gt.x + (((u.id * 53) % 21) - 10) * (gt.half / 17); gz = wz + sgn * 7; u.blocked = u.kind === 'bow' || u.isHero;
+          }
+        } else {
+          const og = this.gates[oi];
+          const nearGate = Math.hypot(u.x - og.x, u.z - (wz + sgn * 9)) < 7 || (Math.abs(u.x - og.x) < og.half - 4 && Math.abs(u.z - wz) < 10);
+          if (nearGate) { gx = og.x; gz = wz - sgn * 12; } else { gx = og.x; gz = wz + sgn * 9; }
+        }
       }
       if (go) {
         const dx = gx - u.x, dz = gz - u.z;
@@ -631,7 +684,7 @@ export class Battle {
         const stepLen = Math.min(dist, v * dt);
         u.x = clamp(u.x + (dx / dist) * stepLen, -FIELD_W / 2 + 4, FIELD_W / 2 - 4);
         const nz = clamp(u.z + (dz / dist) * stepLen, -FIELD_D / 2 + 4, FIELD_D / 2 - 4);
-        if (wz !== null && (u.z < wz) !== (nz < wz) && (this.gateHp > 0 || Math.abs(u.x) > this.gateHalf - 2)) u.z = wz + (u.z < wz ? -0.5 : 0.5);
+        if (wz !== null && (u.z < wz) !== (nz < wz) && !this.openAt(u.x, -2)) u.z = wz + (u.z < wz ? -0.5 : 0.5);
         else u.z = nz;
         u.state = 'move'; u.moving = true;
         u.run = k === 1 && u.slow > 0.6 ? u.run + dt : 0;
@@ -646,6 +699,15 @@ export class Battle {
   }
 
   /** Write survivors back to the campaign regiments. */
+  /** Drill score out of 100: troops kept alive, and whether you struck an enemy's flank. */
+  drillScore(): { score: number; kept: number; flanks: number } {
+    let start = 0, now = 0;
+    for (const u of this.units) if (u.side === this.playerSide && !u.isHero) { start += u.maxMen; now += u.state === 'dead' || u.state === 'fled' ? 0 : u.men; }
+    const kept = start ? now / start : 0, flanks = this.flanked.size;
+    const won = this.winner === this.playerSide;
+    return { score: Math.round((won ? 20 : 0) + kept * 55 + Math.min(1, flanks / 2) * 25), kept, flanks };
+  }
+
   finish(): { attackerWon: boolean; heroFell: [boolean, boolean]; lost: [number, number] } {
     const w = this.winner ?? 1;
     const lost: [number, number] = [0, 0];

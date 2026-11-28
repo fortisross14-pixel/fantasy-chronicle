@@ -119,12 +119,27 @@ export const BUILDING: Record<string, BuildingDef> = Object.fromEntries(BUILDING
 
 // ---------- Research ----------
 
-export interface TechDef { id: string; name: string; at: string; age: number; cost: Cost; secs: number; desc: string; needs?: string }
+export interface TechDef {
+  id: string; name: string; at: string; age: number; cost: Cost; secs: number; desc: string; needs?: string;
+  /** A founding oath: only this people may take it, and only one of the pair. */
+  race?: RaceId; rival?: string;
+}
 const T = (d: TechDef) => d;
 export const TECHS: TechDef[] = [
   T({ id: 'age2', name: 'Advance to Township', at: 'townhall', age: 1, cost: { food: 350, wood: 300 }, secs: 45, desc: 'Unlocks mills, mines, forges, markets, temples, archers.' }),
   T({ id: 'age3', name: 'Advance to Kingdom', at: 'townhall', age: 2, cost: { food: 500, wood: 400, stone: 300, gold: 250 }, secs: 50, desc: 'Unlocks cavalry, war-beasts, runesmiths, mage towers.' }),
   T({ id: 'age4', name: 'Advance to Empire', at: 'townhall', age: 3, cost: { food: 900, stone: 600, iron: 300, gold: 600 }, secs: 60, desc: 'Unlocks the citadel, academy, grand temple and monument.' }),
+  // founding oaths: one choice of two for each people, taken in the first age
+  T({ id: 'grainstores', name: 'Oath of the Granary', at: 'townhall', age: 1, cost: { wood: 60, food: 40 }, secs: 20, race: 'human', rival: 'roadforts', desc: 'People eat 15% less, and the Township costs a quarter less food.' }),
+  T({ id: 'roadforts', name: 'Oath of the Road', at: 'townhall', age: 1, cost: { wood: 60, stone: 30 }, secs: 20, race: 'human', rival: 'grainstores', desc: 'Watchtowers cost half. Every town you take keeps two extra militia.' }),
+  T({ id: 'swiftoath', name: 'Oath of Swiftness', at: 'townhall', age: 1, cost: { wood: 50, food: 50 }, secs: 20, race: 'elf', rival: 'sacredgrove', desc: 'Your heroes gain 2 arcana and their abilities recover a quarter faster.' }),
+  T({ id: 'sacredgrove', name: 'Oath of the Grove', at: 'townhall', age: 1, cost: { wood: 70 }, secs: 20, race: 'elf', rival: 'swiftoath', desc: 'Elves settle more readily, and an elf regiment needs only 18 elves.' }),
+  T({ id: 'warband', name: 'Oath of the Warband', at: 'townhall', age: 1, cost: { food: 80 }, secs: 20, race: 'orc', rival: 'ironworks', desc: 'Orc regiments cost 30% less to raise, but half again as much upkeep.' }),
+  T({ id: 'ironworks', name: 'Oath of Iron', at: 'townhall', age: 1, cost: { wood: 70, stone: 20 }, secs: 20, race: 'orc', rival: 'warband', desc: 'Mines and smelters open in the first age. Workshops yield 15% more.' }),
+  T({ id: 'deepdelving', name: 'Oath of the Deep', at: 'townhall', age: 1, cost: { wood: 70 }, secs: 20, race: 'dwarf', rival: 'shieldoath', desc: 'Quarries and mines yield a quarter more.' }),
+  T({ id: 'shieldoath', name: 'Oath of the Shield', at: 'townhall', age: 1, cost: { food: 60, stone: 20 }, secs: 20, race: 'dwarf', rival: 'deepdelving', desc: 'Infantry defend 6 points better.' }),
+  T({ id: 'lootrights', name: 'Oath of Plunder', at: 'townhall', age: 1, cost: { food: 50 }, secs: 20, race: 'goblin', rival: 'swarmoath', desc: 'Gold plundered after battles is doubled.' }),
+  T({ id: 'swarmoath', name: 'Oath of the Swarm', at: 'townhall', age: 1, cost: { food: 70 }, secs: 20, race: 'goblin', rival: 'lootrights', desc: 'You may keep one more regiment.' }),
   T({ id: 'timber', name: 'Timber Homes', at: 'townhall', age: 2, cost: { wood: 150, gold: 60 }, secs: 30, desc: 'Every home holds half again as many people.' }),
   T({ id: 'stonehomes', name: 'Stone Homes', at: 'townhall', age: 3, cost: { stone: 250, gold: 120 }, secs: 35, desc: 'Homes hold twice their first size.', needs: 'timber' }),
   T({ id: 'barrows', name: 'Wheelbarrows', at: 'townhall', age: 2, cost: { wood: 100, food: 100 }, secs: 25, desc: 'Workers do 15% more.' }),
@@ -233,6 +248,20 @@ export const RARITIES = [
   { name: 'Common', color: '#c9d3df', bonus: 0 }, { name: 'Rare', color: '#58a6ff', bonus: 2 },
   { name: 'Epic', color: '#c98aff', bonus: 4 }, { name: 'Legendary', color: '#ffb84a', bonus: 7 },
 ];
+/** Hero level-3 specialisations: each changes how one ability plays. */
+export const FORKS: Record<HeroClass, [{ name: string; desc: string }, { name: string; desc: string }]> = {
+  warlord: [{ name: 'Rampage', desc: 'Cleave recovers in 15 seconds instead of 25.' }, { name: 'Banner Lord', desc: 'War Cry reaches 60% further and lasts twice as long.' }],
+  archmage: [{ name: 'Far Sight', desc: 'Spells reach half again as far.' }, { name: 'Deep Frost', desc: 'Blizzard and Fireball cover 40% more ground.' }],
+  paladin: [{ name: 'Shepherd', desc: 'Rally reaches 50% further, and rallied troops return steadier.' }, { name: 'Bulwark', desc: 'Mend also hardens the healed troops for 15 seconds.' }],
+  ranger: [{ name: 'Eagle Eye', desc: 'Arrow Storm reaches 40% further and hits a fifth harder.' }, { name: 'Trapper', desc: 'Snare lasts twice as long and holds tighter.' }],
+};
+/** Relics change one interaction rather than adding stats. Offered as a choice of two. */
+export const RELICS: Record<string, { name: string; desc: string }> = {
+  horn: { name: "Warden's Horn", desc: 'Troops that break near your hero rally at once, the first time.' },
+  charm: { name: 'Bonechain Charm', desc: 'Your hero is never wounded after a battle and slowly heals while fighting.' },
+  banner: { name: 'Standard of the Ford', desc: 'Regiments near your hero cannot be flanked.' },
+  lantern: { name: 'Pathfinder Lantern', desc: 'Your armies march a third faster on the world map.' },
+};
 export const HERO_NAMES = ['Aldric', 'Seraphine', 'Thorgrim', 'Lyanna', 'Garruk', 'Isolde', 'Brann', 'Maelis', 'Korvath', 'Elowen', 'Durgan', 'Sylas', 'Ysolde', 'Ragnar', 'Nimue', 'Hakon', 'Vexa', 'Torin'];
 export const ITEM_PREFIX = ['Ember', 'Frost', 'Storm', 'Dawn', 'Shadow', 'Iron', 'Moon', 'Blood', 'Star', 'Thorn'];
 export const ITEM_NOUN = { weapon: ['Blade', 'Hammer', 'Staff', 'Bow', 'Axe', 'Spear'], armor: ['Plate', 'Mantle', 'Aegis', 'Hauberk', 'Cloak'], trinket: ['Ring', 'Amulet', 'Horn', 'Banner', 'Crown'] } as const;
@@ -244,6 +273,8 @@ export interface CityDef {
   id: string; name: string; x: number; y: number; biome: Biome; bias: Record<RaceId, number>; owner: string;
   /** What a captured city sends home each minute. */
   tribute: Cost;
+  /** A river runs past it: field battles here have a bridge and a ford. */
+  river?: boolean;
 }
 const bias = (human: number, elf: number, dwarf: number, orc: number, goblin: number): Record<RaceId, number> => ({ human, elf, dwarf, orc, goblin });
 
@@ -258,8 +289,8 @@ export const CITIES: CityDef[] = [
   { id: 'silvermere', name: 'Silvermere', x: 230, y: 170, biome: 'forest', bias: bias(0.9, 1.5, 0.6, 0.5, 0.7), owner: 'concord', tribute: { lore: 10, wood: 8 } },
   { id: 'karakdurn', name: 'Karak Durn', x: 1130, y: 190, biome: 'mountain', bias: bias(0.9, 0.5, 1.5, 0.8, 1.0), owner: 'hold', tribute: { iron: 8, gold: 8 } },
   { id: 'sunport', name: 'Sunport', x: 640, y: 810, biome: 'coast', bias: bias(1.3, 1.0, 0.9, 0.8, 1.2), owner: 'neutral', tribute: { gold: 16 } },
-  { id: 'mirefen', name: 'Mirefen', x: 980, y: 790, biome: 'swamp', bias: bias(0.8, 0.7, 0.7, 1.1, 1.5), owner: 'neutral', tribute: { food: 10, wood: 6 } },
-  { id: 'ashford', name: 'Ashford', x: 730, y: 540, biome: 'plains', bias: bias(1.2, 1.0, 1.0, 1.0, 1.0), owner: 'neutral', tribute: { food: 12, gold: 8 } },
+  { id: 'mirefen', name: 'Mirefen', x: 980, y: 790, biome: 'swamp', bias: bias(0.8, 0.7, 0.7, 1.1, 1.5), owner: 'neutral', tribute: { food: 10, wood: 6 }, river: true },
+  { id: 'ashford', name: 'Ashford', x: 730, y: 540, biome: 'plains', bias: bias(1.2, 1.0, 1.0, 1.0, 1.0), owner: 'neutral', tribute: { food: 12, gold: 8 }, river: true },
   { id: 'wolfden', name: 'Wolfden', x: 1060, y: 480, biome: 'badlands', bias: bias(0.8, 0.6, 0.9, 1.4, 1.1), owner: 'neutral', tribute: { food: 8, arms: 3 } },
   { id: 'frostwatch', name: 'Frostwatch', x: 610, y: 140, biome: 'snow', bias: bias(1.1, 0.8, 1.3, 0.9, 0.7), owner: 'neutral', tribute: { stone: 8, iron: 4 } },
   { id: 'thornwood', name: 'Thornwood', x: 180, y: 560, biome: 'forest', bias: bias(0.9, 1.3, 0.7, 0.9, 1.0), owner: 'neutral', tribute: { wood: 16 } },
@@ -292,6 +323,12 @@ export const FACTIONS: FactionDef[] = [
   { id: 'concord', name: 'Silverleaf Concord', color: '#3fa873', units: ['rangers', 'bladedancers', 'rangers', 'spearmen'], heroClass: 'archmage', heroName: 'Aelindra' },
   { id: 'hold', name: 'Deepforge Hold', color: '#d98a2b', units: ['ironbreakers', 'thunderers', 'ironbreakers', 'footmen'], heroClass: 'paladin', heroName: 'Thane Borin' },
 ];
+/** How each rival nation tends to fight, shown in diplomacy and used by its army. */
+export const HABITS: Record<string, { text: string; edge: number; town: boolean; player: boolean }> = {
+  horde: { text: 'Presses the weakest town it can reach, yours included', edge: 1.35, town: true, player: true },
+  concord: { text: 'Takes free towns first; turns on you only when you outgrow it', edge: 1.5, town: true, player: false },
+  hold: { text: 'Holds its passes and strikes back when your army is away', edge: 1.9, town: false, player: false },
+};
 export const FACTION: Record<string, FactionDef> = Object.fromEntries(FACTIONS.map((f) => [f.id, f]));
 
 export function ownerColor(owner: string): string {
@@ -334,6 +371,10 @@ export interface MapDef {
   lairs: number; raidFirst: number; raidEvery: number; raidGrow: number;
   /** Minutes for the time bonus, and how much legacy a win is worth. */
   par: number; mult: number;
+  /** A distinct optional goal for this map, with its reward in legacy. */
+  bonus: { id: string; name: string; text: string; xp: number };
+  /** In a team game, the game is lost if your ally is destroyed. */
+  keepAlly?: boolean;
 }
 
 const WEST = ['highmoor', 'greenhollow', 'thornwood', 'saltcliff', 'frostwatch', 'silvermere'];
@@ -342,11 +383,11 @@ const NORTH = ['stonegate', 'frostwatch', 'ashford', 'wolfden', 'dunmarch', 'kar
 const ALL = CITIES.map((c) => c.id);
 
 export const MAPS: MapDef[] = [
-  { id: 'duel_horde', name: 'The Red Marches', kind: '1 v 1', brief: 'You against the Ironfang Horde. Four free towns lie between you.', wins: 0, home: 'highmoor', cities: MID, enemies: ['horde'], allies: [], lairs: 1, raidFirst: 480, raidEvery: 320, raidGrow: 0.8, par: 40, mult: 1 },
-  { id: 'duel_concord', name: 'The Greenwood', kind: '1 v 1', brief: 'You against the Silverleaf Concord, through deep forest.', wins: 0, home: 'highmoor', cities: WEST, enemies: ['concord'], allies: [], lairs: 1, raidFirst: 480, raidEvery: 320, raidGrow: 0.8, par: 40, mult: 1 },
-  { id: 'duel_hold', name: 'The High Passes', kind: '1 v 1', brief: 'You against Deepforge Hold, in the mountains.', wins: 0, home: 'stonegate', cities: NORTH, enemies: ['hold'], allies: [], lairs: 1, raidFirst: 480, raidEvery: 320, raidGrow: 0.8, par: 40, mult: 1 },
-  { id: 'ffa3', name: 'Three Crowns', kind: '3 all against all', brief: 'Horde and Concord each want the west, and so do you.', wins: 2, home: 'highmoor', cities: [...new Set([...WEST, ...MID])], enemies: ['horde', 'concord'], allies: [], lairs: 2, raidFirst: 450, raidEvery: 300, raidGrow: 1, par: 48, mult: 1.5 },
-  { id: 'team2', name: 'Sworn Allies', kind: '2 v 2', brief: 'You and the Silverleaf Concord against the Horde and the Hold.', wins: 4, home: 'highmoor', cities: ALL, enemies: ['horde', 'hold'], allies: ['concord'], lairs: 2, raidFirst: 450, raidEvery: 300, raidGrow: 1, par: 50, mult: 1.7 },
-  { id: 'ffa4', name: 'War of Four Banners', kind: '4 all against all', brief: 'The whole continent, three rival nations, no friends unless you make them.', wins: 6, home: 'highmoor', cities: ALL, enemies: ['horde', 'concord', 'hold'], allies: [], lairs: 3, raidFirst: 420, raidEvery: 300, raidGrow: 1.1, par: 55, mult: 2 },
+  { id: 'duel_horde', name: 'The Red Marches', kind: '1 v 1', brief: 'You against the Ironfang Horde. Four free towns lie between you.', wins: 0, home: 'highmoor', cities: MID, enemies: ['horde'], allies: [], lairs: 1, raidFirst: 480, raidEvery: 320, raidGrow: 0.8, bonus: { id: 'toll', name: "Ashford's Toll", text: 'Hold Ashford before minute 15', xp: 70 }, par: 40, mult: 1 },
+  { id: 'duel_concord', name: 'The Greenwood', kind: '1 v 1', brief: 'You against the Silverleaf Concord, through deep forest.', wins: 0, home: 'highmoor', cities: WEST, enemies: ['concord'], allies: [], lairs: 1, raidFirst: 480, raidEvery: 320, raidGrow: 0.8, bonus: { id: 'clear', name: 'Clear the Greenwood', text: 'Burn the raider lair before the third raid', xp: 70 }, par: 40, mult: 1 },
+  { id: 'duel_hold', name: 'The High Passes', kind: '1 v 1', brief: 'You against Deepforge Hold, in the mountains.', wins: 0, home: 'stonegate', cities: NORTH, enemies: ['hold'], allies: [], lairs: 1, raidFirst: 480, raidEvery: 320, raidGrow: 0.8, bonus: { id: 'unbroken', name: 'Unbroken Walls', text: 'Never lose a raid', xp: 70 }, par: 40, mult: 1 },
+  { id: 'ffa3', name: 'Three Crowns', kind: '3 all against all', brief: 'Horde and Concord each want the west, and so do you.', wins: 2, home: 'highmoor', cities: [...new Set([...WEST, ...MID])], enemies: ['horde', 'concord'], allies: [], lairs: 2, raidFirst: 450, raidEvery: 300, raidGrow: 1, bonus: { id: 'kingmaker', name: 'Kingmaker', text: 'Sign a trade pact with one rival, then break the other first', xp: 90 }, par: 48, mult: 1.5 },
+  { id: 'team2', name: 'Sworn Allies', kind: '2 v 2', brief: 'You and the Silverleaf Concord against the Horde and the Hold. If the Concord falls, so do you.', wins: 4, home: 'highmoor', cities: ALL, enemies: ['horde', 'hold'], allies: ['concord'], lairs: 2, raidFirst: 450, raidEvery: 300, raidGrow: 1, keepAlly: true, bonus: { id: 'shield', name: 'Shield of the Concord', text: 'Win while your ally still holds its capital', xp: 110 }, par: 50, mult: 1.7 },
+  { id: 'ffa4', name: 'War of Four Banners', kind: '4 all against all', brief: 'The whole continent, three rival nations, no friends unless you make them.', wins: 6, home: 'highmoor', cities: ALL, enemies: ['horde', 'concord', 'hold'], allies: [], lairs: 3, raidFirst: 420, raidEvery: 300, raidGrow: 1.1, bonus: { id: 'monument', name: 'Wonder of the Age', text: 'Raise the Great Monument', xp: 130 }, par: 55, mult: 2 },
 ];
 export const MAP: Record<string, MapDef> = Object.fromEntries(MAPS.map((m) => [m.id, m]));

@@ -1,16 +1,22 @@
-// Offline support: always try the network first so updates arrive, fall back to the last copy when offline.
-const CACHE = 'citadels-legions-v1';
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+// Offline support. On install the whole game (page, scripts, styles, icons) is stored, so it works
+// offline after the first visit. While online, every request still goes to the network first so
+// updates arrive; the stored copy is only used when the network fails.
+const CACHE = 'citadels-legions-v2';
+const FILES = self.__PRECACHE || [];
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', ...FILES])).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
     fetch(e.request)
       .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy));
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
         return res;
       })
-      .catch(() => caches.match(e.request).then((hit) => hit || caches.match('./'))),
+      .catch(() => caches.match(e.request, { ignoreSearch: true, ignoreVary: true }).then((hit) => hit || (e.request.mode === 'navigate' ? caches.match('./', { ignoreVary: true }) : undefined))),
   );
 });
