@@ -365,3 +365,4 @@ button.mini { min-height: 30px; width: 30px; padding: 0; flex: none; }
 
 .found { display: flex; flex-direction: column; gap: 4px; }
 .found button { justify-content: flex-start; text-align: left; }
+.trade { display: grid; grid-template-columns: 1fr; gap: 6px; } .trade button { justify-content: flex-start; gap: 8px; min-height: 42px; }

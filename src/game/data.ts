@@ -28,6 +28,9 @@ export const RES_META: Record<Res, { name: string; glyph: string }> = {
 export type Cost = Partial<Record<Res, number>>;
 
 export const AGES = ['', 'Settlement', 'Township', 'Kingdom', 'Empire'];
+/** Gold buys 50 of a resource at the town hall or a market: a way out when one runs short. The price climbs with each purchase and eases back over time. */
+export const TRADE_LOT = 50;
+export const TRADE_PRICE: Partial<Record<Res, number>> = { wood: 40, food: 30, stone: 50 };
 /** Regiments each military building can quarter. Regiments are people: raising one takes its soldiers from your homes. */
 export const QUARTERS: Record<string, number> = { barracks: 3, range: 2, stables: 2, warpens: 1, citadel: 2 };
 /** A house grows in steps as services reach it: base, then half again, then double. */
@@ -74,14 +77,14 @@ export const BUILDINGS: BuildingDef[] = [
   B({ id: 'bakery', name: 'Bakery', glyph: '🥖', cat: 'food', age: 3, w: 5, h: 5, cost: { wood: 80, stone: 60 }, jobs: 6, desc: 'Bakes the flour of one mill: +50% more food from its farms.' }),
 
   // industry
-  B({ id: 'lumber', name: 'Lumber Camp', glyph: '🪓', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 40 }, jobs: 10, out: { wood: 18 }, desc: '+18 wood a minute.' }),
+  B({ id: 'lumber', name: 'Lumber Camp', glyph: '🪓', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 35 }, jobs: 10, out: { wood: 24 }, desc: '+24 wood a minute.' }),
   B({ id: 'quarry', name: 'Quarry', glyph: '🪨', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 55 }, jobs: 10, out: { stone: 13 }, appeal: { dwarf: 0.1 }, radius: 8, desc: '+13 stone a minute.' }),
   B({ id: 'mine', name: 'Mine', glyph: '⛏️', cat: 'industry', age: 2, w: 6, h: 6, cost: { wood: 90, stone: 30 }, jobs: 12, out: { ore: 12 }, appeal: { dwarf: 0.2, goblin: 0.1, elf: -0.2 }, radius: 8, desc: '+12 ore a minute. Ore must be smelted.' }),
   B({ id: 'smelter', name: 'Smelter', glyph: '🔥', cat: 'industry', age: 2, w: 5, h: 6, cost: { wood: 70, stone: 50 }, jobs: 8, uses: { ore: 12 }, out: { iron: 12 }, appeal: { elf: -0.15 }, radius: 7, desc: 'Turns 12 ore into 12 iron a minute.' }),
   B({ id: 'forge', name: 'Forge', glyph: '⚒️', cat: 'industry', age: 2, w: 6, h: 6, cost: { wood: 80, stone: 60 }, jobs: 8, uses: { iron: 8 }, out: { arms: 8 }, appeal: { dwarf: 0.25, elf: -0.1 }, radius: 8, desc: 'Turns 8 iron into 8 arms a minute. Troops need arms.' }),
 
   // town
-  B({ id: 'townhall', name: 'Town Hall', glyph: '🏰', cat: 'civic', age: 1, w: 8, h: 8, cost: {}, jobs: 0, out: { gold: 8 }, max: 1, appeal: { human: 0.1, elf: 0.1, dwarf: 0.1, orc: 0.1, goblin: 0.1 }, radius: 12, desc: 'The heart of your city. Advance to the next age here.' }),
+  B({ id: 'townhall', name: 'Town Hall', glyph: '🏰', cat: 'civic', age: 1, w: 8, h: 8, cost: {}, jobs: 0, out: { gold: 8, wood: 6, food: 4 }, max: 1, appeal: { human: 0.1, elf: 0.1, dwarf: 0.1, orc: 0.1, goblin: 0.1 }, radius: 12, desc: 'The heart of your city. Advance to the next age here.' }),
   B({ id: 'well', name: 'Well', glyph: '⛲', cat: 'civic', age: 1, w: 3, h: 3, cost: { stone: 20 }, jobs: 0, appeal: { human: 0.15, elf: 0.1, dwarf: 0.1, orc: 0.1, goblin: 0.1 }, radius: 8, desc: 'Every race likes fresh water close by.' }),
   B({ id: 'tavern', name: 'Tavern', glyph: '🍺', cat: 'civic', age: 1, w: 6, h: 6, cost: { wood: 60 }, jobs: 6, out: { gold: 5 }, appeal: { human: 0.25, dwarf: 0.3, orc: 0.2, goblin: 0.15 }, radius: 10, desc: 'Humans, dwarves and orcs love it. Heroes for hire.' }),
   B({ id: 'grove', name: 'Moon Grove', glyph: '🌙', cat: 'civic', age: 1, w: 6, h: 6, cost: { wood: 50 }, jobs: 0, appeal: { elf: 0.4, human: 0.1, goblin: -0.1 }, radius: 10, desc: 'Elves will not settle without one.' }),
@@ -128,7 +131,7 @@ export interface TechDef {
 }
 const T = (d: TechDef) => d;
 export const TECHS: TechDef[] = [
-  T({ id: 'age2', name: 'Advance to Township', at: 'townhall', age: 1, cost: { food: 350, wood: 300 }, secs: 45, desc: 'Unlocks mills, mines, forges, markets, temples, archers.' }),
+  T({ id: 'age2', name: 'Advance to Township', at: 'townhall', age: 1, cost: { food: 300, wood: 250 }, secs: 45, desc: 'Unlocks mills, mines, forges, markets, temples, archers.' }),
   T({ id: 'age3', name: 'Advance to Kingdom', at: 'townhall', age: 2, cost: { food: 500, wood: 400, stone: 300, gold: 250 }, secs: 50, desc: 'Unlocks cavalry, war-beasts, runesmiths, mage towers.' }),
   T({ id: 'age4', name: 'Advance to Empire', at: 'townhall', age: 3, cost: { food: 900, stone: 600, iron: 300, gold: 600 }, secs: 60, desc: 'Unlocks the citadel, academy, grand temple and monument.' }),
   // founding oaths: one choice of two for each people, taken in the first age

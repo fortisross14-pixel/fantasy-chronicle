@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { CityScene, type Ghost } from '../city/city3d';
 import {
-  AGES, ARMOUR_TIERS, BUILDING, QUARTERS, TIER_NAMES, BUILDINGS, CATS, CITY_DEF, GATE, GRID_H, GRID_W, HERO_CLASSES, MAX_REGS, RACES, RACE_IDS, FORKS, RARITIES, TECH, TECHS, UNIT, UNITS, WEAPON_TIERS,
+  AGES, ARMOUR_TIERS, BUILDING, QUARTERS, TIER_NAMES, TRADE_LOT, TRADE_PRICE, BUILDINGS, CATS, CITY_DEF, GATE, GRID_H, GRID_W, HERO_CLASSES, MAX_REGS, RACES, RACE_IDS, FORKS, RARITIES, TECH, TECHS, UNIT, UNITS, WEAPON_TIERS,
   type BuildingCat, type HeroClass, type RaceId,
 } from '../game/data';
 import {
-  HERO_COST, TAX_NAMES, crews, sites, buildSecs, houseTier, trainBlock, startTraining, cancelTraining, trainKey, trainSecs, trainedAt, drillYards, allRegs, spare, researching, training, armiesAt, armyCap, bldOf, canRecruit, costText, countOf, demolish, disband, equip, equipBlock, equipItem, has, heroStat, hireHero,
+  HERO_COST, TAX_NAMES, crews, sites, buyGoods, tradePrice, buildSecs, houseTier, trainBlock, startTraining, cancelTraining, trainKey, trainSecs, trainedAt, drillYards, allRegs, spare, researching, training, armiesAt, armyCap, bldOf, canRecruit, costText, countOf, demolish, disband, equip, equipBlock, equipItem, has, heroStat, hireHero,
   houseAppeal, houseCap, links, mark, place, placeBlock, moveBlock, moveBuilding, playerRegs, racePop, recruit, recruitCost, refill, refillCost, regLevel, researchBlock, spendPoint,
   startResearch, stats, tierCost, transfer, buildCost, techCost, foodLinks, MILL_REACH, supplyPer, pickFork, forkOf,
   type Army, type Game, type Regiment,
@@ -228,6 +228,17 @@ export function CityView({ g }: { g: Game }) {
                   const t = houseTier(houseAppeal(g, selB, links(g.town).ok).near);
                   return <span className="dim"><b>{TIER_NAMES[t.tier - 1]}</b>{t.wants.length ? ` · grows with a ${t.wants.join(' and a ')} nearby` : ' · fully grown'}</span>;
                 })()}
+                {!selB.left && (selB.def === 'townhall' || selB.def === 'market') && (
+                  <div className="sub">
+                    <span className="eyebrow">Merchants · buy {TRADE_LOT} for gold</span>
+                    <div className="trade">
+                      {(Object.keys(TRADE_PRICE) as (keyof typeof TRADE_PRICE)[]).map((r) => (
+                        <button key={r} disabled={g.res.gold < tradePrice(g, r)} onClick={() => run((gg) => buyGoods(gg, r))}><Icon n={r} size={18} />{TRADE_LOT} {r} · {tradePrice(g, r)} gold</button>
+                      ))}
+                    </div>
+                    <span className="dim">Prices rise with each purchase and ease back over a few minutes.</span>
+                  </div>
+                )}
                 {!selB.left && QUARTERS[selB.def] !== undefined && selB.def !== 'citadel' && <TrainPanel g={g} place="home" bldId={selB.id} def={selB.def} run={run} />}
                 {!selB.left && g.labs[selB.def] && <div className="sub"><span className="eyebrow">Researching {TECH[g.labs[selB.def].id].name}</span><div className="meter"><u style={{ width: `${(1 - g.labs[selB.def].left / g.labs[selB.def].total) * 100}%`, background: '#d8ad61' }} /></div><span className="dim">{Math.ceil(g.labs[selB.def].left)} s left</span></div>}
                 {(selB.def === 'mill' || selB.def === 'bakery') && <p className="dim">Serves {foodLinks(g, links(g.town).ok).byMill.get(selB.id)?.length ?? 0} of up to 3 {selB.def === 'mill' ? 'farms' : 'milled farms'} within {MILL_REACH} tiles (lit green).</p>}

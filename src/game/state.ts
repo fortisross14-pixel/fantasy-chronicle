@@ -1,7 +1,7 @@
 // Game state and rules: one city on a fine grid, resource chains, ages and research,
 // savage raids on a timer, rival nations, tributary cities and mission goals.
 import { adjacency } from './geo';
-import { FOUND, HOUSE_TIERS, LANDS, PROV_SIZE, QUARTERS, type ProvKind, type ProvSize, type SiteKind } from './data';
+import { TRADE_LOT, TRADE_PRICE, FOUND, HOUSE_TIERS, LANDS, PROV_SIZE, QUARTERS, type ProvKind, type ProvSize, type SiteKind } from './data';
 import {
  BUILDING, BUILDINGS, CITIES, CITY_DEF, FACTION, FACTIONS, GATE, GRID_H, GRID_W, HERO_CLASSES, HERO_NAMES, ITEM_NOUN, ITEM_PREFIX,
   FORKS, FOUND_COST, HABITS, LAIRS, MAP, MAX_REGS, POST_DEFS, POST_H, POST_W, RELICS, SETTLERS, SITES, SITE_KIND, SUBURB_TAX, GATHER_KIND, isSite, RACES, RACE_IDS, RAID_UNITS, RARITIES, RES, TECH, TIER_COST, TIER_TECH, UNIT, UNITS, ownerName,
@@ -413,8 +413,10 @@ export function stats(g: Game): Stats {
   s.milled = fl.milled.size;
   s.baked = fl.baked.size;
   const farmFood = 9 * e * (s.farms + s.milled + s.baked) * (has(g, 'plough') ? 1.25 : 1);
-  net.food = (farmFood + out('hunter', 'food')) * green;
-  net.wood = out('lumber', 'wood') * (has(g, 'axes') ? 1.25 : 1) + out('scrapyard', 'wood');
+  // townsfolk around the town hall always gather a little wood and food, so a city is never stuck
+  const hall = (n.townhall ?? 0) > 0 ? 1 : 0;
+  net.food = (farmFood + out('hunter', 'food')) * green + hall * (BUILDING.townhall.out?.food ?? 0);
+  net.wood = out('lumber', 'wood') * (has(g, 'axes') ? 1.25 : 1) + out('scrapyard', 'wood') + hall * (BUILDING.townhall.out?.wood ?? 0);
   net.stone = out('quarry', 'stone') * (has(g, 'masonry') ? 1.25 : 1) * earth;
   const oreIn = out('mine', 'ore') * (has(g, 'shafts') ? 1.25 : 1) * earth;
   const smelt = (n.smelter ?? 0) * 12 * effOf('smelter') * (has(g, 'bellows') ? 1.25 : 1);
@@ -490,6 +492,24 @@ export function racePop(g: Game, race: RaceId | null): number {
 
 // ---------- research ----------
 
+/** What 50 of a resource costs now: each purchase in the last few minutes adds a fifth. */
+export function tradePrice(g: Game, r: Res): number {
+  const base = TRADE_PRICE[r] ?? 0, recent = g.done[`buy_${r}`] ?? 0;
+  return Math.round(base * (1 + 0.2 * recent));
+}
+export function buyGoods(g: Game, r: Res): string | null {
+  const price = tradePrice(g, r);
+  if (!price) return 'Not for sale';
+  if (g.res.gold < price) return 'Not enough gold';
+  g.res.gold -= price; g.res[r] += TRADE_LOT;
+  g.done[`buy_${r}`] = (g.done[`buy_${r}`] ?? 0) + 1;
+  return null;
+}
+/** Prices ease back a step every two minutes. */
+function tradeTick(g: Game) {
+  if (g.day % 30) return;
+  for (const r of Object.keys(TRADE_PRICE)) if (g.done[`buy_${r}`]) g.done[`buy_${r}`]--;
+}
 export function researchBlock(g: Game, id: string): string | null {
   const t = TECH[id];
   if (has(g, id)) return 'Done';
@@ -1296,6 +1316,7 @@ export function advice(g: Game): { title: string; hint: string } {
   if (g.raid.next - g.t < 60 && playerRegs(g).length < 2) return { title: 'Raiders are close', hint: 'Recruit troops or build watchtowers now.' };
   if (g.hungry || s.net.food < 0) return { title: 'Grow more food', hint: s.farms > s.milled && g.age >= 2 ? 'A Windmill doubles your farms.' : 'Build farms beside a road.' };
   if (s.unlinked) return { title: 'Buildings without a road', hint: 'Red buildings touch no road and do nothing.' };
+  if (!countOf(g.town, 'lumber') && !sites(g).some((b) => b.def === 'lumber')) return { title: 'Wood comes from lumber camps', hint: g.res.wood >= 35 ? 'Build a Lumber Camp (Industry) beside a road.' : 'Low on wood: buy some with gold at the Town Hall, then build a Lumber Camp.' };
   if (s.eff < 0.9) return { title: 'Not enough workers', hint: `${Math.round(s.workers)} workers for ${s.jobs} jobs. Build homes.` };
   if (s.net.gold < 0) return { title: 'You are losing gold', hint: 'Raise taxes, build a market, or disband a regiment.' };
   if (s.net.wood < 12) return { title: 'Wood is short', hint: 'Build another Lumber Camp.' };
@@ -1763,6 +1784,7 @@ export function armyPos(a: Army): { x: number; y: number } {
 function dayTick(g: Game) {
   g.day++;
   economyTick(g);
+  tradeTick(g);
   for (const a of g.armies) if (a.hero.wounded > 0) a.hero.wounded--;
   // regiments resting in a friendly town fill their ranks again, fastest at home
   // your own regiments fill up with new recruits from your homes; with no one to spare they stay thin

@@ -186,12 +186,16 @@ Rates are per minute at full staffing.
 | Start | 400 wood, 280 food, 150 gold, 80 stone; six homes (about 115 people), a Town Hall, a Barracks, two regiments and militia (110 soldiers) |
 | Homes | 20–32 people each at the first tier (humans 24), ×1.5 and ×2 at the next tiers; +25% each with Timber Homes and Stone Homes |
 | Jobs | Workshops employ 6–20; 60% of people work |
-| Lumber Camp / Quarry / Mine | 18 wood / 13 stone / 12 ore |
+| Town Hall | 8 gold, 6 wood and 4 food a minute: townsfolk always gather a little, so a city is never stuck |
+| Lumber Camp / Quarry / Mine | 24 wood (costs 35 wood) / 13 stone / 12 ore |
+| Merchants | At the Town Hall or a Market, gold buys 50 wood (40), food (30) or stone (50); each purchase raises that price by a fifth, easing back every two minutes |
 | Farm | 9 food, 18 milled, 27 baked |
 | Smelter / Forge | 12 ore → 12 iron / 8 iron → 8 arms |
 | People eat | about 3.25 food per 100 people; soldiers 5 per 100 |
 | Tax | about 7.5 gold per 100 people at fair tax |
-| Age costs | Township 350 food + 300 wood (120 people) · Kingdom 500 food, 400 wood, 300 stone, 250 gold (280 people) · Empire 900 food, 600 stone, 300 iron, 600 gold (500 people) |
+| Age costs | Township 300 food + 250 wood (120 people) · Kingdom 500 food, 400 wood, 300 stone, 250 gold (280 people) · Empire 900 food, 600 stone, 300 iron, 600 gold (500 people) |
+
+**Early game.** Wood stays the bottleneck, but no opening dead-ends. An automated lumber-first opening reaches the Township in 5–7 minutes with every people. A houses-first opening that spends all its wood recovers through the Town Hall's trickle and reaches it at about 11 minutes, even without buying.
 
 **How this was checked.** A simple automated player was run through several missions to catch dead ends and crashes; it finishes the first mission in about 14 minutes. It plays badly, so the later-game pacing still needs a human to judge. Every map was also run for twenty minutes with an idle player, and a full conquest of the first map was forced through to confirm the two-stage assault, the win and the legacy award.
 
