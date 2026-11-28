@@ -11,12 +11,13 @@ Made for tablets (landscape) and laptops. Not for phones. It can be installed to
 
 ## How to play
 
-1. Pick a save slot, a mission, a people, a land and a hero.
+1. Pick a save slot, a people, a map and a hero. You start with one people and the 1 v 1 maps; winning opens the rest.
 2. **City**: lay roads from the gate, build homes, then wood, food and stone. Tap once to see where a building will stand, tap again to build. Keep an eye on workers in the People tab.
 3. **Research**: tap the Town Hall to advance to the next age; other buildings teach their own improvements. The Research tab lists everything.
 4. **Raids**: the skull timer in the top bar counts down to the next raid. Build watchtowers, walls and troops. Burn the lair on the World map to stop them.
-5. **World**: march on neighbouring cities for tribute, or trade with other nations through Diplomacy.
+5. **World**: take free towns for tribute and break every rival nation to win. A nation's army fights you in the field first; its guards then hold the walls. Worn regiments refill while resting in a town you hold.
 6. **Battle**: place your regiments, then begin. Tap a regiment, then ground or an enemy.
+7. **Legacy**: every finished game levels up the people you played, unlocking special buildings, units, extra heroes and rarer heroes for next time.
 
 Controls: drag to pan, pinch or mouse wheel to zoom, two-finger twist or Q/E to rotate, WASD to move the camera, Space to pause.
 

@@ -50,6 +50,8 @@ export interface BuildingDef {
   house?: { race: RaceId; cap: number };
   appeal?: Partial<Record<RaceId, number>>; radius?: number;
   max?: number; desc: string;
+  /** Special building of one people, opened by that people's legacy level. */
+  race?: RaceId; lvl?: number; model?: string;
 }
 
 const B = (d: BuildingDef) => d;
@@ -90,6 +92,18 @@ export const BUILDINGS: BuildingDef[] = [
   B({ id: 'academy', name: 'Academy', glyph: '🎓', cat: 'civic', age: 4, w: 8, h: 8, cost: { wood: 200, stone: 300 }, jobs: 5, out: { lore: 20 }, max: 1, appeal: { elf: 0.2, human: 0.2, dwarf: 0.1 }, radius: 12, desc: '+20 lore a minute. Research is a quarter faster.' }),
   B({ id: 'grandtemple', name: 'Grand Temple', glyph: '🕍', cat: 'civic', age: 4, w: 10, h: 12, cost: { stone: 400, gold: 200 }, jobs: 4, max: 1, appeal: { human: 0.35, elf: 0.3, dwarf: 0.25, orc: 0.2, goblin: 0.2 }, radius: 18, desc: 'Every race is drawn to it from far across the city.' }),
   B({ id: 'monument', name: 'Great Monument', glyph: '🗿', cat: 'civic', age: 4, w: 10, h: 10, cost: { stone: 900, gold: 500, iron: 250 }, jobs: 0, max: 1, desc: 'A wonder of the age. Some missions are won by raising it.' }),
+
+  // special buildings, one pair per people, earned through the legacy
+  B({ id: 'granary', name: 'Granary', glyph: '🌽', cat: 'food', age: 1, w: 5, h: 5, cost: { wood: 80 }, jobs: 2, max: 1, race: 'human', lvl: 2, model: 'stables', desc: 'People and troops eat a fifth less.' }),
+  B({ id: 'guildhall', name: 'Guildhall', glyph: '⚜️', cat: 'civic', age: 2, w: 8, h: 8, cost: { wood: 200, stone: 150 }, jobs: 4, out: { gold: 10 }, max: 1, race: 'human', lvl: 6, model: 'bank', desc: 'Every workshop yields 15% more. +10 gold.' }),
+  B({ id: 'eldertree', name: 'Elder Tree', glyph: '🌲', cat: 'civic', age: 1, w: 6, h: 6, cost: { wood: 90 }, jobs: 0, out: { lore: 6 }, max: 1, race: 'elf', lvl: 2, model: 'treehouse', appeal: { elf: 0.3 }, radius: 14, desc: '+6 lore. Elves gather round it from far off.' }),
+  B({ id: 'moonwell', name: 'Moonwell', glyph: '🌕', cat: 'military', age: 2, w: 6, h: 6, cost: { stone: 150, gold: 100 }, jobs: 2, max: 1, race: 'elf', lvl: 6, model: 'grove', desc: 'Wounded regiments recover twice as fast.' }),
+  B({ id: 'wardrums', name: 'War Drums', glyph: '🥁', cat: 'military', age: 1, w: 3, h: 3, cost: { wood: 70 }, jobs: 1, max: 1, race: 'orc', lvl: 2, model: 'watchtower', desc: '+1 regiment.' }),
+  B({ id: 'bloodarena', name: 'Blood Arena', glyph: '🩸', cat: 'military', age: 2, w: 8, h: 8, cost: { wood: 180, stone: 120 }, jobs: 3, out: { gold: 6 }, max: 1, race: 'orc', lvl: 6, model: 'arena', appeal: { orc: 0.2 }, radius: 12, desc: 'New regiments start as veterans.' }),
+  B({ id: 'deepvault', name: 'Deep Vault', glyph: '⛰️', cat: 'industry', age: 1, w: 6, h: 6, cost: { wood: 90 }, jobs: 3, max: 1, race: 'dwarf', lvl: 2, model: 'mine', desc: '+30% stone and ore.' }),
+  B({ id: 'greatforge', name: 'Great Forge', glyph: '🔨', cat: 'industry', age: 2, w: 8, h: 8, cost: { wood: 150, stone: 200 }, jobs: 5, max: 1, race: 'dwarf', lvl: 6, model: 'forge', desc: 'Forges work half again as fast. Gear costs a third less.' }),
+  B({ id: 'scrapyard', name: 'Scrap Yard', glyph: '♻️', cat: 'industry', age: 1, w: 5, h: 5, cost: { wood: 60 }, jobs: 3, out: { wood: 8, iron: 3 }, max: 1, race: 'goblin', lvl: 2, model: 'lumber', desc: '+8 wood and +3 iron from scavenging.' }),
+  B({ id: 'blackmarket', name: 'Black Market', glyph: '🎭', cat: 'civic', age: 2, w: 6, h: 6, cost: { wood: 150, stone: 80 }, jobs: 3, out: { gold: 20 }, max: 1, race: 'goblin', lvl: 6, model: 'market', desc: '+20 gold. Troops cost 15% less.' }),
 
   // military
   B({ id: 'watchtower', name: 'Watchtower', glyph: '🗼', cat: 'military', age: 1, w: 3, h: 3, cost: { wood: 30, stone: 30 }, jobs: 1, max: 6, desc: 'Adds a band of tower archers when the city is attacked.' }),
@@ -147,6 +161,8 @@ export interface UnitDef {
   /** Raising cost and per-minute upkeep (gold). */
   cost: Cost; upkeep: number;
   needs: string; age: number; tech?: string; scale: number; big?: boolean; desc: string;
+  /** Special unit: only for the people who own it, from this legacy level. */
+  lvl?: number;
 }
 
 const u = (d: Partial<UnitDef> & Pick<UnitDef, 'id' | 'name' | 'race' | 'kind' | 'men' | 'cost'>): UnitDef => ({
@@ -168,11 +184,17 @@ export const UNITS: UnitDef[] = [
   u({ id: 'rabble', name: 'Goblin Rabble', race: 'goblin', kind: 'spear', men: 60, hp: 6, ma: 18, md: 16, wd: 7, ar: 5, speed: 8, charge: 3, lead: 38, cost: { food: 40 }, upkeep: 2, scale: 0.75, desc: 'A cheap, cowardly swarm.' }),
   u({ id: 'slingers', name: 'Slingers', race: 'goblin', kind: 'bow', men: 40, hp: 5, ma: 12, md: 12, wd: 5, ar: 5, speed: 8, range: 60, rdmg: 5, ammo: 20, lead: 35, cost: { food: 35, gold: 10 }, upkeep: 2, needs: 'range', age: 2, scale: 0.75, desc: 'Many stones, little courage.' }),
   // great war-beasts: few, huge, need the War Pens and Beast-taming
-  u({ id: 'trolls', name: 'Trolls', race: 'orc', kind: 'sword', men: 8, hp: 95, ma: 46, md: 30, wd: 46, ar: 40, speed: 7, charge: 26, lead: 78, cost: { food: 220, gold: 100 }, upkeep: 9, needs: 'warpens', age: 3, tech: 'beasts', scale: 2.3, big: true, desc: 'Eight monsters that scatter whole regiments.' }),
-  u({ id: 'treants', name: 'Treants', race: 'elf', kind: 'sword', men: 8, hp: 110, ma: 40, md: 40, wd: 40, ar: 65, speed: 5, charge: 10, lead: 95, cost: { food: 120, wood: 250, lore: 80 }, upkeep: 8, needs: 'warpens', age: 3, tech: 'beasts', scale: 2.5, big: true, desc: 'Walking oaks. Slow, and nearly unbreakable.' }),
-  u({ id: 'golems', name: 'Rune Golems', race: 'dwarf', kind: 'sword', men: 8, hp: 120, ma: 38, md: 44, wd: 42, ar: 110, speed: 4.5, charge: 4, lead: 100, cost: { stone: 200, iron: 120, lore: 60 }, upkeep: 8, needs: 'warpens', age: 3, tech: 'beasts', scale: 2.3, big: true, desc: 'Stone giants that shrug off arrows.' }),
-  u({ id: 'paladins', name: 'Paladins', race: 'human', kind: 'cav', men: 16, hp: 30, ma: 48, md: 40, wd: 20, ar: 90, speed: 13, charge: 36, lead: 92, cost: { food: 140, gold: 160, arms: 80 }, upkeep: 10, needs: 'citadel', age: 4, scale: 1.15, desc: 'The finest heavy horse in the realm.' }),
-  u({ id: 'wargs', name: 'Great Wargs', race: 'goblin', kind: 'cav', men: 24, hp: 14, ma: 30, md: 18, wd: 13, ar: 15, speed: 17, charge: 18, lead: 50, cost: { food: 90, gold: 30 }, upkeep: 4, needs: 'warpens', age: 3, tech: 'beasts', scale: 0.95, desc: 'Goblin wolf-pack. Very fast.' }),
+  u({ id: 'trolls', name: 'Trolls', race: 'orc', kind: 'sword', men: 8, hp: 95, ma: 46, md: 30, wd: 46, ar: 40, speed: 7, charge: 26, lead: 78, cost: { food: 220, gold: 100 }, upkeep: 9, needs: 'warpens', age: 3, tech: 'beasts', scale: 2.3, big: true, lvl: 3, desc: 'Eight monsters that scatter whole regiments.' }),
+  u({ id: 'treants', name: 'Treants', race: 'elf', kind: 'sword', men: 8, hp: 110, ma: 40, md: 40, wd: 40, ar: 65, speed: 5, charge: 10, lead: 95, cost: { food: 120, wood: 250, lore: 80 }, upkeep: 8, needs: 'warpens', age: 3, tech: 'beasts', scale: 2.5, big: true, lvl: 3, desc: 'Walking oaks. Slow, and nearly unbreakable.' }),
+  u({ id: 'golems', name: 'Rune Golems', race: 'dwarf', kind: 'sword', men: 8, hp: 120, ma: 38, md: 44, wd: 42, ar: 110, speed: 4.5, charge: 4, lead: 100, cost: { stone: 200, iron: 120, lore: 60 }, upkeep: 8, needs: 'warpens', age: 3, tech: 'beasts', scale: 2.3, big: true, lvl: 3, desc: 'Stone giants that shrug off arrows.' }),
+  u({ id: 'paladins', name: 'Paladins', race: 'human', kind: 'cav', men: 16, hp: 30, ma: 48, md: 40, wd: 20, ar: 90, speed: 13, charge: 36, lead: 92, cost: { food: 140, gold: 160, arms: 80 }, upkeep: 10, needs: 'stables', age: 3, scale: 1.15, lvl: 3, desc: 'The finest heavy horse in the realm.' }),
+  u({ id: 'wargs', name: 'Great Wargs', race: 'goblin', kind: 'cav', men: 24, hp: 14, ma: 30, md: 18, wd: 13, ar: 15, speed: 17, charge: 18, lead: 50, cost: { food: 90, gold: 30 }, upkeep: 4, needs: 'warpens', age: 3, tech: 'beasts', scale: 0.95, lvl: 3, desc: 'Goblin wolf-pack. Very fast.' }),
+  // elite companies, the second special unit of each people
+  u({ id: 'halberdiers', name: 'Royal Halberdiers', race: 'human', kind: 'spear', men: 36, hp: 13, ma: 40, md: 44, wd: 14, ar: 70, lead: 85, cost: { food: 80, gold: 60, arms: 40 }, upkeep: 6, age: 3, lvl: 7, desc: 'Plate-clad polearms. Nothing on horseback gets through.' }),
+  u({ id: 'starbows', name: 'Star Archers', race: 'elf', kind: 'bow', men: 26, hp: 9, ma: 24, md: 22, wd: 9, ar: 20, speed: 8.5, range: 115, rdmg: 14, ammo: 28, lead: 78, cost: { food: 70, wood: 60, gold: 60, lore: 30 }, upkeep: 6, needs: 'range', age: 3, lvl: 7, desc: 'The longest reach on any field.' }),
+  u({ id: 'blackguard', name: 'Blackguard', race: 'orc', kind: 'sword', men: 30, hp: 20, ma: 46, md: 34, wd: 20, ar: 65, speed: 7, charge: 20, lead: 80, cost: { food: 90, gold: 40, arms: 40 }, upkeep: 6, age: 3, scale: 1.3, lvl: 7, desc: 'The warboss\'s own. Armoured and merciless.' }),
+  u({ id: 'hammerers', name: 'Hammerers', race: 'dwarf', kind: 'sword', men: 30, hp: 15, ma: 44, md: 46, wd: 18, ar: 95, speed: 5.5, charge: 4, lead: 95, cost: { food: 80, gold: 60, arms: 50 }, upkeep: 7, age: 3, scale: 0.88, lvl: 7, desc: 'The king\'s guard. They do not break.' }),
+  u({ id: 'firepots', name: 'Fire-pot Throwers', race: 'goblin', kind: 'bow', men: 30, hp: 6, ma: 12, md: 12, wd: 5, ar: 5, speed: 8, range: 55, rdmg: 22, ammo: 12, lead: 45, cost: { food: 50, gold: 40, iron: 20 }, upkeep: 4, needs: 'range', age: 3, scale: 0.75, lvl: 7, desc: 'Short range, terrible burns.' }),
   // only ever raised by towers
   u({ id: 'towerguard', name: 'Tower Archers', race: 'human', kind: 'bow', men: 14, hp: 9, ma: 18, md: 22, wd: 7, ar: 25, speed: 7, range: 100, rdmg: 10, ammo: 30, lead: 75, cost: {}, upkeep: 0, needs: 'never', desc: '' }),
 ];
@@ -207,6 +229,10 @@ export const HERO_CLASSES: Record<HeroClass, HeroClassDef> = {
   paladin: { id: 'paladin', name: 'Paladin', glyph: '🛡️', ranged: false, abilities: ['heal', 'rally'], base: { might: 4, command: 6, arcana: 3 }, desc: 'Keeps the army standing.' },
   ranger: { id: 'ranger', name: 'Ranger', glyph: '🏹', ranged: true, abilities: ['volley', 'snare'], base: { might: 4, command: 3, arcana: 4 }, desc: 'Controls the field from range.' },
 };
+export const RARITIES = [
+  { name: 'Common', color: '#c9d3df', bonus: 0 }, { name: 'Rare', color: '#58a6ff', bonus: 2 },
+  { name: 'Epic', color: '#c98aff', bonus: 4 }, { name: 'Legendary', color: '#ffb84a', bonus: 7 },
+];
 export const HERO_NAMES = ['Aldric', 'Seraphine', 'Thorgrim', 'Lyanna', 'Garruk', 'Isolde', 'Brann', 'Maelis', 'Korvath', 'Elowen', 'Durgan', 'Sylas', 'Ysolde', 'Ragnar', 'Nimue', 'Hakon', 'Vexa', 'Torin'];
 export const ITEM_PREFIX = ['Ember', 'Frost', 'Storm', 'Dawn', 'Shadow', 'Iron', 'Moon', 'Blood', 'Star', 'Thorn'];
 export const ITEM_NOUN = { weapon: ['Blade', 'Hammer', 'Staff', 'Bow', 'Axe', 'Spear'], armor: ['Plate', 'Mantle', 'Aegis', 'Hauberk', 'Cloak'], trinket: ['Ring', 'Amulet', 'Horn', 'Banner', 'Crown'] } as const;
@@ -298,35 +324,29 @@ export const TILE = 2.5;
 /** The city gate: a fixed road tile on the south edge that every road network must reach. */
 export const GATE = (GRID_H - 1) * GRID_W + Math.floor(GRID_W / 2);
 
-// ---------- Missions ----------
+// ---------- Maps ----------
 
-export type Objective =
-  | { k: 'age'; n: number } | { k: 'pop'; n: number } | { k: 'raids'; n: number } | { k: 'lairs'; n: number }
-  | { k: 'cities'; n: number } | { k: 'defeat'; f: string } | { k: 'build'; def: string } | { k: 'stock'; res: Res; n: number }
-  | { k: 'pacts'; n: number } | { k: 'regs'; n: number };
-
-export interface MissionDef {
-  id: string; name: string; brief: string;
-  /** Rival nations that act in this mission; the rest keep to themselves. */
-  rivals: string[];
-  lairs: number;
-  /** Seconds to the first raid and between raids; 0 = no raids. */
-  raidFirst: number; raidEvery: number; raidGrow: number;
-  goals: Objective[];
-  /** Minutes for the gold medal. */
-  par: number;
-  guided?: boolean;
+export interface MapDef {
+  id: string; name: string; kind: string; brief: string;
+  /** Wins needed to open it. */
+  wins: number;
+  home: string; cities: string[]; enemies: string[]; allies: string[];
+  lairs: number; raidFirst: number; raidEvery: number; raidGrow: number;
+  /** Minutes for the time bonus, and how much legacy a win is worth. */
+  par: number; mult: number;
 }
 
-export const MISSIONS: MissionDef[] = [
-  { id: 'm1', name: 'First Hearth', brief: 'Found a settlement, feed it, and grow it into a township. The advisor walks you through it.', rivals: [], lairs: 1, raidFirst: 480, raidEvery: 330, raidGrow: 0.7, goals: [{ k: 'age', n: 2 }, { k: 'pop', n: 80 }, { k: 'raids', n: 1 }], par: 18, guided: true },
-  { id: 'm2', name: 'Timber and Stone', brief: 'Build a working economy: wood, stone, iron and arms.', rivals: [], lairs: 1, raidFirst: 420, raidEvery: 300, raidGrow: 0.8, goals: [{ k: 'age', n: 2 }, { k: 'stock', res: 'arms', n: 80 }, { k: 'stock', res: 'stone', n: 300 }, { k: 'pop', n: 150 }], par: 26 },
-  { id: 'm3', name: 'The Bone Pit', brief: 'Raiders will not stop until their lair burns. Raise an army and destroy it.', rivals: [], lairs: 2, raidFirst: 360, raidEvery: 270, raidGrow: 1, goals: [{ k: 'lairs', n: 2 }], par: 30 },
-  { id: 'm4', name: 'Good Neighbours', brief: 'Not every problem needs a sword. Trade with two nations and bring two cities under your banner.', rivals: ['concord', 'hold'], lairs: 1, raidFirst: 420, raidEvery: 300, raidGrow: 0.9, goals: [{ k: 'pacts', n: 2 }, { k: 'cities', n: 3 }], par: 32 },
-  { id: 'm5', name: 'Age of Iron', brief: 'Become a kingdom and field a real army.', rivals: ['horde'], lairs: 2, raidFirst: 360, raidEvery: 270, raidGrow: 1, goals: [{ k: 'age', n: 3 }, { k: 'regs', n: 7 }, { k: 'pop', n: 260 }], par: 34 },
-  { id: 'm6', name: 'The Long Night', brief: 'The savages come in ever greater numbers. Hold the walls through eight raids.', rivals: [], lairs: 3, raidFirst: 300, raidEvery: 210, raidGrow: 1.25, goals: [{ k: 'raids', n: 8 }], par: 36 },
-  { id: 'm7', name: 'Rival Crown', brief: 'The Ironfang Horde wants your lands. Break it for good.', rivals: ['horde', 'hold'], lairs: 2, raidFirst: 420, raidEvery: 300, raidGrow: 1, goals: [{ k: 'defeat', f: 'horde' }], par: 42 },
-  { id: 'm8', name: 'Empire', brief: 'Reach the final age, hold five cities and raise the Great Monument.', rivals: ['horde', 'concord', 'hold'], lairs: 3, raidFirst: 360, raidEvery: 270, raidGrow: 1.1, goals: [{ k: 'age', n: 4 }, { k: 'cities', n: 5 }, { k: 'build', def: 'monument' }], par: 50 },
-  { id: 'free', name: 'Free Realm', brief: 'No orders. Three rival nations, raiders, and a continent to win however you like.', rivals: ['horde', 'concord', 'hold'], lairs: 3, raidFirst: 420, raidEvery: 300, raidGrow: 1, goals: [{ k: 'cities', n: 8 }], par: 50 },
+const WEST = ['highmoor', 'greenhollow', 'thornwood', 'saltcliff', 'frostwatch', 'silvermere'];
+const MID = ['highmoor', 'ashford', 'sunport', 'mirefen', 'wolfden', 'kragmaw'];
+const NORTH = ['stonegate', 'frostwatch', 'ashford', 'wolfden', 'dunmarch', 'karakdurn'];
+const ALL = CITIES.map((c) => c.id);
+
+export const MAPS: MapDef[] = [
+  { id: 'duel_horde', name: 'The Red Marches', kind: '1 v 1', brief: 'You against the Ironfang Horde. Four free towns lie between you.', wins: 0, home: 'highmoor', cities: MID, enemies: ['horde'], allies: [], lairs: 1, raidFirst: 480, raidEvery: 320, raidGrow: 0.8, par: 40, mult: 1 },
+  { id: 'duel_concord', name: 'The Greenwood', kind: '1 v 1', brief: 'You against the Silverleaf Concord, through deep forest.', wins: 0, home: 'highmoor', cities: WEST, enemies: ['concord'], allies: [], lairs: 1, raidFirst: 480, raidEvery: 320, raidGrow: 0.8, par: 40, mult: 1 },
+  { id: 'duel_hold', name: 'The High Passes', kind: '1 v 1', brief: 'You against Deepforge Hold, in the mountains.', wins: 0, home: 'stonegate', cities: NORTH, enemies: ['hold'], allies: [], lairs: 1, raidFirst: 480, raidEvery: 320, raidGrow: 0.8, par: 40, mult: 1 },
+  { id: 'ffa3', name: 'Three Crowns', kind: '3 all against all', brief: 'Horde and Concord each want the west, and so do you.', wins: 2, home: 'highmoor', cities: [...new Set([...WEST, ...MID])], enemies: ['horde', 'concord'], allies: [], lairs: 2, raidFirst: 450, raidEvery: 300, raidGrow: 1, par: 48, mult: 1.5 },
+  { id: 'team2', name: 'Sworn Allies', kind: '2 v 2', brief: 'You and the Silverleaf Concord against the Horde and the Hold.', wins: 4, home: 'highmoor', cities: ALL, enemies: ['horde', 'hold'], allies: ['concord'], lairs: 2, raidFirst: 450, raidEvery: 300, raidGrow: 1, par: 50, mult: 1.7 },
+  { id: 'ffa4', name: 'War of Four Banners', kind: '4 all against all', brief: 'The whole continent, three rival nations, no friends unless you make them.', wins: 6, home: 'highmoor', cities: ALL, enemies: ['horde', 'concord', 'hold'], allies: [], lairs: 3, raidFirst: 420, raidEvery: 300, raidGrow: 1.1, par: 55, mult: 2 },
 ];
-export const MISSION: Record<string, MissionDef> = Object.fromEntries(MISSIONS.map((m) => [m.id, m]));
+export const MAP: Record<string, MapDef> = Object.fromEntries(MAPS.map((m) => [m.id, m]));

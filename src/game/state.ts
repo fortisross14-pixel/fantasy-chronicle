@@ -2,21 +2,23 @@
 // savage raids on a timer, rival nations, tributary cities and mission goals.
 import {
   ARMY_CAP, BUILDING, BUILDINGS, CITIES, CITY_DEF, FACTION, FACTIONS, GATE, GRID_H, GRID_W, HERO_CLASSES, HERO_NAMES, ITEM_NOUN, ITEM_PREFIX,
-  LAIRS, MAX_REGS, MISSION, NEIGHBOURS, RACES, RACE_IDS, RAID_UNITS, RES, SUPPLY_POP, TECH, TIER_COST, TIER_TECH, UNIT, UNITS, ownerName,
-  type Cost, type HeroClass, type Objective, type RaceId, type Res,
+  LAIRS, MAP, MAX_REGS, NEIGHBOURS, RACES, RACE_IDS, RAID_UNITS, RARITIES, RES, SUPPLY_POP, TECH, TIER_COST, TIER_TECH, UNIT, UNITS, ownerName,
+  type Cost, type HeroClass, type RaceId, type Res,
 } from './data';
+import { award, heroSlots, loadLegacy, maxRarity, raceLevel, type Reward } from './legacy';
 
 export interface Regiment { id: number; unit: string; men: number; xp: number; wt: number; at: number }
 export interface Item { id: number; name: string; slot: 'weapon' | 'armor' | 'trinket'; might: number; command: number; arcana: number }
-export interface Hero { id: number; name: string; cls: HeroClass; level: number; xp: number; might: number; command: number; arcana: number; points: number; wounded: number; items: Item[] }
+export interface Hero { id: number; name: string; cls: HeroClass; level: number; xp: number; might: number; command: number; arcana: number; points: number; wounded: number; items: Item[]; rar: number }
 export interface Army { id: number; owner: string; hero: Hero; regs: Regiment[]; at: string; path: string[]; prog: number }
 export interface Bld { id: number; def: string; x: number; y: number; w: number; h: number; pop: number }
 /** `occ`: 0 empty, -1 road, otherwise a building id. */
 export interface Town { occ: number[]; bl: Bld[] }
 export interface City { id: string; owner: string; garrison: Regiment[] }
-export interface FactionState { id: string; gold: number; war: boolean; truceUntil: number; alive: boolean; respawn: number; rest: number; rel: number; trade: boolean; ally: boolean; asked: number; passive: boolean }
+export interface FactionState { id: string; gold: number; war: boolean; truceUntil: number; alive: boolean; respawn: number; rest: number; rel: number; trade: boolean; ally: boolean; asked: number; passive: boolean; absent: boolean; team: number }
 export interface Lair { id: string; alive: boolean; guards: Regiment[] }
-export interface Pending { armyId: number; cityId: string; playerAttacks: boolean; lair?: string; raid?: boolean }
+/** `stage`: 'field' = their army meets you outside the walls; 'walls' = the guards remain. */
+export interface Pending { armyId: number; cityId: string; playerAttacks: boolean; lair?: string; raid?: boolean; stage?: 'field' | 'walls' }
 export interface Report { title: string; won: boolean; lines: string[] }
 export interface LogEntry { id: number; day: number; text: string; tone: 'good' | 'bad' | 'info' }
 
@@ -30,11 +32,12 @@ export interface Game {
   lairs: Record<string, Lair>; raid: { next: number; wave: number; won: number; from: string };
   stash: Item[]; log: LogEntry[]; pending: Pending | null; report: Report | null;
   nextId: number; over: null | 'won' | 'lost'; tut: number; done: Record<string, number>;
+  /** Legacy level of your people when the game began, and what the game earned at its end. */
+  lvl: number; reward: Reward | null;
 }
 
 const SAVE_KEY = 'citadels-legions-slot-';
-const PROGRESS_KEY = 'citadels-legions-progress';
-const SAVE_V = 3;
+const SAVE_V = 4;
 export const SLOTS = [1, 2, 3];
 export const DAY_SECONDS = 4;
 const DM = DAY_SECONDS / 60; // minutes per strategic tick
@@ -59,9 +62,9 @@ export function costText(c: Cost): string {
   return RES.filter((r) => c[r]).map((r) => `${Math.round(c[r]!)} ${r}`).join(' · ') || 'free';
 }
 export function mkReg(g: Game, unit: string, tier = 0): Regiment { return { id: g.nextId++, unit, men: UNIT[unit].men, xp: 0, wt: tier, at: tier }; }
-export function mkHero(g: Game, cls: HeroClass, name?: string, level = 1): Hero {
-  const b = HERO_CLASSES[cls].base, e = Math.floor((level - 1) * 0.5);
-  return { id: g.nextId++, name: name ?? pick(HERO_NAMES), cls, level, xp: 0, might: b.might + e, command: b.command + e, arcana: b.arcana + e, points: 0, wounded: 0, items: [] };
+export function mkHero(g: Game, cls: HeroClass, name?: string, level = 1, rar = 0): Hero {
+  const b = HERO_CLASSES[cls].base, e = Math.floor((level - 1) * 0.5) + RARITIES[rar].bonus;
+  return { id: g.nextId++, name: name ?? pick(HERO_NAMES), cls, level, xp: 0, might: b.might + e, command: b.command + e, arcana: b.arcana + e, points: 0, wounded: 0, items: [], rar };
 }
 export function heroStat(h: Hero, k: 'might' | 'command' | 'arcana'): number { return h[k] + h.items.reduce((s, it) => s + it[k], 0); }
 export function regLevel(r: Regiment): number { return Math.min(5, Math.floor(r.xp / 40)); }
@@ -72,6 +75,8 @@ export function regPower(r: Regiment): number {
 }
 export const regsPower = (regs: Regiment[]) => regs.reduce((s, r) => s + regPower(r), 0);
 export const armyPower = (a: Army) => regsPower(a.regs) * (a.hero.wounded > 0 ? 1 : 1 + 0.03 * (a.hero.level + heroStat(a.hero, 'command')));
+/** Roads out of a city, on this map. */
+export const nb = (g: Game, id: string) => NEIGHBOURS[id].filter((n) => g.cities[n]);
 export function armiesAt(g: Game, cityId: string, owner?: string): Army[] {
   return g.armies.filter((a) => a.at === cityId && a.path.length === 0 && (owner === undefined || a.owner === owner));
 }
@@ -103,6 +108,7 @@ export function links(t: Town): { net: boolean[]; ok: Set<number> } {
 export function placeBlock(g: Game, defId: string, x: number, y: number, w: number, h: number): string | null {
   const d = BUILDING[defId], t = g.town;
   if (d.age > g.age) return `Needs the ${['', '', 'Township', 'Kingdom', 'Empire'][d.age]} age`;
+  if (d.race && (d.race !== g.race || g.lvl < (d.lvl ?? 0))) return d.race !== g.race ? `Only ${RACES[d.race].plural.toLowerCase()} build this` : `Unlocks at ${RACES[d.race].name} level ${d.lvl}`;
   if (d.max && countOf(t, defId) >= d.max) return d.max === 1 ? 'Already built' : `At most ${d.max}`;
   if (x < 0 || y < 0 || x + w > GRID_W || y + h > GRID_H) return 'Outside the city';
   for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (t.occ[j * GRID_W + i] !== 0) return 'Something is in the way';
@@ -194,7 +200,7 @@ export function playerRegs(g: Game): Regiment[] {
   return [...g.cities[g.home].garrison, ...g.armies.filter((a) => a.owner === 'player').flatMap((a) => a.regs)];
 }
 export function armyCap(g: Game): number {
-  return ARMY_CAP[g.age] + (has(g, 'levy') ? 2 : 0) + (has(g, 'strategy') ? 2 : 0) + (countOf(g.town, 'citadel') ? 2 : 0);
+  return ARMY_CAP[g.age] + (has(g, 'levy') ? 2 : 0) + (has(g, 'strategy') ? 2 : 0) + (countOf(g.town, 'citadel') ? 2 : 0) + (countOf(g.town, 'wardrums') ? 1 : 0);
 }
 export function tradeIncome(g: Game): number {
   let n = 0;
@@ -244,31 +250,32 @@ export function stats(g: Game): Stats {
   const share = (r: RaceId) => (s.pop > 0 ? races[r].pop / s.pop : 0);
   s.workers = s.pop * 0.6 * (has(g, 'barrows') ? 1.15 : 1);
   s.eff = s.jobs > 0 ? Math.min(1, s.workers / s.jobs) : 1;
-  const e = s.eff;
+  const e = s.eff * (n.guildhall ? 1.15 : 1);
   const out = (def: string, res: Res) => (n[def] ?? 0) * (BUILDING[def].out?.[res] ?? 0) * e;
-  const earth = 1 + 0.3 * share('dwarf'), green = 1 + 0.25 * share('human'), coin = 1 + 0.4 * share('goblin');
+  const earth = (1 + 0.3 * share('dwarf')) * (n.deepvault ? 1.3 : 1), green = 1 + 0.25 * share('human'), coin = 1 + 0.4 * share('goblin');
 
   s.farms = n.farm ?? 0;
   s.milled = Math.min(s.farms, 3 * (n.mill ?? 0));
   s.baked = Math.min(s.milled, 3 * (n.bakery ?? 0));
   const farmFood = 9 * e * (s.farms + s.milled + s.baked) * (has(g, 'plough') ? 1.25 : 1);
   net.food = (farmFood + out('hunter', 'food')) * green;
-  net.wood = out('lumber', 'wood') * (has(g, 'axes') ? 1.25 : 1);
+  net.wood = out('lumber', 'wood') * (has(g, 'axes') ? 1.25 : 1) + out('scrapyard', 'wood');
   net.stone = out('quarry', 'stone') * (has(g, 'masonry') ? 1.25 : 1) * earth;
   const oreIn = out('mine', 'ore') * (has(g, 'shafts') ? 1.25 : 1) * earth;
   const smelt = (n.smelter ?? 0) * 12 * e * (has(g, 'bellows') ? 1.25 : 1);
-  const forge = (n.forge ?? 0) * 8 * e;
+  const forge = (n.forge ?? 0) * 8 * e * (n.greatforge ? 1.5 : 1);
   net.ore = oreIn - smelt;
-  net.iron = smelt * earth - forge;
+  net.iron = smelt * earth - forge + out('scrapyard', 'iron');
   net.arms = forge;
-  net.lore = (out('library', 'lore') + out('magetower', 'lore') + out('academy', 'lore')) * (has(g, 'scribes') ? 1.25 : 1) * (1 + 0.5 * share('elf'));
+  net.lore = (out('library', 'lore') + out('magetower', 'lore') + out('academy', 'lore') + out('eldertree', 'lore')) * (has(g, 'scribes') ? 1.25 : 1) * (1 + 0.5 * share('elf'));
   s.tax *= (1 + 0.1 * Math.min(3, n.market ?? 0)) * (has(g, 'coinage') ? 1.2 : 1);
-  const trade = (out('market', 'gold') + out('bank', 'gold') + tradeIncome(g)) * coin;
+  const trade = (out('market', 'gold') + out('bank', 'gold') + out('blackmarket', 'gold') + out('guildhall', 'gold') + out('bloodarena', 'gold') + tradeIncome(g)) * coin;
   const regs = playerRegs(g);
   const thrift = 1 - 0.25 * share('orc');
   s.upkeep = regs.reduce((a, r) => a + UNIT[r.unit].upkeep * (r.men / UNIT[r.unit].men), 0) * thrift;
   net.gold = s.tax + trade + out('townhall', 'gold') + out('tavern', 'gold') + out('arena', 'gold') - s.upkeep;
   s.eat += regs.length * 2 * thrift;
+  if (n.granary) s.eat *= 0.8;
   net.food -= s.eat;
   // tribute from cities you hold
   for (const c of Object.values(g.cities)) {
@@ -349,7 +356,7 @@ function researchTick(g: Game, secs: number) {
 
 function unitCost(g: Game, unitId: string): Cost {
   const c = UNIT[unitId].cost, pop = racePop(g, null);
-  const k = 1 - 0.25 * (pop ? racePop(g, 'orc') / pop : 0);
+  const k = (1 - 0.25 * (pop ? racePop(g, 'orc') / pop : 0)) * (countOf(g.town, 'blackmarket') ? 0.85 : 1);
   const o: Cost = {};
   for (const r of RES) if (c[r]) o[r] = Math.round(c[r]! * k);
   return o;
@@ -361,6 +368,7 @@ export function canRecruit(g: Game, unitId: string, target: Regiment[]): string 
   const { ok } = links(g.town);
   if (d.age > g.age) return `Needs the ${['', '', 'Township', 'Kingdom', 'Empire'][d.age]} age`;
   if (d.needs && !g.town.bl.some((b) => b.def === d.needs && ok.has(b.id))) return `Needs ${BUILDING[d.needs]?.name ?? d.needs}`;
+  if (d.lvl && (d.race !== g.race || g.lvl < d.lvl)) return d.race !== g.race ? `Only a ${RACES[d.race].name.toLowerCase()} city raises these` : `Unlocks at ${RACES[d.race].name} level ${d.lvl}`;
   if (d.tech && !has(g, d.tech)) return `Needs ${TECH[d.tech].name}`;
   if (target.length >= MAX_REGS) return 'This army is full';
   const all = playerRegs(g);
@@ -376,7 +384,9 @@ export function canRecruit(g: Game, unitId: string, target: Regiment[]): string 
 export function recruit(g: Game, unitId: string, target: Regiment[]): boolean {
   if (canRecruit(g, unitId, target)) return false;
   pay(g, unitCost(g, unitId));
-  target.push(mkReg(g, unitId));
+  const reg = mkReg(g, unitId);
+  if (countOf(g.town, 'bloodarena')) reg.xp = 80;
+  target.push(reg);
   mark(g, 'recruit');
   return true;
 }
@@ -393,16 +403,21 @@ export function refill(g: Game, r: Regiment): string | null {
   r.men = UNIT[r.unit].men;
   return null;
 }
+export function tierCost(g: Game, t: number): Cost {
+  const k = countOf(g.town, 'greatforge') ? 0.67 : 1, o: Cost = {};
+  for (const r of RES) if (TIER_COST[t][r]) o[r] = Math.round(TIER_COST[t][r]! * k);
+  return o;
+}
 export function equipBlock(g: Game, r: Regiment, which: 'wt' | 'at'): string | null {
   const t = r[which] + 1;
   if (t > 2) return 'Best tier';
   if (!has(g, TIER_TECH[t])) return `Research ${TECH[TIER_TECH[t]].name}`;
-  const short = canPay(g, TIER_COST[t]);
+  const short = canPay(g, tierCost(g, t));
   return short ? `Not enough ${short}` : null;
 }
 export function equip(g: Game, r: Regiment, which: 'wt' | 'at'): boolean {
   if (equipBlock(g, r, which)) return false;
-  pay(g, TIER_COST[r[which] + 1]);
+  pay(g, tierCost(g, r[which] + 1));
   r[which]++;
   mark(g, 'equip');
   return true;
@@ -416,15 +431,23 @@ export function transfer(from: Regiment[], to: Regiment[], r: Regiment): boolean
   return true;
 }
 export const HERO_COST = 250;
+function rollRarity(lvl: number): number {
+  const top = maxRarity(lvl), w = [60, 28, 10, 3].slice(0, top + 1);
+  let x = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i <= top; i++) { x -= w[i]; if (x < 0) return i; }
+  return 0;
+}
 export function hireHero(g: Game, cls: HeroClass): string | null {
   const { ok } = links(g.town);
   if (!g.town.bl.some((b) => b.def === 'tavern' && ok.has(b.id))) return 'Needs a Tavern';
-  const cost = HERO_COST * g.armies.filter((a) => a.owner === 'player').length;
+  const count = g.armies.filter((a) => a.owner === 'player').length;
+  if (count >= heroSlots(g.lvl)) return count >= 3 ? 'You have every hero you may lead' : `A ${count === 1 ? 'second' : 'third'} hero unlocks at ${RACES[g.race].name} level ${count === 1 ? 4 : 8}`;
+  const cost = HERO_COST * count;
   if (g.res.gold < cost) return 'Not enough gold';
   g.res.gold -= cost;
-  const hero = mkHero(g, cls);
+  const hero = mkHero(g, cls, undefined, 1, rollRarity(g.lvl));
   g.armies.push({ id: g.nextId++, owner: 'player', hero, regs: [], at: g.home, path: [], prog: 0 });
-  say(g, `${hero.name} the ${HERO_CLASSES[cls].name} joins you.`, 'good');
+  say(g, `${hero.name}, a ${RARITIES[hero.rar].name.toLowerCase()} ${HERO_CLASSES[cls].name.toLowerCase()}, joins you.`, 'good');
   return null;
 }
 export function spendPoint(h: Hero, k: 'might' | 'command' | 'arcana') { if (h.points > 0) { h.points--; h[k]++; } }
@@ -439,11 +462,12 @@ export function equipItem(g: Game, h: Hero, it: Item) {
 
 export function moveTargets(g: Game, army: Army): string[] {
   if (army.path.length) return [];
-  const out = new Set<string>(NEIGHBOURS[army.at]);
+  const friend = (c: string) => g.factions[g.cities[c].owner]?.team === 0;
+  const out = new Set<string>(nb(g, army.at).filter((c) => !friend(c)));
   const seen = new Set([army.at]), q = [army.at];
   while (q.length) {
     const c = q.shift()!;
-    for (const n of NEIGHBOURS[c]) { if (seen.has(n) || g.cities[n].owner !== army.owner) continue; seen.add(n); out.add(n); q.push(n); }
+    for (const n of nb(g, c)) { if (seen.has(n) || g.cities[n].owner !== army.owner) continue; seen.add(n); out.add(n); q.push(n); }
   }
   return [...out];
 }
@@ -453,7 +477,7 @@ export function orderMove(g: Game, army: Army, dest: string): boolean {
   while (q.length) {
     const c = q.shift()!;
     if (c === dest) break;
-    for (const n of NEIGHBOURS[c]) {
+    for (const n of nb(g, c)) {
       if (seen.has(n) || (n !== dest && g.cities[n].owner !== army.owner)) continue;
       seen.add(n); prev[n] = c; q.push(n);
     }
@@ -496,34 +520,46 @@ export function battleBuffs(g: Game): { lead: number; inf: number; missile: numb
 
 // ---------- new game / saves / progress ----------
 
-export function newGame(missionId: string, home: string, race: RaceId, heroCls: HeroClass, slot = 1): Game {
-  const m = MISSION[missionId];
+export function newGame(mapId: string, race: RaceId, heroCls: HeroClass, slot = 1): Game {
+  const m = MAP[mapId], home = m.home;
+  const legacy = loadLegacy(), lvl = raceLevel(legacy, race);
   const g: Game = {
-    v: SAVE_V, mission: missionId, slot, t: 0, day: 1, frac: 0, speed: 1,
+    v: SAVE_V, mission: mapId, slot, t: 0, day: 1, frac: 0, speed: 1,
     res: { gold: 150, food: 280, wood: 400, stone: 80, ore: 0, iron: 0, arms: 0, lore: 0 }, hungry: false, tax: 1,
     race, home, age: 1, tech: {}, research: null, town: { occ: [], bl: [] }, cities: {}, armies: [], factions: {}, lairs: {},
     raid: { next: m.raidFirst || Infinity, wave: 0, won: 0, from: '' },
-    stash: [], log: [], pending: null, report: null, nextId: 1, over: null, tut: m.guided ? 0 : -2, done: {},
+    stash: [], log: [], pending: null, report: null, nextId: 1, over: null, tut: legacy.games === 0 ? 0 : -2, done: {},
+    lvl, reward: null,
   };
   for (const r of RACE_IDS) g.done[`start_${r}`] = 0;
   g.town = seedTown(g);
-  for (const f of FACTIONS) g.factions[f.id] = { id: f.id, gold: 80, war: false, truceUntil: 0, alive: true, respawn: 0, rest: 110 + Math.floor(Math.random() * 40), rel: Math.floor(Math.random() * 20) - 10, trade: false, ally: false, asked: 0, passive: !m.rivals.includes(f.id) };
-  for (const c of CITIES) {
-    const owner = c.id === home ? 'player' : c.owner === 'start' ? 'neutral' : c.owner;
-    const city: City = { id: c.id, owner, garrison: [] };
-    g.cities[c.id] = city;
+  FACTIONS.forEach((f, i) => {
+    const ally = m.allies.includes(f.id), enemy = m.enemies.includes(f.id);
+    // teams: you and your allies are 0; in a team game the enemies share a team, otherwise each stands alone
+    const team = ally ? 0 : m.allies.length ? 9 : i + 1;
+    g.factions[f.id] = {
+      id: f.id, gold: 80, war: enemy && m.allies.length > 0, truceUntil: 0, alive: ally || enemy, respawn: 0, rest: 150 + Math.floor(Math.random() * 40),
+      rel: ally ? 100 : enemy && m.allies.length ? -80 : Math.floor(Math.random() * 20) - 10, trade: ally, ally, asked: 0, passive: false, absent: !ally && !enemy, team,
+    };
+  });
+  for (const id of m.cities) {
+    const c = CITY_DEF[id];
+    const nation = g.factions[c.owner];
+    const owner = id === home ? 'player' : nation && !nation.absent ? c.owner : 'neutral';
+    const city: City = { id, owner, garrison: [] };
+    g.cities[id] = city;
     if (owner === 'player') {
       const basic = { human: 'footmen', elf: 'bladedancers', dwarf: 'footmen', orc: 'brutes', goblin: 'rabble' }[race];
-      g.armies.push({ id: g.nextId++, owner: 'player', hero: mkHero(g, heroCls), regs: [mkReg(g, basic), mkReg(g, basic)], at: c.id, path: [], prog: 0 });
+      g.armies.push({ id: g.nextId++, owner: 'player', hero: mkHero(g, heroCls, undefined, 1, maxRarity(lvl)), regs: [mkReg(g, basic), mkReg(g, basic)], at: id, path: [], prog: 0 });
       g.done[`start_${UNIT[basic].race}`] = 2; // the founding companies need no homes
       city.garrison.push(mkReg(g, 'militia'));
     } else if (owner === 'neutral') {
-      const pool = neutralUnits(c.id);
+      const pool = neutralUnits(id);
       for (let i = 0; i < 3 + Math.floor(Math.random() * 2); i++) city.garrison.push(mkReg(g, pool[i % pool.length]));
     } else {
       const f = FACTION[owner];
       for (let i = 0; i < 4; i++) city.garrison.push(mkReg(g, f.units[i % f.units.length]));
-      g.armies.push({ id: g.nextId++, owner, hero: mkHero(g, f.heroClass, f.heroName, 2), regs: [0, 1, 2].map((i) => mkReg(g, f.units[i % f.units.length])), at: c.id, path: [], prog: 0 });
+      g.armies.push({ id: g.nextId++, owner, hero: mkHero(g, f.heroClass, f.heroName, 2), regs: [0, 1, 2].map((i) => mkReg(g, f.units[i % f.units.length])), at: id, path: [], prog: 0 });
     }
   }
   const H = CITY_DEF[home];
@@ -536,7 +572,7 @@ export function newGame(missionId: string, home: string, race: RaceId, heroCls: 
 function neutralUnits(cityId: string): string[] {
   const b = CITY_DEF[cityId].bias;
   const top = [...RACE_IDS].sort((x, y) => b[y] - b[x]).slice(0, 2);
-  return ['militia', ...UNITS.filter((x) => top.includes(x.race) && x.age <= 2 && !x.big && x.needs !== 'never' && x.id !== 'militia').map((x) => x.id)];
+  return ['militia', ...UNITS.filter((x) => top.includes(x.race) && x.age <= 2 && !x.big && !x.lvl && x.needs !== 'never' && x.id !== 'militia').map((x) => x.id)];
 }
 
 export function saveGame(g: Game) { try { localStorage.setItem(SAVE_KEY + g.slot, JSON.stringify(g)); } catch { /* storage may be unavailable */ } }
@@ -551,39 +587,30 @@ export function loadGame(slot: number): Game | null {
   } catch { return null; }
 }
 export function clearSave(slot: number) { try { localStorage.removeItem(SAVE_KEY + slot); } catch { /* ignore */ } }
-/** Best finishing time in minutes for each mission won. */
-export function progress(): Record<string, number> {
-  try { return JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? '{}') as Record<string, number>; } catch { return {}; }
-}
-function recordWin(g: Game) {
-  const p = progress(), mins = g.t / 60;
-  if (!p[g.mission] || mins < p[g.mission]) p[g.mission] = Math.round(mins * 10) / 10;
-  try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch { /* ignore */ }
-}
 
-// ---------- mission goals ----------
+// ---------- winning ----------
 
-export function goalState(g: Game, o: Objective): { text: string; done: boolean } {
+/** The enemies you must break, and the towns you could also take. */
+export function goals(g: Game): { text: string; done: boolean }[] {
+  const m = MAP[g.mission];
+  const out = m.enemies.map((f) => ({ text: `Break the ${FACTION[f].name}`, done: !g.factions[f].alive }));
+  const mine = Object.values(g.cities).filter((c) => c.owner === 'player').length, total = m.cities.length - m.allies.length;
+  out.push({ text: `Bonus: hold every town (${mine} / ${total})`, done: mine >= total });
+  return out;
+}
+function finishGame(g: Game, won: boolean) {
+  g.over = won ? 'won' : 'lost';
   const mine = Object.values(g.cities).filter((c) => c.owner === 'player').length;
-  const lairsLeft = Object.values(g.lairs).filter((l) => l.alive).length;
-  switch (o.k) {
-    case 'age': return { text: `Reach the ${['', '', 'Township', 'Kingdom', 'Empire'][o.n]} age`, done: g.age >= o.n };
-    case 'pop': { const p = racePop(g, null); return { text: `${Math.min(p, o.n)} / ${o.n} people`, done: p >= o.n }; }
-    case 'raids': return { text: `Beat off ${Math.min(g.raid.won, o.n)} / ${o.n} raids`, done: g.raid.won >= o.n };
-    case 'lairs': return { text: `Destroy the raider lairs (${lairsLeft} left)`, done: lairsLeft === 0 };
-    case 'cities': return { text: `Hold ${Math.min(mine, o.n)} / ${o.n} cities`, done: mine >= o.n };
-    case 'defeat': return { text: `Destroy the ${FACTION[o.f].name}`, done: !g.factions[o.f].alive };
-    case 'build': return { text: `Build the ${BUILDING[o.def].name}`, done: countOf(g.town, o.def) > 0 };
-    case 'stock': return { text: `${Math.min(Math.floor(g.res[o.res]), o.n)} / ${o.n} ${o.res} in store`, done: g.res[o.res] >= o.n };
-    case 'pacts': { const n = Object.values(g.factions).filter((f) => f.trade).length; return { text: `${Math.min(n, o.n)} / ${o.n} trade pacts`, done: n >= o.n }; }
-    case 'regs': { const n = playerRegs(g).length; return { text: `${Math.min(n, o.n)} / ${o.n} regiments`, done: n >= o.n }; }
-  }
+  g.reward = award(g.race, MAP[g.mission], won, mine, g.t / 60);
+  saveGame(g);
 }
 function checkOver(g: Game) {
   if (g.over) return;
-  if (g.cities[g.home].owner !== 'player') { g.over = 'lost'; return; }
-  if (MISSION[g.mission].goals.every((o) => goalState(g, o).done)) { g.over = 'won'; recordWin(g); }
+  if (g.cities[g.home].owner !== 'player') finishGame(g, false);
+  else if (MAP[g.mission].enemies.every((f) => !g.factions[f].alive)) finishGame(g, true);
 }
+/** Give up: counts as a loss and still banks some legacy. */
+export function concede(g: Game) { if (!g.over) finishGame(g, false); }
 
 export interface Goal { title: string; hint: string; done: (g: Game) => boolean }
 /** The guided first mission. */
@@ -619,8 +646,8 @@ export function advice(g: Game): { title: string; hint: string } {
   if (s.pop > s.cap * 0.9) return { title: 'Homes are full', hint: 'Build more homes to grow.' };
   if (g.stash.length) return { title: 'Unused treasure', hint: 'Equip looted items on a hero in the Army tab.' };
   if (!g.research) return { title: 'Nothing is being researched', hint: 'Tap a building to see what it can teach.' };
-  const next = MISSION[g.mission].goals.map((o) => goalState(g, o)).find((x) => !x.done);
-  return { title: 'Mission', hint: next?.text ?? 'All goals met.' };
+  const next = goals(g).find((x) => !x.done);
+  return { title: 'Conquest', hint: next?.text ?? 'All done.' };
 }
 
 // ---------- diplomacy ----------
@@ -679,10 +706,11 @@ export function demandTribute(g: Game, fid: string): string | null {
   f.rel = Math.max(-100, f.rel - 10);
   return 'They laugh. Your armies do not frighten them.';
 }
-export function declareWarOn(g: Game, fid: string) { declareWar(g, fid, true); }
+export function declareWarOn(g: Game, fid: string) { if (g.factions[fid].team !== 0) declareWar(g, fid, true); }
 export function peaceCost(g: Game, fid: string): number { return 150 + Object.values(g.cities).filter((c) => c.owner === fid).length * 80 + Math.floor(g.t / 20); }
 export function suePeace(g: Game, fid: string): string | null {
   const f = g.factions[fid], cost = peaceCost(g, fid);
+  if (MAP[g.mission].allies.length) return 'In this war there are no truces';
   if (g.res.gold < cost) return 'Not enough gold';
   g.res.gold -= cost;
   f.war = false; f.rel = Math.max(f.rel, -20); f.truceUntil = g.day + 120;
@@ -717,7 +745,7 @@ function captureCity(g: Game, city: City, owner: string) {
   }
 }
 function retreatTarget(g: Game, from: string, owner: string): string | null {
-  return NEIGHBOURS[from].find((n) => g.cities[n].owner === owner) ?? Object.values(g.cities).find((c) => c.owner === owner && c.id !== from)?.id ?? null;
+  return nb(g, from).find((n) => g.cities[n].owner === owner) ?? Object.values(g.cities).find((c) => c.owner === owner && c.id !== from)?.id ?? null;
 }
 const prune = (list: Regiment[]) => { for (let i = list.length - 1; i >= 0; i--) if (list[i].men < 3) list.splice(i, 1); };
 
@@ -738,6 +766,15 @@ export function concludeBattle(g: Game, o: BattleOutcome) {
   const p = g.pending;
   if (!p) return;
   const army = g.armies.find((a) => a.id === p.armyId)!;
+  if (p.stage === 'field') {
+    // their army is beaten in the open; the guards on the walls are a second fight
+    const city = g.cities[p.cityId];
+    finishField(g, army, city, o);
+    g.pending = o.attackerWon && army.regs.length && city.garrison.length ? { armyId: army.id, cityId: p.cityId, playerAttacks: true, stage: 'walls' } : null;
+    if (o.attackerWon && !city.garrison.length) { captureCity(g, city, 'player'); army.at = city.id; army.path = []; army.prog = 0; }
+    checkOver(g);
+    return;
+  }
   if (p.lair) finishLair(g, army, g.lairs[p.lair], o);
   else if (p.raid) finishRaid(g, army, o);
   else finishFight(g, army, g.cities[p.cityId], o);
@@ -775,6 +812,23 @@ function pillage(g: Game, lines: string[]) {
   for (const b of g.town.bl) b.pop *= 0.92;
   lines.push('They carry off three tenths of your gold, food and wood, and some people flee.');
 }
+
+function finishField(g: Game, army: Army, city: City, o: BattleOutcome) {
+  const foes = armiesAt(g, city.id, city.owner);
+  prune(army.regs); foes.forEach((a) => prune(a.regs));
+  if (o.heroFell[0]) army.hero.wounded = 20;
+  const lines = [`You lost ${o.lost[0]} soldiers. The enemy lost ${o.lost[1]}.`];
+  spoils(g, [army.hero], o.lost[1], o.attackerWon, lines);
+  const name = CITY_DEF[city.id].name;
+  if (o.attackerWon) {
+    for (const a of foes) { g.armies.splice(g.armies.indexOf(a), 1); if (g.factions[a.owner]) g.factions[a.owner].respawn = g.day + 75; }
+    const guards = city.garrison.reduce((n, r) => n + r.men, 0);
+    lines.push(guards ? `${guards} guards still hold the walls. Storm them now, or fall back and recover.` : 'Nobody is left to hold the walls.');
+    if (f(g, city.owner)) lines.push('They will raise a new army in about five minutes.');
+  } else { army.path = []; army.prog = 0; }
+  g.report = { title: o.attackerWon ? `Their army is destroyed at ${name}` : `Beaten in the field at ${name}`, won: o.attackerWon, lines };
+}
+const f = (g: Game, id: string): FactionState | undefined => g.factions[id];
 
 function finishFight(g: Game, army: Army, city: City, o: BattleOutcome) {
   const defArmies = armiesAt(g, city.id, city.owner);
@@ -824,11 +878,15 @@ function autoFight(attRegs: Regiment[], pa: number, defRegs: Regiment[], pd: num
   const winLoss = clamp(0.5 * Math.pow(ratio, 1.3), 0.04, 0.6), loseLoss = rnd(0.6, 0.9);
   return { attackerWon, heroFell: [!attackerWon && Math.random() < 0.4, attackerWon && Math.random() < 0.4], lost: [autoLoss(attRegs, attackerWon ? winLoss : loseLoss), autoLoss(defRegs, attackerWon ? loseLoss : winLoss)] };
 }
-export function pendingSides(g: Game): { att: Regiment[]; def: Regiment[]; attPower: number; defPower: number; army: Army } {
+export function pendingSides(g: Game): { att: Regiment[]; def: Regiment[]; attPower: number; defPower: number; army: Army; defHero: Hero | null } {
   const p = g.pending!, army = g.armies.find((a) => a.id === p.armyId)!;
-  if (p.lair) { const def = g.lairs[p.lair].guards; return { att: army.regs, def, attPower: armyPower(army), defPower: regsPower(def), army }; }
+  if (p.lair) { const def = g.lairs[p.lair].guards; return { att: army.regs, def, attPower: armyPower(army), defPower: regsPower(def), army, defHero: null }; }
+  if (p.stage === 'field') {
+    const foes = armiesAt(g, p.cityId, g.cities[p.cityId].owner);
+    return { att: army.regs, def: foes.flatMap((a) => a.regs), attPower: armyPower(army), defPower: foes.reduce((n, a) => n + armyPower(a), 0), army, defHero: foes.find((a) => a.hero.wounded <= 0)?.hero ?? null };
+  }
   const d = defenders(g, p.cityId);
-  return { att: army.regs, def: d.regs, attPower: armyPower(army), defPower: defencePower(g, p.cityId), army };
+  return { att: army.regs, def: d.regs, attPower: armyPower(army), defPower: defencePower(g, p.cityId), army, defHero: d.hero };
 }
 export function autoResolvePending(g: Game) {
   if (!g.pending) return;
@@ -857,7 +915,8 @@ function arrive(g: Game, army: Army): boolean {
   if (army.owner === 'player') {
     declareWar(g, city.owner, true);
     if (d.regs.length === 0) { captureCity(g, city, 'player'); army.at = dest; army.path = []; army.prog = 0; checkOver(g); return true; }
-    g.pending = { armyId: army.id, cityId: dest, playerAttacks: true };
+    const field = armiesAt(g, dest, city.owner).some((a) => a.regs.length) && city.garrison.length > 0;
+    g.pending = { armyId: army.id, cityId: dest, playerAttacks: true, stage: field ? 'field' : 'walls' };
     return false;
   }
   if (city.owner === 'player') {
@@ -877,7 +936,7 @@ function arrive(g: Game, army: Army): boolean {
 // ---------- raids ----------
 
 function raidTick(g: Game) {
-  const m = MISSION[g.mission];
+  const m = MAP[g.mission];
   if (g.t < g.raid.next || g.pending) return;
   const lair = g.lairs[g.raid.from];
   if (!lair?.alive) { g.raid.next = Infinity; return; }
@@ -919,6 +978,14 @@ function dayTick(g: Game) {
   g.day++;
   economyTick(g);
   for (const a of g.armies) if (a.hero.wounded > 0) a.hero.wounded--;
+  // regiments resting in a friendly town fill their ranks again, fastest at home
+  const heal = (regs: Regiment[], rate: number) => { for (const r of regs) { const max = UNIT[r.unit].men; if (r.men < max) r.men = Math.min(max, r.men + Math.max(1, Math.round(max * rate))); } };
+  const well = countOf(g.town, 'moonwell') ? 2 : 1;
+  for (const a of g.armies) {
+    if (a.path.length || g.cities[a.at]?.owner !== a.owner) continue;
+    heal(a.regs, a.owner === 'player' ? (a.at === g.home ? 0.04 : 0.02) * well : 0.015);
+  }
+  heal(g.cities[g.home].garrison, 0.04 * well);
 
   for (const fd of FACTIONS) {
     const f = g.factions[fd.id];
@@ -935,29 +1002,32 @@ function dayTick(g: Game) {
       if (f.gold >= 90) { f.gold -= 90; army.regs.push(mkReg(g, unit.id, Math.min(2, Math.floor(g.day / 300)))); }
     }
     f.rel = clamp(f.rel + (f.war ? -0.15 : f.trade ? 0.05 : f.rel < 0 ? 0.03 : -0.01), -100, 100);
-    if (f.passive) continue;
-    if (g.day % 30 === 0 && g.day >= 270 && !f.war && g.day > f.truceUntil) {
-      const borders = cities.some((c) => NEIGHBOURS[c.id].some((n) => g.cities[n].owner === 'player'));
+    if (f.passive || f.team === 0) { if (f.passive) continue; }
+    if (g.day % 30 === 0 && g.day >= 270 && !f.war && f.team !== 0 && g.day > f.truceUntil) {
+      const borders = cities.some((c) => nb(g, c.id).some((n) => g.cities[n].owner === 'player'));
       const fear = Object.values(g.cities).filter((c) => c.owner === 'player').length >= 4 ? 2 : 1;
       const p = f.ally ? 0 : 0.15 * fear * clamp(1 - f.rel / 50, 0.1, 2.2) * (f.trade ? 0.4 : 1);
       if (borders && Math.random() < p) declareWar(g, f.id, false);
     }
     if (army && g.day % 10 === 0 && g.day >= f.rest && !army.path.length && army.regs.length >= 4) {
       const mine = armyPower(army);
-      const options = NEIGHBOURS[army.at]
+      const options = nb(g, army.at)
         .filter((n) => {
           const o = g.cities[n].owner;
           if (o === f.id) return false;
-          if (o === 'player') return f.war;
+          if (o === 'player') return f.team !== 0 && f.war;
           if (o === 'neutral') return true;
-          if (f.ally && g.factions[o]?.war) return true;
+          const other = g.factions[o];
+          if (!other || other.team === f.team) return false;
+          if (f.team === 0 || other.team === 0) return true; // allies fight your enemies, and are fought by them
+          if (f.ally && other.war) return true;
           return Math.random() < 0.2;
         })
         .map((n) => ({ n, d: defencePower(g, n) }))
         .filter((x) => mine > x.d * (g.cities[x.n].owner === 'player' ? 1.7 : 1.5))
         .sort((a, b) => a.d - b.d);
       if (options.length) {
-        army.path = [options[0].n]; army.prog = 0; f.rest = g.day + 75;
+        army.path = [options[0].n]; army.prog = 0; f.rest = g.day + 100;
         if (g.cities[options[0].n].owner === 'player') say(g, `A ${fd.name} army marches on ${CITY_DEF[options[0].n].name}!`, 'bad');
       }
     }

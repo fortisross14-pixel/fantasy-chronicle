@@ -1,6 +1,6 @@
 # Citadels & Legions — design of the city-first game
 
-One game is one mission: about **40–50 minutes at normal speed, 20–30 at fast**. You grow one city through four ages, hold off savage raids that arrive on a timer, and deal with neighbouring nations by trade or war. A campaign is a list of missions; each is a fresh game and can be replayed with another people, land or hero.
+One game is one map: about **40–50 minutes at normal speed, 20–30 at fast**. You grow one city through four ages, hold off savage raids that arrive on a timer, and conquer the map by battle and siege. Between games a lasting **legacy** grows: new peoples, maps, buildings, units and heroes.
 
 ## The shape of a game
 
@@ -83,7 +83,7 @@ You found the city as one people; the others move in if you build their homes an
 
 ## Raiders (the Factorio rule)
 
-- One to three **lairs** sit near your city. A raid sets out on a timer shown in the top bar: first at about minute 7, then every 4½–5 minutes, a little sooner each time.
+- One to three **lairs** sit near your city, depending on the map. A raid sets out on a timer shown in the top bar: first at about minute 7, then every 4½–5 minutes, a little sooner each time.
 - Each raid is bigger and draws on nastier troops: rabble and slingers first, then brutes, wolf riders and finally trolls with a chieftain.
 - You defend with your garrison, any army at home, **tower archers** from each Watchtower, and your **walls** once built.
 - A lost raid costs three tenths of your gold, food and wood and some people. It never ends the game.
@@ -93,23 +93,58 @@ Raid size by number: 2, 3, 4, 4, 5, 6, 6, 7 regiments for raids one to eight, ag
 
 ## Other nations
 
-Three nations can trade, ally, demand or pay tribute, and go to war. Missions decide which of them are active; the rest keep to themselves. A nation that takes your capital ends the game.
+Up to three nations share the map. Outside team games you can trade, ally, demand tribute or buy a truce, but to win you must break them in the end. A nation that takes your capital ends the game.
 
-## Missions
+## A game: conquest of a map
 
-| # | Mission | Goal | Gold medal |
+Every game is one map. You win by **breaking every rival nation** on it (taking all their towns). The free towns in between are optional: each one you take pays tribute, and holding every town on the map earns a bonus.
+
+| Map | Kind | Towns | Opens at |
 |---|---|---|---|
-| 1 | First Hearth | Reach Township, 80 people, beat one raid (guided) | 18 min |
-| 2 | Timber and Stone | Township, 80 arms and 300 stone in store, 150 people | 26 min |
-| 3 | The Bone Pit | Destroy both raider lairs | 30 min |
-| 4 | Good Neighbours | Two trade pacts, hold three cities | 32 min |
-| 5 | Age of Iron | Kingdom, seven regiments, 260 people | 34 min |
-| 6 | The Long Night | Beat off eight raids | 36 min |
-| 7 | Rival Crown | Destroy the Ironfang Horde | 42 min |
-| 8 | Empire | Empire age, five cities, the Great Monument | 50 min |
-| ∞ | Free Realm | Hold eight cities, any way you like | 50 min |
+| The Red Marches | 1 v 1 against the Ironfang Horde | 6 | start |
+| The Greenwood | 1 v 1 against the Silverleaf Concord | 6 | start |
+| The High Passes | 1 v 1 against Deepforge Hold | 6 | start |
+| Three Crowns | 3, all against all | 11 | 2 wins |
+| Sworn Allies | 2 v 2, the Concord fights beside you | 14 | 4 wins |
+| War of Four Banners | 4, all against all | 14 | 6 wins |
 
-Each mission unlocks the next. Replay value comes from five peoples × three lands × four heroes, and from beating the medal time.
+**Assaults come in two stages.** If a nation's army is standing in the town you attack, it meets you in the field first. Beat it and the army is gone for about five minutes, but the guards still hold the walls. You then choose: storm the walls at once with what you have left, or fall back and recover.
+
+**Recovering.** Regiments resting in a town you hold refill their ranks by themselves: about a hundred seconds from nearly empty at home, twice that in a tributary. A regiment that is wiped out is gone.
+
+**Allies** (2 v 2) cannot be attacked, never turn on you, and attack your enemies on their own. In a team war there are no truces.
+
+## The legacy: what you keep between games
+
+Finishing a game, won or lost, earns **legacy** for the people you played. Wins are worth far more; bigger maps multiply it; finishing under the map's time and holding every town add bonuses.
+
+**Peoples.** You begin with one of the three great peoples (humans, elves, orcs). Your first win opens the other two. Dwarves open at 3 wins, goblins at 5.
+
+**Each people levels up on its own (1–10):**
+
+| Level | Unlock |
+|---|---|
+| 2 | First special building |
+| 3 | First special unit |
+| 4 | Second hero |
+| 5 | Rare heroes |
+| 6 | Second special building |
+| 7 | Elite unit |
+| 8 | Third hero |
+| 9 | Epic heroes |
+| 10 | Legendary heroes |
+
+| People | Special buildings (2, 6) | Special units (3, 7) |
+|---|---|---|
+| Humans | Granary (eat a fifth less) · Guildhall (workshops +15%) | Paladins · Royal Halberdiers |
+| Elves | Elder Tree (lore, draws elves) · Moonwell (recover twice as fast) | Treants · Star Archers |
+| Orcs | War Drums (+1 regiment) · Blood Arena (veteran recruits) | Trolls · Blackguard |
+| Dwarves | Deep Vault (+30% stone and ore) · Great Forge (faster arms, cheaper gear) | Rune Golems · Hammerers |
+| Goblins | Scrap Yard (free wood and iron) · Black Market (gold, cheaper troops) | Great Wargs · Fire-pot Throwers |
+
+**Heroes.** Rarity raises a hero's three stats (Rare +2, Epic +4, Legendary +7). Your starting hero is the best rarity your people has unlocked; hired heroes roll among the unlocked rarities.
+
+A win on a 1 v 1 map is worth roughly 200–300 legacy, so a people reaches level 2 after its first win, about level 5 after four, and level 10 after roughly fourteen.
 
 ## Balance numbers
 
@@ -126,4 +161,4 @@ Rates are per minute at full staffing.
 | Tax | about 15 gold per 100 people at fair tax |
 | Age costs | Township 350 food + 300 wood (60 people) · Kingdom 500 food, 400 wood, 300 stone, 250 gold (140 people) · Empire 900 food, 600 stone, 300 iron, 600 gold (250 people) |
 
-**How this was checked.** A simple automated player was run through several missions to catch dead ends and crashes; it finishes the first mission in about 14 minutes. It plays badly, so the later-game pacing still needs a human to judge.
+**How this was checked.** A simple automated player was run through several missions to catch dead ends and crashes; it finishes the first mission in about 14 minutes. It plays badly, so the later-game pacing still needs a human to judge. Every map was also run for twenty minutes with an idle player, and a full conquest of the first map was forced through to confirm the two-stage assault, the win and the legacy award.

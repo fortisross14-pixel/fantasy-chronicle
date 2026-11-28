@@ -222,7 +222,7 @@ export class CityScene {
       if (b.def === 'walls') walls = true;
       let e = this.built.get(b.id);
       if (!e) {
-        const mesh = new THREE.Mesh(buildingModel(b.def), this.mat);
+        const mesh = new THREE.Mesh(buildingModel(BUILDING[b.def].model ?? b.def), this.mat);
         const sx = (b.w * TILE) / 9.4, sz = (b.h * TILE) / 9.4;
         mesh.scale.set(sx, (sx + sz) / 2, sz);
         mesh.position.set(wx(b.x + b.w / 2), 0, wz(b.y + b.h / 2));

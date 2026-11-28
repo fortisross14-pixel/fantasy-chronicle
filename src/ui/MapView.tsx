@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from 'react';
-import { CITIES, CITY_DEF, FACTION, FACTIONS, HERO_CLASSES, LAIRS, MAP_H, MAP_W, MISSION, RACES, RACE_IDS, ROADS, SAVAGE_COLOR, ownerColor, ownerName } from '../game/data';
+import { CITIES, CITY_DEF, FACTION, FACTIONS, HERO_CLASSES, LAIRS, MAP, MAP_H, MAP_W, RACES, RACE_IDS, ROADS, SAVAGE_COLOR, ownerColor, ownerName } from '../game/data';
 import {
-  armiesAt, armyPos, armyPower, attackLair, cityHasWalls, clock, costText, defenders, defencePower, goalState, moveTargets, orderMove, peaceCost, regsPower, suePeace,
+  armiesAt, armyPos, armyPower, attackLair, cityHasWalls, clock, costText, defenders, defencePower, goals, moveTargets, orderMove, peaceCost, regsPower, suePeace,
   type Army, type Game,
 } from '../game/state';
 import { sfx } from './audio';
@@ -53,7 +53,9 @@ function roadPath(a: string, b: string): string {
   return `M${A.x},${A.y} Q${mx - dy * k},${my + dx * k} ${B.x},${B.y}`;
 }
 
-const MapArt = memo(function MapArt() {
+const MapArt = memo(function MapArt({ on }: { on: string }) {
+  const used = new Set(on.split(','));
+  const roads = ROADS.filter(([a, b]) => used.has(a) && used.has(b));
   const art = useMemo(() => {
     const r = rng(7);
     const land = landPath();
@@ -111,8 +113,8 @@ const MapArt = memo(function MapArt() {
           return <path key={i} transform={t} d="M-6,3 q3,-8 6,0 q3,-8 6,0" fill="none" stroke="#7f9a55" strokeWidth="2" />;
         })}
       </g>
-      {ROADS.map(([a, b]) => <path key={a + b} d={roadPath(a, b)} fill="none" stroke="#f3e2b8" strokeWidth="9" strokeOpacity="0.55" strokeLinecap="round" />)}
-      {ROADS.map(([a, b]) => <path key={a + b + 'd'} d={roadPath(a, b)} fill="none" stroke="#7a5a36" strokeWidth="3.5" strokeDasharray="12 9" strokeLinecap="round" />)}
+      {roads.map(([a, b]) => <path key={a + b} d={roadPath(a, b)} fill="none" stroke="#f3e2b8" strokeWidth="9" strokeOpacity="0.55" strokeLinecap="round" />)}
+      {roads.map(([a, b]) => <path key={a + b + 'd'} d={roadPath(a, b)} fill="none" stroke="#7a5a36" strokeWidth="3.5" strokeDasharray="12 9" strokeLinecap="round" />)}
       <rect width={MAP_W} height={MAP_H} filter="url(#paper)" opacity="0.9" style={{ mixBlendMode: 'multiply' }} />
       <g transform="translate(1480 880)" opacity="0.85">
         <circle r="46" fill="#f1e3b4" fillOpacity="0.5" stroke="#5d5234" strokeWidth="3" />
@@ -151,7 +153,7 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
     <div className="map-wrap">
       <div className="map-stage">
         <PanZoom w={MAP_W} h={MAP_H} fx={home.x} fy={home.y}>
-        <MapArt />
+        <MapArt on={Object.keys(g.cities).join(',')} />
         <svg className="map-live" viewBox={`0 0 ${MAP_W} ${MAP_H}`} preserveAspectRatio="none" onClick={() => { onSelCity(null); onSelArmy(null); setSelLair(null); }}>
           {army && army.path.length > 0 && <path d={`M${armyPos(army).x},${armyPos(army).y} L${army.path.map((c) => `${CITY_DEF[c].x},${CITY_DEF[c].y}`).join(' L')}`} fill="none" stroke="#fff" strokeWidth="5" strokeDasharray="4 10" strokeLinecap="round" />}
           {lairs.map((l) => {
@@ -167,10 +169,10 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
               </g>
             );
           })}
-          {CITIES.map((c) => {
+          {CITIES.filter((c) => g.cities[c.id]).map((c) => {
             const ct = g.cities[c.id];
             const col = ownerColor(ct.owner);
-            const capital = FACTIONS.some((f) => CITY_DEF[c.id].owner === f.id) || c.id === g.home;
+            const capital = FACTIONS.some((f) => CITY_DEF[c.id].owner === f.id && !g.factions[f.id].absent) || c.id === g.home;
             const isTarget = targets.includes(c.id);
             const sc = capital ? 1.25 : 1;
             return (
@@ -289,7 +291,7 @@ function CityCard({ g, cityId, onEnter, onSelArmy }: { g: Game; cityId: string; 
   const home = cityId === g.home;
   return (
     <div className="card">
-      <span className="eyebrow" style={{ color: ownerColor(city.owner) }}>{home ? 'Your capital' : city.owner === 'player' ? 'Your tributary' : ownerName(city.owner)}</span>
+      <span className="eyebrow" style={{ color: ownerColor(city.owner) }}>{home ? 'Your capital' : city.owner === 'player' ? 'Your tributary' : f?.team === 0 ? `${ownerName(city.owner)} · ally` : ownerName(city.owner)}</span>
       <h3>{def.name}</h3>
       <div className="big-row"><b>{fmt(men)}</b><span>defenders{cityHasWalls(g, city) ? ' behind walls' : ''}</span></div>
       <p className="hint">{home ? `${likes} feel at home here.` : `${city.owner === 'player' ? 'Sends you' : 'Worth'} ${costText(def.tribute)} a minute.`}</p>
@@ -306,14 +308,14 @@ function CityCard({ g, cityId, onEnter, onSelArmy }: { g: Game; cityId: string; 
 }
 
 function Overview({ g, onDiplomacy }: { g: Game; onDiplomacy: () => void }) {
-  const m = MISSION[g.mission];
+  const m = MAP[g.mission];
   const raidIn = g.raid.next - g.t;
   return (
     <>
       <div className="card accent">
-        <span className="eyebrow">Mission · {m.name}</span>
-        {m.goals.map((o, i) => { const s = goalState(g, o); return <p key={i} className={`goal ${s.done ? 'done' : ''}`}>{s.done ? '✔' : '○'} {s.text}</p>; })}
-        <span className="dim">Gold medal under {m.par} minutes · now {clock(g.t)}</span>
+        <span className="eyebrow">{m.kind} · {m.name}</span>
+        {goals(g).map((s, i) => <p key={i} className={`goal ${s.done ? 'done' : ''}`}>{s.done ? '✔' : '○'} {s.text}</p>)}
+        <span className="dim">Time bonus under {m.par} minutes · now {clock(g.t)}</span>
       </div>
       <div className="card">
         <span className="eyebrow" style={{ color: '#c9a0ff' }}>Savage raiders</span>
@@ -322,13 +324,13 @@ function Overview({ g, onDiplomacy }: { g: Game; onDiplomacy: () => void }) {
       </div>
       <div className="card">
         <span className="eyebrow">Other nations</span>
-        {FACTIONS.map((f) => {
+        {FACTIONS.filter((f) => !g.factions[f.id].absent).map((f) => {
           const st = g.factions[f.id];
           const n = Object.values(g.cities).filter((c) => c.owner === f.id).length;
           return (
             <div className="rival" key={f.id}>
               <i style={{ background: f.color }} />
-              <div><b>{f.name}</b><span className={st.war ? 'warn' : 'dim'}>{!st.alive ? 'Destroyed' : `${n} ${n === 1 ? 'city' : 'cities'} · ${st.war ? 'at war' : st.ally ? 'ally' : st.trade ? 'trading' : st.passive ? 'keeps to itself' : 'at peace'}`}</span></div>
+              <div><b>{f.name}</b><span className={st.war ? 'warn' : 'dim'}>{!st.alive ? 'Destroyed' : `${n} ${n === 1 ? 'city' : 'cities'} · ${st.war ? 'at war' : st.ally ? 'your ally' : st.trade ? 'trading' : 'at peace'}`}</span></div>
             </div>
           );
         })}

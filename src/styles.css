@@ -212,3 +212,12 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .tabs button { padding: 8px 4px; }
 .stage-hint button { min-height: 38px; padding: 4px 14px; }
 @media (max-width: 900px) { .missions { grid-template-columns: 1fr 1fr; } .grid5 { grid-template-columns: 1fr 1fr; } }
+
+/* ---------- legacy ---------- */
+.xp { display: block; height: 6px; background: #05080c; border-radius: 3px; overflow: hidden; margin: 2px 0; } .xp u { display: block; height: 100%; }
+.track { display: flex; flex-wrap: wrap; gap: 6px; } .track span { font-size: 0.76rem; padding: 4px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+.track span.got { border-color: var(--gold); color: #ffe2a8; background: #3a2f1c; }
+.reward { display: flex; flex-direction: column; gap: 4px; background: #1d1a14; border: 1px solid var(--gold); border-radius: 12px; padding: 12px; }
+.reward b { color: #ffe2a8; } .reward span { color: var(--muted); font-size: 0.88rem; } .reward em { font-style: normal; color: var(--good); font-size: 0.9rem; }
+.missions .pick em:first-child { color: var(--gold); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; }
+.pick:disabled { opacity: 0.45; }

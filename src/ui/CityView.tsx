@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { CityScene, type Ghost } from '../city/city3d';
 import {
-  AGES, ARMOUR_TIERS, BUILDING, BUILDINGS, CATS, CITY_DEF, GATE, GRID_W, HERO_CLASSES, MAX_REGS, RACES, RACE_IDS, TECH, TECHS, TIER_COST, UNIT, UNITS, WEAPON_TIERS,
+  AGES, ARMOUR_TIERS, BUILDING, BUILDINGS, CATS, CITY_DEF, GATE, GRID_W, HERO_CLASSES, MAX_REGS, RACES, RACE_IDS, RARITIES, TECH, TECHS, UNIT, UNITS, WEAPON_TIERS,
   type HeroClass, type RaceId,
 } from '../game/data';
 import {
   HERO_COST, TAX_NAMES, armiesAt, armyCap, bldOf, canRecruit, costText, countOf, demolish, disband, equip, equipBlock, equipItem, has, heroStat, hireHero,
   houseAppeal, houseCap, links, mark, place, placeBlock, playerRegs, racePop, recruit, recruitCost, refill, refillCost, regLevel, researchBlock, spendPoint,
-  startResearch, stats, transfer,
+  startResearch, stats, tierCost, transfer,
   type Army, type Game, type Regiment,
 } from '../game/state';
+import { heroSlots } from '../game/legacy';
 import { sfx } from './audio';
 import { act } from './store';
 
@@ -152,15 +153,16 @@ export function CityView({ g }: { g: Game }) {
               <div key={c.id}>
                 <h4>{c.name}</h4>
                 <div className="grid2">
-                  {BUILDINGS.filter((b) => b.cat === c.id && b.id !== 'townhall' && (!b.house || b.house.race === g.race || racePop(g, b.house.race) > 0 || g.age >= 2)).map((b) => {
-                    const locked = b.age > g.age;
+                  {BUILDINGS.filter((b) => b.cat === c.id && b.id !== 'townhall' && (!b.race || b.race === g.race) && (!b.house || b.house.race === g.race || racePop(g, b.house.race) > 0 || g.age >= 2)).map((b) => {
+                    const sealed = !!b.lvl && g.lvl < b.lvl;
+                    const locked = b.age > g.age || sealed;
                     const full = !!b.max && countOf(g.town, b.id) >= b.max;
                     const short = !locked && !full && (Object.keys(b.cost) as (keyof typeof b.cost)[]).some((r) => (b.cost[r] ?? 0) > g.res[r]);
                     return (
                       <button key={b.id} disabled={locked || full} className={`bcard ${tool === b.id ? 'on' : ''} ${short ? 'off' : ''}`} onClick={() => pickTool(b.id)}>
                         <span className="bg">{b.glyph}</span>
                         <span className="bn">{b.name}</span>
-                        <span className="bc">{locked ? `${ageWord(b.age)} age` : full ? 'Built' : costText(b.cost)}</span>
+                        <span className="bc">{sealed ? `★ ${RACES[g.race].name} level ${b.lvl}` : locked ? `${ageWord(b.age)} age` : full ? 'Built' : `${b.race ? '★ ' : ''}${costText(b.cost)}`}</span>
                         <span className="bd">{b.desc}{b.id !== 'road' ? ` · ${b.w}×${b.h}` : ''}</span>
                       </button>
                     );
@@ -244,7 +246,7 @@ function ArmyTab({ g, flash }: { g: Game; flash: (t: string) => void }) {
       <div className="card">
         <span className="eyebrow">Regiments</span>
         <div className="big-row"><b>{total}</b><span>of {armyCap(g)} allowed in the {AGES[g.age]} age</span></div>
-        <span className="dim">Each regiment of a race needs 25 of its people living here.</span>
+        <span className="dim">Each regiment needs 25 of its people living here. Thinned regiments refill by themselves while they rest in the city.</span>
       </div>
       <div className="seg wrap">
         {armies.map((a) => <button key={a.id} className={target === a.id ? 'on' : ''} onClick={() => setTarget(a.id)}>{HERO_CLASSES[a.hero.cls].glyph} {a.hero.name}</button>)}
@@ -265,14 +267,15 @@ function ArmyTab({ g, flash }: { g: Game; flash: (t: string) => void }) {
 
       <h4>Recruit</h4>
       <div className="grid2">
-        {UNITS.filter((u) => u.needs !== 'never' && (u.race === g.race || !u.needs || racePop(g, u.race) > 0)).map((u) => {
+        {UNITS.filter((u) => u.needs !== 'never' && (u.race === g.race || !u.needs || (!u.lvl && racePop(g, u.race) > 0))).map((u) => {
           const err = canRecruit(g, u.id, list);
-          const locked = u.age > g.age;
+          const sealed = !!u.lvl && g.lvl < u.lvl;
+          const locked = u.age > g.age || sealed;
           return (
             <button key={u.id} disabled={locked} className={`bcard ${err ? 'off' : ''}`} onClick={() => { if (!err) sfx('march'); run((gg) => (canRecruit(gg, u.id, list) ?? recruit(gg, u.id, list))); }}>
               <span className="bg">{u.big ? '👹' : KIND[u.kind]}</span>
               <span className="bn">{u.name}</span>
-              <span className="bc">{locked ? `${AGES[u.age]} age` : costText(recruitCost(g, u.id))}</span>
+              <span className="bc">{sealed ? `★ ${RACES[g.race].name} level ${u.lvl}` : locked ? `${AGES[u.age]} age` : `${u.lvl ? '★ ' : ''}${costText(recruitCost(g, u.id))}`}</span>
               <span className="bd">{err && !locked && !err.startsWith('Not enough') ? err : `${u.men} ${u.needs ? RACES[u.race].plural.toLowerCase() : 'townsfolk'} · ${u.desc}`}</span>
             </button>
           );
@@ -280,7 +283,8 @@ function ArmyTab({ g, flash }: { g: Game; flash: (t: string) => void }) {
       </div>
 
       <h4>Heroes</h4>
-      {!hire && <button className="big" onClick={() => setHire(true)}>Hire a hero · {HERO_COST * heroes} gold</button>}
+      {!hire && heroes < heroSlots(g.lvl) && <button className="big" onClick={() => setHire(true)}>Hire a hero · {HERO_COST * heroes} gold</button>}
+      {heroes >= heroSlots(g.lvl) && <p className="dim pad">{heroes >= 3 ? 'You lead as many heroes as anyone can.' : `A ${heroes === 1 ? 'second' : 'third'} hero unlocks at ${RACES[g.race].name} legacy level ${heroes === 1 ? 4 : 8}.`}</p>}
       {hire && (
         <div className="grid2">
           {(Object.keys(HERO_CLASSES) as HeroClass[]).map((c) => (
@@ -298,7 +302,7 @@ function HeroCard({ g, army }: { g: Game; army: Army }) {
   const h = army.hero, cd = HERO_CLASSES[h.cls];
   return (
     <div className="card">
-      <span className="eyebrow">{cd.name} · level {h.level}</span>
+      <span className="eyebrow" style={{ color: RARITIES[h.rar ?? 0].color }}>{RARITIES[h.rar ?? 0].name} {cd.name} · level {h.level}</span>
       <h3>{cd.glyph} {h.name}</h3>
       <div className="meter thin"><u style={{ width: `${(h.xp / (h.level * 100)) * 100}%`, background: '#d8ad61' }} /></div>
       {h.wounded > 0 && <p className="warn">Wounded: back in {Math.ceil((h.wounded * 4) / 60)} min.</p>}
@@ -340,10 +344,10 @@ function RegRow({ g, r, open, onToggle, run, moveLabel, onMove, onDisband }: {
       {open && (
         <div className="reg-body">
           <button disabled={r.wt >= 2} className={wErr ? 'off' : ''} onClick={() => run((gg) => (equipBlock(gg, r, 'wt') ?? equip(gg, r, 'wt')))}>
-            {r.wt >= 2 ? 'Best weapons' : wErr?.startsWith('Research') ? wErr : `${WEAPON_TIERS[r.wt + 1]} weapons · ${costText(TIER_COST[r.wt + 1])}`}
+            {r.wt >= 2 ? 'Best weapons' : wErr?.startsWith('Research') ? wErr : `${WEAPON_TIERS[r.wt + 1]} weapons · ${costText(tierCost(g, r.wt + 1))}`}
           </button>
           <button disabled={r.at >= 2} className={aErr ? 'off' : ''} onClick={() => run((gg) => (equipBlock(gg, r, 'at') ?? equip(gg, r, 'at')))}>
-            {r.at >= 2 ? 'Best armour' : aErr?.startsWith('Research') ? aErr : `${ARMOUR_TIERS[r.at + 1]} armour · ${costText(TIER_COST[r.at + 1])}`}
+            {r.at >= 2 ? 'Best armour' : aErr?.startsWith('Research') ? aErr : `${ARMOUR_TIERS[r.at + 1]} armour · ${costText(tierCost(g, r.at + 1))}`}
           </button>
           {r.men < d.men && <button onClick={() => run((gg) => refill(gg, r))}>Refill · {costText(refillCost(g, r))}</button>}
           {moveLabel && <button onClick={onMove}>{moveLabel}</button>}
