@@ -335,6 +335,7 @@ export const POST_DEFS: Record<string, PostDef> = {
   tavern: { name: 'Tavern', w: 6, h: 6, cost: { wood: 60 }, secs: 25, max: 1, desc: 'A place to gather: +5 gold, and homes grow.', icon: 'tavern', model: 'tavern' },
   market: { name: 'Market', w: 8, h: 8, cost: { wood: 100, stone: 50 }, secs: 35, max: 1, desc: '+12 gold, and homes grow to burgher houses with a temple.', icon: 'market', model: 'market' },
   temple: { name: 'Temple', w: 8, h: 10, cost: { wood: 120, stone: 90 }, secs: 45, max: 1, desc: 'Homes grow to burgher houses with a market.', icon: 'temple', model: 'temple' },
+  post: { name: 'Guard post', w: 4, h: 4, cost: { wood: 20, stone: 30 }, secs: 20, max: 1, desc: 'Troops stationed at any barracks or guard post can be sent here in 20 seconds.', icon: 'watchtower', model: 'watchtower' },
   palisade: { name: 'Palisade', w: 3, h: 3, cost: { wood: 90 }, secs: 45, max: 1, desc: 'A wooden wall: attackers must break a gate.', icon: 'walls', model: 'walls' },
   tower: { name: 'Watchtower', w: 3, h: 3, cost: { wood: 35, stone: 35 }, secs: 25, max: 2, desc: 'Each adds a band of archers.', icon: 'watchtower', model: 'watchtower' },
 };
@@ -442,6 +443,13 @@ export const LAIRS: LairDef[] = [
   { id: 'ashpeak', name: 'Ashpeak Camp', x: 880, y: 640, near: 'ashford' },
 ];
 /** Raid waves, weakest first. Later waves draw from further down the list. */
+/** Seconds a regiment takes to move between any two of your barracks or guard posts. */
+export const DEPLOY_SECS = 20;
+/** Seconds of warning before a raid strikes the province it has picked. */
+export const RAID_WARN = 180;
+/** The raiders' stronghold that rises when every rival has fallen. */
+export const SPIRE_NAME = 'The Black Spire';
+export const SPIRE_GUARDS = ['brutes', 'brutes', 'brutes', 'trolls', 'trolls', 'wolfriders', 'wolfriders', 'slingers', 'slingers', 'rabble', 'rabble', 'trolls'];
 export const RAID_UNITS = ['rabble', 'slingers', 'rabble', 'brutes', 'slingers', 'brutes', 'wolfriders', 'brutes', 'trolls', 'wolfriders', 'trolls'];
 
 // ---------- City grid ----------

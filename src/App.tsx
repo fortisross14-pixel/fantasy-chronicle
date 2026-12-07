@@ -4,6 +4,7 @@ import type { BattleSetup, SideSetup } from './battle/sim';
 import { AGES, CITY_DEF, FACTION, FACTIONS, HERO_CLASSES, LAIRS, MAP, MAPS, MAX_REGS, PLAYER_COLOR, RACES, RACE_IDS, RARITIES, RES, RES_META, UNIT, ownerColor, ownerName, HABITS, RELICS, type HeroClass, type RaceId } from './game/data';
 import { LEVEL_XP, MAX_LEVEL, RACE_WINS, heroSlots, loadLegacy, mapOpen, maxRarity, raceLevel, raceOpen, track } from './game/legacy';
 import {
+  lairOf,
   GIFT_COST, GOALS, GOAL_REWARD, SLOTS, advance, advice, alliance, autoResolvePending, battleBuffs, checkGoals, cityHasWalls, clearSave, clock, concede, concludeBattle, costText,
   declareWarOn, demandTribute, goals, homeCover, loadGame, newGame, peaceCost, peekGame, pendingSides, pickRelic, planRaid, regPower, chooseOpening, staleSlots, OPENING_SECS, LAIR_MARCH, relWord, retreatPending, saveGame, sendGift,
   stats, suePeace, tradeIncome, tradePact, type Game, type Hero, type Regiment,
@@ -32,7 +33,7 @@ function battleSetup(g: Game): BattleSetup | null {
   const buffs = battleBuffs(g);
   if (p.lair) {
     return {
-      place: LAIRS.find((l) => l.id === p.lair)!.name, siege: false,
+      place: lairOf(g, p.lair).name, siege: false,
       sides: [
         { name: 'Your army', color: PLAYER_COLOR, regs: best(army.regs), hero: army.hero.wounded > 0 ? null : army.hero, walls: false, player: true, buffs },
         { name: 'Savages', color: ownerColor('savage'), regs: best(s.def), hero: null, walls: false, player: false },
@@ -104,7 +105,7 @@ export function App() {
   const toasts = g.log.filter((l) => g.day - l.day <= 5).slice(-3);
   const goal = g.tut >= 0 && g.tut < GOALS.length ? GOALS[g.tut] : null;
   const op = g.opening;
-  const tip = goal ?? (op && (op.stage === 'town' || op.stage === 'lair') ? { title: op.stage === 'town' ? `Take ${CITY_DEF[op.town].name}` : `Burn ${LAIRS.find((l) => l.id === op.lair)!.name}`, hint: `Your plan: ${clock(Math.max(0, op.until - g.t))} left for the reward. ${op.stage === 'town' ? 'World map → your army → the town.' : 'World map → the lair → Attack.'}` } : advice(g));
+  const tip = goal ?? (op && (op.stage === 'town' || op.stage === 'lair') ? { title: op.stage === 'town' ? `Take ${CITY_DEF[op.town].name}` : `Burn ${lairOf(g, op.lair).name}`, hint: `Your plan: ${clock(Math.max(0, op.until - g.t))} left for the reward. ${op.stage === 'town' ? 'World map → your army → the town.' : 'World map → the lair → Attack.'}` } : advice(g));
   const raidIn = g.raid.next - g.t;
   const CORE = ['gold', 'food', 'wood', 'stone'] as const;
   const extra = RES.filter((r) => !(CORE as readonly string[]).includes(r)).filter((r) => g.age >= 2 || g.res[r] > 0 || (r === 'ore' && g.tech.ironworks));
@@ -126,7 +127,7 @@ export function App() {
           )}
         </div>
         <button className={`raid ${Number.isFinite(raidIn) ? '' : 'calm'} ${raidIn < 45 ? 'soon' : ''}`} onClick={() => setPanel('goals')} title="Goals and raids">
-          <span>{Number.isFinite(raidIn) ? 'Next raid' : 'Time'}</span><b>{clock(Number.isFinite(raidIn) ? Math.max(0, raidIn) : g.t)}</b>
+          <span>{Number.isFinite(raidIn) ? (g.raid.warned && g.raid.target ? `Raid on ${CITY_DEF[g.raid.target].name}` : 'Next raid') : 'Time'}</span><b>{clock(Number.isFinite(raidIn) ? Math.max(0, raidIn) : g.t)}</b>
         </button>
         <div className="seg speed">
           {[0, 1, 2].map((sp) => <button key={sp} aria-label={['Pause', 'Normal speed', 'Fast speed'][sp]} className={g.speed === sp ? 'on' : ''} onClick={() => act((gg) => { gg.speed = sp; })}><Icon n={['pause', 'play', 'fast'][sp]} size={20} /></button>)}
@@ -212,7 +213,7 @@ export function App() {
             <h2>{m.name}</h2>
             <p className="dim">{m.brief}</p>
             {goals(g).map((st, i) => <p key={i} className={`goal ${st.done ? 'done' : ''}`}>{st.done ? '✔' : '○'} {st.text}</p>)}
-            <p className="dim">{Number.isFinite(raidIn) ? `Next raid in ${clock(Math.max(0, raidIn))} from ${LAIRS.find((l) => l.id === g.raid.from)?.name ?? 'the wilds'} · raid ${g.raid.wave + 1} · ${g.raid.won} beaten off` : 'No raids while every lair is burnt.'}</p>
+            <p className="dim">{Number.isFinite(raidIn) ? `Next raid in ${clock(Math.max(0, raidIn))} from ${lairOf(g, g.raid.from)?.name ?? 'the wilds'} · raid ${g.raid.wave + 1} · ${g.raid.won} beaten off` : 'No raids while every lair is burnt.'}</p>
             {Number.isFinite(raidIn) && <RaidPreview g={g} />}
             <p className="dim">Time {clock(g.t)} · time bonus under {m.par} minutes · {RACES[g.race].plural} at legacy level {g.lvl}</p>
             <button className="primary big" onClick={() => setPanel(null)}>Close</button>
@@ -301,7 +302,7 @@ function PendingModal({ g, onFight }: { g: Game; onFight: () => void }) {
   const men = (rs: Regiment[]) => rs.reduce((a, r) => a + r.men, 0);
   const attMen = men(s.att), defMen = men(s.def);
   const mine = p.playerAttacks ? s.attPower : s.defPower, theirs = p.playerAttacks ? s.defPower : s.attPower;
-  const name = p.lair ? LAIRS.find((l) => l.id === p.lair)!.name : CITY_DEF[p.cityId].name;
+  const name = p.lair ? lairOf(g, p.lair).name : CITY_DEF[p.cityId].name;
   const field = p.stage === 'field', storm = p.stage === 'walls' && !!p.after;
   const walls = !p.lair && !field && cityHasWalls(g, g.cities[p.cityId]);
   const guards = field ? men(g.cities[p.cityId].garrison) : 0;
@@ -363,7 +364,7 @@ function RaidPreview({ g, regs }: { g: Game; regs?: string[] }) {
 function OpeningCard({ g }: { g: Game }) {
   const o = g.opening!;
   const town = CITY_DEF[o.town], tc = g.cities[o.town];
-  const lair = LAIRS.find((l) => l.id === o.lair)!;
+  const lair = lairOf(g, o.lair);
   const guards = tc.garrison.reduce((a, r) => a + r.men, 0);
   const lairMen = g.lairs[o.lair].guards.reduce((a, r) => a + r.men, 0);
   const cover = homeCover(g);

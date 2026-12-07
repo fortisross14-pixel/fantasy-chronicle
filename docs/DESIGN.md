@@ -114,13 +114,26 @@ Battles run at 70% of real time (fast is 1.4×), so manoeuvres can be read and a
 
 ## Raiders (the Factorio rule)
 
-- One to three **lairs** sit near your city, depending on the map. A raid sets out on a timer shown in the top bar: first at about minute 7, then every 4½–5 minutes, a little sooner each time.
-- Each raid is bigger and draws on nastier troops: rabble and slingers first, then brutes, wolf riders and finally trolls with a chieftain.
-- You defend with your garrison, any army at home, **tower archers** from each Watchtower, and your **walls** once built.
-- A lost raid costs three tenths of your gold, food and wood and some people. It never ends the game.
-- March out and **burn a lair** to stop its raids; lairs grow stronger the longer they stand.
+Raids come from outside the nations, from raider lairs and later from their stronghold. They grow with every wave, so the land you hold has to be able to pay for its defence.
 
-Raid size by number: 2, 3, 4, 4, 5, 6, 6, 7 regiments for raids one to eight, against your limit of 4 / 6 / 8 / 10. Keeping pace with the ages keeps you ahead of the raids.
+- **Named in advance.** Each raid picks its target when it is planned: any province you hold, weak and well-built ones first, the capital now and then. Three minutes before it strikes, the scouts name the province:
+  - the top bar reads "Raid on Redfields 2:47"
+  - the province is ringed in red on the map
+  - its card shows the raiders' strength against its defenders
+  - the advisor says what to do
+- **The redeploy network.** Troops stand in garrisons at barracks (the capital) and guard posts (in provinces). From any of them, regiments can be sent to any other in 20 seconds, whatever the distance.
+  - A **guard post** costs 20 wood and 30 stone, and a province barracks also counts.
+  - Use **Send 1** or **Send all** on the province card. The coming raid's target is offered first.
+  - Troops trained in a province barracks start in its garrison; an army standing in a province can leave regiments there.
+- **Undefended provinces** burn: a building is lost and most villagers flee. An undefended capital is pillaged.
+- **Lairs** send the raids early on. Burning every lair stops them for nine minutes.
+
+## The end: the raiders' stronghold
+
+Breaking every rival no longer ends the map. **The Black Spire** rises beyond the last rival's walls, and from then on every raid comes from it.
+- **Attack it** from the capital, like a lair; the march is longer.
+- **Every battle there kills some of its guards**, and its raids shrink with it, down to 30% of their size. The map shows its remaining strength.
+- **Razing it wins the map.**
 
 ## Other nations
 

@@ -1,7 +1,7 @@
 // Game state and rules: one city on a fine grid, resource chains, ages and research,
 // savage raids on a timer, rival nations, tributary cities and mission goals.
 import { adjacency } from './geo';
-import { GATHER_CREW, TRADE_LOT, TRADE_PRICE, FOUND, HOUSE_TIERS, LANDS, PROV_SIZE, QUARTERS, type ProvKind, type ProvSize, type SiteKind } from './data';
+import { DEPLOY_SECS, RAID_WARN, SPIRE_GUARDS, SPIRE_NAME, type LairDef, GATHER_CREW, TRADE_LOT, TRADE_PRICE, FOUND, HOUSE_TIERS, LANDS, PROV_SIZE, QUARTERS, type ProvKind, type ProvSize, type SiteKind } from './data';
 import {
  BUILDING, BUILDINGS, CITIES, CITY_DEF, FACTION, FACTIONS, GATE, GRID_H, GRID_W, HERO_CLASSES, HERO_NAMES, ITEM_NOUN, ITEM_PREFIX,
   FORKS, FOUND_COST, HABITS, LAIRS, MAP, MAX_REGS, POST_DEFS, POST_H, POST_W, RELICS, SETTLERS, SITES, SITE_KIND, SUBURB_TAX, GATHER_KIND, isSite, RACES, RACE_IDS, RAID_UNITS, RARITIES, RES, TECH, TIER_COST, TIER_TECH, UNIT, UNITS, ownerName,
@@ -47,7 +47,11 @@ export interface Game {
   /** Regiments in training, a queue for each military building: key "home|<building id>" or "<province>|<building id>". */
   train: Record<string, (Job & { unit: string })[]>;
   town: Town; cities: Record<string, City>; armies: Army[]; factions: Record<string, FactionState>;
-  lairs: Record<string, Lair>; raid: { next: number; wave: number; won: number; from: string; plan: string[]; lost: number };
+  lairs: Record<string, Lair>; raid: { next: number; wave: number; won: number; from: string; plan: string[]; lost: number; target?: string; warned?: boolean };
+  /** Regiments on their way between barracks and guard posts. */
+  transit: { id: number; regs: Regiment[]; from: string; to: string; at: number }[];
+  /** The raiders' stronghold, once revealed: where it stands and how strong it began. */
+  spire?: { x: number; y: number; max: number };
   priority: Priority; opening: Opening | null; relicOffer: { ids: string[]; hero: number } | null;
   stash: Item[]; log: LogEntry[]; pending: Pending | null; report: Report | null;
   nextId: number; over: null | 'won' | 'lost'; tut: number; done: Record<string, number>;
@@ -60,7 +64,7 @@ export interface Game {
 }
 
 const SAVE_KEY = 'citadels-legions-slot-';
-const SAVE_V = 10;
+const SAVE_V = 11;
 export const SLOTS = [1, 2, 3];
 export const DAY_SECONDS = 4;
 const DM = DAY_SECONDS / 60; // minutes per strategic tick
@@ -442,7 +446,7 @@ export function stats(g: Game): Stats {
   for (const c of Object.values(g.cities)) {
     if (c.owner !== 'player' || c.id === g.home) continue;
     if (isSite(c.id)) {
-        s.landUpkeep += c.post ? c.post.town.bl.filter((b) => b.def !== 'hall' && b.def !== 'square' && b.def !== 'townhouse' && b.def !== 'house').length : 0;
+        s.landUpkeep += c.post ? c.post.town.bl.filter((b) => b.def !== 'hall' && b.def !== 'square' && b.def !== 'townhouse' && b.def !== 'house' && b.def !== 'post').length : 0;
       if (!linked.has(c.id)) { s.landCut++; continue; }
       const y = siteYield(g, c);
       for (const r of RES) net[r] += y.out[r] ?? 0;
@@ -885,7 +889,7 @@ export const postMax = (g: Game, def: string, c?: City) => (c ? postMaxOf(g, c, 
 /** Buildings offered in a province, in order. */
 export function postMenu(c: City): string[] {
   const gath = workable(c.id).map((x) => SITE_KIND[x].def);
-  return postKind(c) === 'town' ? ['square', 'townhouse', 'well', 'tavern', 'market', 'temple', ...gath, 'barracks', 'palisade', 'tower'] : ['hall', 'house', ...gath, 'barracks', 'palisade', 'tower'];
+  return postKind(c) === 'town' ? ['square', 'townhouse', 'well', 'tavern', 'market', 'temple', ...gath, 'barracks', 'post', 'palisade', 'tower'] : ['hall', 'house', ...gath, 'barracks', 'post', 'palisade', 'tower'];
 }
 /** A town's homes grow as its services stand: a well and a tavern, then a market and a temple too. */
 export function townTier(c: City): number {
@@ -1031,6 +1035,42 @@ function takePop(g: Game, n: number, race: RaceId | null = null) {
   if (!total) return;
   for (const b of homes) b.pop = Math.max(0, b.pop - (b.pop / total) * n);
 }
+// ----- deployment: troops move between barracks and guard posts in twenty seconds -----
+
+/** Places troops can be sent to and from: the capital with a barracks, and provinces with a barracks or a guard post. */
+export function deployNodes(g: Game): string[] {
+  const out: string[] = [];
+  if (g.cities[g.home].owner === 'player' && countOf(g.town, 'barracks')) out.push(g.home);
+  for (const c of Object.values(g.cities)) if (c.owner === 'player' && c.id !== g.home && (postDone(c, 'barracks') || postDone(c, 'post'))) out.push(c.id);
+  return out;
+}
+export function deployBlock(g: Game, from: string, to: string, n: number): string | null {
+  const nodes = deployNodes(g);
+  if (!nodes.includes(from)) return `${CITY_DEF[from].name} has no barracks or guard post`;
+  if (!nodes.includes(to)) return `${CITY_DEF[to].name} has no barracks or guard post`;
+  if (from === to) return 'Already there';
+  if (!g.cities[from].garrison.length || n < 1) return 'No troops stationed there';
+  return null;
+}
+/** Send up to n regiments of a garrison to another barracks or guard post. They arrive in twenty seconds. */
+export function deploy(g: Game, from: string, to: string, n = 99): string | null {
+  const e = deployBlock(g, from, to, n);
+  if (e) return e;
+  const regs = g.cities[from].garrison.splice(0, n);
+  g.transit.push({ id: g.nextId++, regs, from, to, at: g.t + DEPLOY_SECS });
+  mark(g, 'deploy');
+  return null;
+}
+function transitTick(g: Game) {
+  g.transit = g.transit.filter((tr) => {
+    if (g.t < tr.at) return true;
+    // if the post was lost on the way, they fall back to the capital
+    const dest = g.cities[tr.to]?.owner === 'player' ? tr.to : g.home;
+    g.cities[dest].garrison.push(...tr.regs);
+    say(g, `${tr.regs.length} regiment${tr.regs.length > 1 ? 's' : ''} reach${tr.regs.length > 1 ? '' : 'es'} ${CITY_DEF[dest].name}.`, 'info');
+    return false;
+  });
+}
 /** Leave one regiment of an army to guard where it stands, or take one back. */
 export function stationReg(g: Game, army: Army, r: Regiment): string | null {
   const c = g.cities[army.at];
@@ -1058,7 +1098,7 @@ export function exposure(g: Game, id: string): { level: 'safe' | 'watch' | 'dang
     if (pw > threat) { threat = pw; who = ownerName(a.owner); }
   }
   const H = CITY_DEF[id];
-  const lairNear = Object.values(g.lairs).some((l) => l.alive && (() => { const L = LAIRS.find((x) => x.id === l.id)!; return Math.hypot(L.x - H.x, L.y - H.y) < 420; })());
+  const lairNear = Object.values(g.lairs).some((l) => l.alive && (() => { const L = lairOf(g, l.id); return Math.hypot(L.x - H.x, L.y - H.y) < 420; })());
   if (lairNear && Number.isFinite(g.raid.next) && g.raid.next - g.t < 180) {
     const rp = regsPower(g.raid.plan.map((u) => ({ id: 0, unit: u, men: UNIT[u].men, xp: 0, wt: 0, at: 0 })));
     if (rp > threat) { threat = rp; who = 'Raiders'; }
@@ -1106,7 +1146,7 @@ export function newGame(mapId: string, race: RaceId, heroCls: HeroClass, slot = 
   const g: Game = {
     v: SAVE_V, mission: mapId, slot, t: 0, day: 1, frac: 0, speed: 1,
     res: { gold: 150, food: 280, wood: 400, stone: 80, ore: 0, iron: 0, arms: 0, lore: 0 }, hungry: false, tax: 1,
-    race, home, age: 1, tech: {}, labs: {}, train: {}, town: { occ: [], bl: [] }, cities: {}, armies: [], factions: {}, lairs: {},
+    race, home, age: 1, tech: {}, labs: {}, train: {}, transit: [], town: { occ: [], bl: [] }, cities: {}, armies: [], factions: {}, lairs: {},
     raid: { next: m.raidFirst || Infinity, wave: 0, won: 0, from: '', plan: [], lost: 0 },
     stash: [], log: [], pending: null, report: null, nextId: 1, over: null, tut: legacy.games === 0 ? 0 : -2, done: {},
     lvl, reward: null, savedAt: 0, rev: 0, priority: 'balanced', opening: null, relicOffer: null,
@@ -1235,6 +1275,7 @@ function migrate(g: Game, slot: number): Game | null {
     for (const c of Object.values(g.cities) as City[]) if (c.post && !c.post.kind) c.post.kind = 'outpost';
     g.v = 10;
   }
+  if (g.v === 10) { g.transit = []; g.v = 11; } // raids name their target; troops redeploy between posts
   if (g.v !== SAVE_V) return null;
   g.slot = slot;
   if (g.raid.next === null) g.raid.next = Infinity; // JSON cannot store Infinity
@@ -1258,6 +1299,7 @@ export function goals(g: Game): { text: string; done: boolean }[] {
   const out = m.enemies.map((f) => ({ text: `Break the ${FACTION[f].name}`, done: !g.factions[f].alive }));
   const mine = sitesOf(g, 'player').length, total = Math.max(3, Math.round(Object.keys(g.cities).filter((k) => isSite(k)).length / 3));
   if (m.keepAlly) for (const a of m.allies) out.push({ text: `Keep the ${FACTION[a].name} alive`, done: g.factions[a].alive });
+  out.push({ text: g.spire ? `Raze ${SPIRE_NAME} (${Math.round(spireShare(g) * 100)}% strength left)` : 'Then raze the raiders\' stronghold that rises', done: !!g.spire && !g.lairs.spire?.alive });
   out.push({ text: `${m.bonus.name}: ${m.bonus.text} (+${m.bonus.xp} legacy)`, done: bonusDone(g) });
   out.push({ text: `Settle ${total} provinces (${mine} / ${total})`, done: mine >= total });
   return out;
@@ -1286,7 +1328,27 @@ function checkOver(g: Game) {
   if (g.over) return;
   if (g.cities[g.home].owner !== 'player') finishGame(g, false);
   else if (MAP[g.mission].keepAlly && MAP[g.mission].allies.some((a) => !g.factions[a].alive)) { say(g, 'Your ally has fallen, and with it your cause.', 'bad'); finishGame(g, false); }
-  else if (MAP[g.mission].enemies.every((f) => !g.factions[f].alive)) finishGame(g, true);
+  else if (MAP[g.mission].enemies.every((f) => !g.factions[f].alive)) {
+    if (!g.spire) revealSpire(g);
+    else if (!g.lairs.spire?.alive) finishGame(g, true);
+  }
+}
+/** With every rival broken, the raiders' own stronghold rises where the last of them stood. */
+function revealSpire(g: Game) {
+  const m = MAP[g.mission];
+  const last = m.cities.map((id) => CITY_DEF[id]).filter((c) => m.enemies.includes(c.owner));
+  const at = last.length ? last[last.length - 1] : CITY_DEF[g.home];
+  const H = CITY_DEF[g.home], dx = at.x - H.x, dy = at.y - H.y, d = Math.hypot(dx, dy) || 1;
+  const x = clamp(at.x + (dx / d) * 120, 120, 1480), y = clamp(at.y + (dy / d) * 90, 110, 890);
+  const k = 1 + Math.min(1.5, g.raid.wave * 0.08);
+  const guards = SPIRE_GUARDS.map((u, i) => mkReg(g, u, i % 3 === 0 && k > 1.4 ? 1 : 0));
+  g.lairs.spire = { id: 'spire', alive: true, guards };
+  g.spire = { x, y, max: regsPower(guards) };
+  g.raid.from = 'spire';
+  if (!Number.isFinite(g.raid.next)) g.raid.next = g.t + 240;
+  planRaid(g);
+  say(g, `${SPIRE_NAME} rises beyond the last rival's walls. The raids come from there now: every fight against it weakens them, and razing it wins the war.`, 'bad');
+  g.report = { title: `${SPIRE_NAME} is revealed`, won: true, lines: ['Every rival has fallen, but the raids go on.', `Strike ${SPIRE_NAME} from your capital. Each battle there shrinks the raids it sends.`, 'Raze it to win the map.'] };
 }
 /** Give up: counts as a loss and still banks some legacy. */
 export function concede(g: Game) { if (!g.over) finishGame(g, false); }
@@ -1316,6 +1378,10 @@ export function advice(g: Game): { title: string; hint: string } {
   const threat = g.armies.find((a) => a.owner !== 'player' && a.path.length && g.cities[a.path[a.path.length - 1]].owner === 'player');
   if (threat) return { title: `Defend ${CITY_DEF[threat.path[threat.path.length - 1]].name}`, hint: `A ${ownerName(threat.owner)} army is marching on it.` };
   if (g.raid.next - g.t < 60 && playerRegs(g).length < 2) return { title: 'Raiders are close', hint: 'Recruit troops or build watchtowers now.' };
+  if (g.raid.warned && g.raid.target) {
+    const o = raidOdds(g);
+    if (o.guard < o.raid) return { title: `Raid on ${CITY_DEF[g.raid.target].name} in ${clock(Math.max(0, g.raid.next - g.t))}`, hint: deployNodes(g).includes(g.raid.target) ? 'Send troops there from a barracks or guard post (20 s).' : 'March an army there: it has no guard post to deploy to.' };
+  }
   if (g.hungry || s.net.food < 0) return { title: 'Grow more food', hint: s.farms > s.milled && g.age >= 2 ? 'A Windmill doubles your farms.' : 'Build farms beside a road.' };
   if (s.unlinked) return { title: 'Buildings without a road', hint: 'Red buildings touch no road and do nothing.' };
   if (!countOf(g.town, 'lumber') && !sites(g).some((b) => b.def === 'lumber')) return { title: 'Wood comes from lumber camps', hint: g.res.wood >= 10 ? 'Build a Lumber Camp (Industry) beside a road. It costs mostly gold and stone.' : 'Low on wood: buy some with gold at the Town Hall, then build a Lumber Camp.' };
@@ -1487,8 +1553,15 @@ function finishLair(g: Game, army: Army, lair: Lair, o: BattleOutcome) {
   if (o.heroFell[0] && !hasRelic(army.hero, 'charm')) army.hero.wounded = 20;
   const lines = [`You lost ${o.lost[0]} soldiers. The savages lost ${o.lost[1]}.`];
   spoils(g, [army.hero], o.lost[1], o.attackerWon, lines);
-  const name = LAIRS.find((l) => l.id === lair.id)!.name;
+  const name = lairOf(g, lair.id).name;
   army.quest = ''; army.away = g.t + 25; // the march home
+  if (lair.id === 'spire') {
+    if (o.attackerWon) { lair.alive = false; lair.guards = []; lines.push(`${SPIRE_NAME} falls. The raids are over.`); }
+    else { lines.push(`${SPIRE_NAME} still stands, at ${Math.round(spireShare(g) * 100)}% of its strength. Its raids shrink with it.`); planRaid(g); }
+    lines.push('The army is marching home.');
+    g.report = { title: o.attackerWon ? `${SPIRE_NAME} is razed` : `Beaten back at ${SPIRE_NAME}`, won: o.attackerWon, lines };
+    return;
+  }
   if (o.attackerWon) {
     lair.alive = false; lair.guards = []; lair.regrow = g.t + LAIR_REGROW;
     if (g.raid.wave < 3) mark(g, 'clear');
@@ -1626,8 +1699,8 @@ export function attackLair(g: Game, army: Army, lairId: string): string | null {
   if (army.at !== g.home || army.path.length) return 'The army must be in your capital';
   if ((army.away ?? 0) > g.t) return 'The army is still away';
   if (!army.regs.length) return 'The army has no soldiers';
-  army.away = g.t + LAIR_MARCH; army.quest = lairId;
-  say(g, `${army.hero.name} marches on ${LAIRS.find((l) => l.id === lairId)!.name}. The city stands without them for a while.`, 'info');
+  army.away = g.t + LAIR_MARCH * (lairId === 'spire' ? 1.5 : 1); army.quest = lairId;
+  say(g, `${army.hero.name} marches on ${lairOf(g, lairId).name}. The city stands without them for a while.`, 'info');
   return null;
 }
 const LAIR_REGROW = 540;
@@ -1646,7 +1719,7 @@ function openingTick(g: Game) {
   const ring = new Set(nb(g, g.home));
   for (const n of [...ring]) for (const m of nb(g, n)) ring.add(m);
   const town = [...ring].filter((c) => c !== g.home && g.cities[c].owner === 'neutral' && (CITY_DEF[c].size ?? 'medium') !== 'small').sort((a, b) => edgeLen(g.home, a) - edgeLen(g.home, b))[0];
-  const lair = Object.values(g.lairs).filter((l) => l.alive).map((l) => LAIRS.find((x) => x.id === l.id)!).sort((a, b) => Math.hypot(a.x - H.x, a.y - H.y) - Math.hypot(b.x - H.x, b.y - H.y))[0];
+  const lair = Object.values(g.lairs).filter((l) => l.alive).map((l) => lairOf(g, l.id)).sort((a, b) => Math.hypot(a.x - H.x, a.y - H.y) - Math.hypot(b.x - H.x, b.y - H.y))[0];
   if (!town || !lair) { g.opening = { stage: 'done', town: '', lair: '', until: 0 }; return; }
   g.opening = { stage: 'brief', town, lair: lair.id, until: 0 };
 }
@@ -1655,7 +1728,7 @@ export function chooseOpening(g: Game, pick: 'town' | 'lair') {
   const o = g.opening;
   if (!o || o.stage !== 'brief') return;
   o.stage = pick; o.until = g.t + OPENING_SECS;
-  say(g, pick === 'town' ? `Plan: take ${CITY_DEF[o.town].name} before ${clock(o.until)}.` : `Plan: burn ${LAIRS.find((l) => l.id === o.lair)!.name}.`, 'info');
+  say(g, pick === 'town' ? `Plan: take ${CITY_DEF[o.town].name} before ${clock(o.until)}.` : `Plan: burn ${lairOf(g, o.lair).name}.`, 'info');
 }
 function openingTown(g: Game, cityId: string) {
   const o = g.opening;
@@ -1708,12 +1781,47 @@ function arrive(g: Game, army: Army): boolean {
 
 // ---------- raids ----------
 
+/** A lair's place and name; the stronghold stands wherever it rose. */
+export function lairOf(g: Game, id: string): LairDef {
+  if (id === 'spire' && g.spire) return { id, name: SPIRE_NAME, x: g.spire.x, y: g.spire.y, near: g.home };
+  return LAIRS.find((l) => l.id === id) ?? { id, name: 'the wilds', x: CITY_DEF[g.home].x, y: CITY_DEF[g.home].y, near: g.home };
+}
+/** How much of its strength the stronghold still has (1 before it is found). */
+export const spireShare = (g: Game) => (g.spire && g.lairs.spire ? Math.max(0.3, regsPower(g.lairs.spire.guards) / g.spire.max) : 1);
+/** Every province the raiders could strike: the capital and every province you hold. */
+const raidTargets = (g: Game) => Object.values(g.cities).filter((c) => c.owner === 'player').map((c) => c.id);
+/** Raiders pick a target in advance: weak and rich provinces first, the capital now and then. */
+function pickRaidTarget(g: Game): string {
+  const list = raidTargets(g);
+  if (list.length <= 1 || Math.random() < 0.3) return g.home;
+  const scored = list.map((id) => ({ id, s: (id === g.home ? 0.6 : 1) * (1 + (g.cities[id].post?.town.bl.length ?? 0) / 6) / (1 + defencePower(g, id) / 150) }));
+  const total = scored.reduce((a, b) => a + b.s, 0);
+  let r = Math.random() * total;
+  for (const x of scored) { r -= x.s; if (r <= 0) return x.id; }
+  return g.home;
+}
+/** The strength of the coming raid, against what now stands at its target. */
+export function raidOdds(g: Game): { raid: number; guard: number } {
+  return { raid: regsPower(g.raid.plan.map((u) => mkRegGhost(u))), guard: defencePower(g, g.raid.target ?? g.home) };
+}
+
 /** Decide the next raid now, so the player can see what is coming. */
 export function planRaid(g: Game) {
   const m = MAP[g.mission];
   const w = (g.raid.wave + 1) * m.raidGrow;
-  const n = clamp(Math.round(1.5 + w * 0.7), 2, 12), reach = clamp(Math.round(1 + w * 1.1), 2, RAID_UNITS.length);
+  // every fight against the stronghold leaves its raids smaller
+  const n = clamp(Math.round((1.5 + w * 0.7) * spireShare(g)), 2, 14), reach = clamp(Math.round(1 + w * 1.1), 2, RAID_UNITS.length);
   g.raid.plan = Array.from({ length: n }, () => RAID_UNITS[Math.floor(Math.random() * reach)]);
+  g.raid.target = pickRaidTarget(g);
+  g.raid.warned = false;
+}
+/** Three minutes ahead, the scouts name the province the raid will strike. */
+function raidWarning(g: Game) {
+  if (g.raid.warned || !Number.isFinite(g.raid.next) || g.raid.next - g.t > RAID_WARN) return;
+  if (!g.raid.target || g.cities[g.raid.target]?.owner !== 'player') g.raid.target = g.home;
+  g.raid.warned = true;
+  const o = raidOdds(g);
+  say(g, `Scouts: raiders will strike ${CITY_DEF[g.raid.target].name} in 3 minutes${o.guard < o.raid ? '. It cannot hold them as it stands' : ''}.`, 'bad');
 }
 function raidTick(g: Game) {
   if (g.t < g.raid.next || g.pending) return;
@@ -1730,13 +1838,15 @@ function raidTick(g: Game) {
   g.armies.push(army);
   g.raid.next = g.t + Math.max(150, m.raidEvery - g.raid.wave * 8);
   // lairs grow while they stand
-  for (const l of Object.values(g.lairs)) if (l.alive && l.guards.length < 9 && g.raid.wave % 2 === 0) l.guards.push(mkReg(g, RAID_UNITS[Math.floor(Math.random() * reach)]));
+  for (const l of Object.values(g.lairs)) if (l.alive && l.id !== 'spire' && l.guards.length < 9 && g.raid.wave % 2 === 0) l.guards.push(mkReg(g, RAID_UNITS[Math.floor(Math.random() * reach)]));
   const alive = Object.values(g.lairs).filter((l) => l.alive);
-  g.raid.from = alive[g.raid.wave % alive.length].id;
+  const thisTarget = g.raid.target;
+  g.raid.from = g.lairs.spire?.alive ? 'spire' : alive[g.raid.wave % alive.length].id;
   planRaid(g);
-  // raiders go for easy pickings: an outpost that cannot hold them is a likelier target than the city
-  const land = sitesOf(g, 'player').map((c) => ({ c, d: defencePower(g, c.id) })).sort((a, b) => a.d - b.d)[0];
-  const target = land && land.d < armyPower(army) * 0.8 && Math.random() < 0.6 ? land.c.id : g.home;
+  const nextTarget = g.raid.target;
+  g.raid.target = thisTarget;
+  // the raid strikes the province the scouts named (the capital, if that province is no longer yours)
+  const target = g.raid.target && g.cities[g.raid.target]?.owner === 'player' ? g.raid.target : g.home;
   army.at = target;
   if (defenders(g, target).regs.length === 0) {
     const lines = target === g.home ? ['Nobody stood on the walls.'] : ['Nobody guarded it.'];
@@ -1744,17 +1854,19 @@ function raidTick(g: Game) {
     g.raid.lost++;
     g.armies.splice(g.armies.indexOf(army), 1);
     g.report = { title: target === g.home ? 'Raiders sack your undefended city' : `Raiders burn ${CITY_DEF[target].name}`, won: false, lines };
+    g.raid.target = nextTarget; g.raid.warned = false;
     return;
   }
   if (target !== g.home) say(g, `Raiders fall on ${CITY_DEF[target].name}!`, 'bad');
   g.pending = { armyId: army.id, cityId: target, playerAttacks: false, raid: true };
+  g.raid.target = nextTarget; g.raid.warned = false;
 }
 function lairTick(g: Game) {
   for (const l of Object.values(g.lairs)) {
     if (l.alive || !l.regrow || g.t < l.regrow) continue;
     l.alive = true; l.regrow = 0;
     l.guards = [mkReg(g, 'rabble'), mkReg(g, 'slingers'), mkReg(g, 'brutes'), mkReg(g, 'brutes')];
-    say(g, `Savages have returned to ${LAIRS.find((x) => x.id === l.id)!.name}.`, 'bad');
+    say(g, `Savages have returned to ${lairOf(g, l.id).name}.`, 'bad');
     if (!Number.isFinite(g.raid.next)) { g.raid.next = g.t + 180; g.raid.from = l.id; planRaid(g); }
   }
 }
@@ -1899,6 +2011,8 @@ export function advance(g: Game, dt: number) {
   researchTick(g, secs);
   buildTick(g, secs);
   trainTick(g, secs);
+  transitTick(g);
+  raidWarning(g);
   postTick(g, secs);
   for (const a of [...g.armies]) {
     if (!a.path.length || !g.armies.includes(a)) continue;

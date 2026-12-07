@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import { CITIES, CITY_DEF, FACTION, FACTIONS, FOUND, LANDS, PROV_SIZE, HERO_CLASSES, LAIRS, MAP, MAP_H, MAP_W, RACES, RES, SETTLERS, SITES, SITE_KIND, UNIT, RACE_IDS, ROADS, SAVAGE_COLOR, isSite, ownerColor, ownerName } from '../game/data';
 import {
-  armiesAt, armyPos, exposure, kindsOf, postKind, provSize, foundBlock, foundOutpost, postCap, settlerWalk, siteYield, sitesOf, stationReg, supplied, townsOf, unstationReg, armyPower, attackLair, friendly, travelSecs, LAIR_MARCH, cityHasWalls, clock, costText, defenders, defencePower, goals, moveTargets, orderMove, peaceCost, regsPower, suePeace,
+  armiesAt, armyPos, exposure, kindsOf, lairOf, deploy, deployBlock, deployNodes, raidOdds, spireShare, postKind, provSize, foundBlock, foundOutpost, postCap, settlerWalk, siteYield, sitesOf, stationReg, supplied, townsOf, unstationReg, armyPower, attackLair, friendly, travelSecs, LAIR_MARCH, cityHasWalls, clock, costText, defenders, defencePower, goals, moveTargets, orderMove, peaceCost, regsPower, suePeace,
   type Army, type Game,
 } from '../game/state';
 import { ART } from './art';
@@ -138,14 +138,14 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
   const targets = army ? moveTargets(g, army) : [];
   const city = selCity ? g.cities[selCity] : null;
   const home = CITY_DEF[g.home];
-  const lairs = LAIRS.filter((l) => g.lairs[l.id]);
+  const lairs = [...LAIRS.filter((l) => g.lairs[l.id]), ...(g.lairs.spire ? [lairOf(g, 'spire')] : [])];
   const raidIn = g.raid.next - g.t;
-  const from = LAIRS.find((l) => l.id === g.raid.from);
+  const from = lairOf(g, g.raid.from);
   const cells = provinceCells(Object.keys(g.cities));
 
   const stationed: Record<string, number> = {};
   const tokens = g.armies.filter((a) => a.owner !== 'savage').map((a) => {
-    const quest = a.quest ? LAIRS.find((l) => l.id === a.quest) : (a.away ?? 0) > g.t ? null : undefined;
+    const quest = a.quest ? lairOf(g, a.quest) : (a.away ?? 0) > g.t ? null : undefined;
     if (quest) return { a, x: quest.x + 30, y: quest.y - 30 };
     const p = armyPos(a);
     let ox = 0;
@@ -174,9 +174,33 @@ export function MapView({ g, selCity, selArmy, onSelCity, onSelArmy, onEnterCity
               );
             })}
           </g>
+          {g.raid.warned && g.raid.target && g.cities[g.raid.target] && (() => {
+            const T = CITY_DEF[g.raid.target];
+            return (
+              <g transform={`translate(${T.x} ${T.y})`} pointerEvents="none">
+                <circle r="70" fill="none" stroke="#e0503c" strokeWidth="6" strokeDasharray="14 10" className="pulse" />
+                <g transform="translate(0 -84)">
+                  <path d="M-74,-16 H74 V14 H-74 Z" className="plate" style={{ stroke: '#e0503c' }} />
+                  <text y="5" textAnchor="middle" className="city-label small" style={{ fill: '#ffb4a8' }}>Raid in {clock(Math.max(0, g.raid.next - g.t))}</text>
+                </g>
+              </g>
+            );
+          })()}
           {army && army.path.length > 0 && <path d={`M${armyPos(army).x},${armyPos(army).y} L${army.path.map((c) => `${CITY_DEF[c].x},${CITY_DEF[c].y}`).join(' L')}`} fill="none" stroke="#f3ead6" strokeWidth="5" strokeDasharray="2 12" strokeLinecap="round" className="march" />}
           {lairs.map((l) => {
             const alive = g.lairs[l.id].alive;
+            if (l.id === 'spire') return (
+              <g key={l.id} transform={`translate(${l.x} ${l.y})`} className="city-node" opacity={alive ? 1 : 0.45} onClick={(e) => { e.stopPropagation(); setSelLair(l.id); onSelCity(null); onSelArmy(null); }}>
+                <circle r="64" fill="transparent" />
+                {alive && <circle r="52" fill="#c03030" opacity="0.18" className="pulse" />}
+                {selLair === l.id && <circle r="48" fill="none" stroke="#fff" strokeWidth="5" />}
+                <path d="M-26,24 L-16,-20 L-8,-6 L0,-58 L8,-6 L16,-20 L26,24 Z" fill="#241826" stroke="#0c0810" strokeWidth="3" strokeLinejoin="round" />
+                <path d="M-4,24 V10 a4,4 0 0 1 8,0 V24 Z" fill="#e05030" />
+                <circle cx="0" cy="-30" r="4" fill="#ff6040" />
+                <path d={`M${-(l.name.length * 5 + 14)},32 H${l.name.length * 5 + 14} V58 H${-(l.name.length * 5 + 14)} Z`} className="plate" style={{ stroke: '#c03030' }} />
+                <text y="51" textAnchor="middle" className="city-label small">{alive ? `${l.name} · ${Math.round(spireShare(g) * 100)}%` : 'Razed'}</text>
+              </g>
+            );
             return (
               <g key={l.id} transform={`translate(${l.x} ${l.y})`} className="city-node" opacity={alive ? 1 : 0.45} onClick={(e) => { e.stopPropagation(); setSelLair(l.id); onSelCity(null); onSelArmy(null); }}>
                 <circle r="46" fill="transparent" />
@@ -280,18 +304,19 @@ const yieldText = (out: Partial<Record<string, number>>) => Object.entries(out).
 const kindNames = (id: string) => kindsOf(id).map((k) => SITE_KIND[k].name.toLowerCase()).join(' and ');
 
 function LairCard({ g, id }: { g: Game; id: string }) {
-  const l = LAIRS.find((x) => x.id === id)!, st = g.lairs[id];
+  const l = lairOf(g, id), st = g.lairs[id];
+  const spire = id === 'spire';
   const men = st.guards.reduce((s, r) => s + r.men, 0);
   const armies = armiesAt(g, g.home, 'player').filter((a) => a.regs.length);
   const out = g.armies.find((a) => a.owner === 'player' && a.quest === id);
   return (
     <div className="card accent">
-      <span className="eyebrow" style={{ color: '#c9a0ff' }}>Raider lair</span>
+      <span className="eyebrow" style={{ color: spire ? '#ff8a70' : '#c9a0ff' }}>{spire ? `Raider stronghold · ${Math.round(spireShare(g) * 100)}% strength` : 'Raider lair'}</span>
       <h3>{l.name}</h3>
       {st.alive ? (
         <>
           <div className="big-row"><b>{fmt(men)}</b><span>savages guard it</span></div>
-          <p className="hint">Raids come from here. It grows stronger the longer it stands.</p>
+          <p className="hint">{spire ? 'Every raid now comes from here. Each battle here shrinks the raids it sends; razing it wins the map.' : 'Raids come from here. It grows stronger the longer it stands.'}</p>
           <p className="dim">The army marches out for about {LAIR_MARCH} seconds, fights, then takes about 25 seconds to return. Your city has only its garrison and towers meanwhile.</p>
           {armies.map((a) => {
             const mine = armyPower(a), theirs = regsPower(st.guards);
@@ -300,7 +325,7 @@ function LairCard({ g, id }: { g: Game; id: string }) {
           {out && <p className="warn">{out.hero.name} is on the march here: {clock(Math.max(0, (out.away ?? 0) - g.t))}.</p>}
           {!armies.length && !out && <p className="warn">You need an army with soldiers in your capital.</p>}
         </>
-      ) : <p className="hint">Burnt out. Savages return in {clock(Math.max(0, (st.regrow ?? 0) - g.t))}.</p>}
+      ) : <p className="hint">{spire ? 'Razed.' : `Burnt out. Savages return in ${clock(Math.max(0, (st.regrow ?? 0) - g.t))}.`}</p>}
     </div>
   );
 }
@@ -367,6 +392,7 @@ function CityCard({ g, cityId, onEnter, onSelArmy }: { g: Game; cityId: string; 
       )}
       {home && <button className="primary big" onClick={onEnter}>Go to the city</button>}
       {myArmies.map((a) => <button key={a.id} className="big" onClick={() => onSelArmy(a.id)}><Icon n="army" size={18} />Move {a.hero.name}'s army</button>)}
+      {city.owner === 'player' && <DeployPanel g={g} id={cityId} />}
       {f && f.alive && (
         <div className="sub">
           <span className={f.war ? 'warn' : 'dim'}>{f.war ? 'At war with you' : g.day <= f.truceUntil ? 'Truce in force' : 'At peace with you'}</span>
@@ -391,7 +417,7 @@ function Overview({ g, onDiplomacy }: { g: Game; onDiplomacy: () => void }) {
         <span className="eyebrow" style={{ color: '#c9a0ff' }}>Savage raiders</span>
         {Number.isFinite(raidIn) ? <div className="big-row"><b className={raidIn < 60 ? 'bad' : ''}>{clock(Math.max(0, raidIn))}</b><span>to raid {g.raid.wave + 1}</span></div> : <p className="hint">Every lair is burnt. Raids resume when the savages return.</p>}
         {Number.isFinite(raidIn) && <div className="raidplan">{[...g.raid.plan.reduce((m, u) => m.set(u, (m.get(u) ?? 0) + 1), new Map<string, number>())].map(([u, n]) => <span key={u}><b>{n} ×</b> {UNIT[u].name}</span>)}</div>}
-        <span className="dim">From {LAIRS.find((l) => l.id === g.raid.from)?.name ?? 'the wilds'} · {g.raid.won} beaten off · tap a lair to attack it</span>
+        <span className="dim">From {lairOf(g, g.raid.from)?.name ?? 'the wilds'} · {g.raid.won} beaten off · tap a lair to attack it</span>
       </div>
       <Territory g={g} />
       <div className="card">
@@ -504,7 +530,37 @@ function SiteCard({ g, id, onEnter, onSelArmy }: { g: Game; id: string; onEnter:
           <button onClick={() => onSelArmy(a.id)}><Icon n="army" size={18} />Move army</button>
         </div>
       ))}
-      {!arms.length && <p className="dim">{c.garrison.length ? `${c.garrison.length} regiment${c.garrison.length > 1 ? 's' : ''} on guard.` : 'To guard it, march an army here and leave a regiment.'}</p>}
+      <DeployPanel g={g} id={id} />
+    </div>
+  );
+}
+
+/** Troops stationed here, and sending them to any other barracks or guard post in twenty seconds. */
+function DeployPanel({ g, id }: { g: Game; id: string }) {
+  const [to, setTo] = useState<string>('');
+  const c = g.cities[id], nodes = deployNodes(g), here = nodes.includes(id);
+  const others = nodes.filter((n) => n !== id);
+  const target = to && others.includes(to) ? to : g.raid.warned && g.raid.target && others.includes(g.raid.target) ? g.raid.target : others[0] ?? '';
+  const coming = g.transit.filter((t) => t.to === id), leaving = g.transit.filter((t) => t.from === id);
+  const warn = g.raid.warned && g.raid.target === id ? raidOdds(g) : null;
+  return (
+    <div className="sub deploy">
+      <span className="eyebrow">Garrison · {c.garrison.length} regiment{c.garrison.length === 1 ? '' : 's'}{here ? ' · barracks or post' : ''}</span>
+      {warn && <p className={warn.guard < warn.raid ? 'warn' : 'hint'}>Raid here in {clock(Math.max(0, g.raid.next - g.t))}: {fmt(warn.raid)} raiders against {fmt(warn.guard)}.</p>}
+      {c.garrison.length > 0 && <span className="dim">{c.garrison.map((r) => `${UNIT[r.unit].name} ${r.men}`).join(' · ')}</span>}
+      {coming.map((t) => <span key={t.id} className="dim">{t.regs.length} arriving from {CITY_DEF[t.from].name} in {clock(Math.max(0, t.at - g.t))}</span>)}
+      {leaving.map((t) => <span key={t.id} className="dim">{t.regs.length} on the way to {CITY_DEF[t.to].name}: {clock(Math.max(0, t.at - g.t))}</span>)}
+      {!here && <p className="dim">{id === g.home ? 'Build a barracks to send troops from here.' : 'Build a guard post or barracks here, and troops can be sent in from any other in 20 seconds.'}</p>}
+      {here && c.garrison.length > 0 && others.length > 0 && (
+        <div className="deploy-row">
+          <select value={target} onChange={(e) => setTo(e.target.value)}>
+            {others.map((n) => <option key={n} value={n}>{CITY_DEF[n].name}{g.raid.warned && g.raid.target === n ? ' (raid coming)' : ''}</option>)}
+          </select>
+          <button onClick={() => { const e = act((gg) => deploy(gg, id, target, 1)); if (e) window.alert(e); else sfx('march'); }}>Send 1</button>
+          <button className="primary" onClick={() => { const e = act((gg) => deploy(gg, id, target)); if (e) window.alert(e); else sfx('march'); }}>Send all</button>
+        </div>
+      )}
+      {here && others.length === 0 && <p className="dim">No other barracks or guard post to send them to yet.</p>}
     </div>
   );
 }
