@@ -16,13 +16,18 @@ Blossom Glen: one road, three nights, and Crumb, Gorm's little brother. A master
 
 ## The main building
 
-The keep is a core with nine places: four sides for halls, four corners for towers, and the top. Raising the keep adds a floor to the core (five at most) and opens more places: 2, 4, 6, 8, 8. No part can have more floors than the keep; halls stop at three, towers at five.
+The keep is a core with one floor per level (five at most). Halls and towers are added to it as free shapes: pick one, and it stands against the keep in green with arrows round it.
 
+- Arrows pull it wider, deeper or higher; the round arrow turns it in steps of 15 degrees; dragging slides it along the building. It always keeps touching the keep or a part that does. The panel has the same steps as buttons.
+- The building is laid anew for every size: more windows, longer roofs, more domes, its own footing and, beyond the terrace, its own door and steps.
+- A hall may not stand inside another hall, but a tower may rise out of one. Water, steep ground, walls and houses stop it.
+- A higher keep allows more parts (3, 6, 9, 12, 16) and bigger ones: `limits` in `src/castle/parts.ts`.
+- Price: every floor costs 1.45 times the one below, and the ground covered counts more than in proportion. What a part gives grows a little slower than its size. Making it smaller gives something back.
 - Halls: great hall (homes), storehall (stores), guard hall (soldiers), chapel (essence), treasury (gold), library (towers), royal rooms (splendour).
 - Towers: round (archers who shoot), strong (keep strength), bell (workshops), wizard (powers return sooner), lantern (splendour).
 - Tops: steep roofs, battlements, great spire, golden dome.
 
-Every floor counts, and every part adds splendour. Prices and effects are `PARTS` in `src/game/data.ts`, shapes are in `src/castle/keep.ts`, places and sizes in `src/castle/parts.ts`. A castle saved before the keep came in parts is given the finished keep of its level (`FULL`), so it never looks poorer than it was.
+Prices and effects are `PARTS` in `src/game/data.ts`, shapes are in `src/castle/keep.ts`, places and sizes in `src/castle/parts.ts`. A castle saved before the keep came in parts is given the finished keep of its level (`FULL`), so it never looks poorer than it was.
 
 ## Soldiers
 

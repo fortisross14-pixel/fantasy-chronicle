@@ -11,14 +11,15 @@ import { BUILDS, FIRST, FOES, LEVELS, levelOf, POWERS, TOWERS, TROOPS, WALLS, ti
 import { styleOf } from './look';
 import { showcase } from './showcase';
 import { Sim, side, type Save } from './sim';
-import { slotAt, TOP, type Part, type PartKind } from '../castle/parts';
+import { BASE, cling, heightOf, HALL, off, outline, tidy, TOP, TOWER, typeOf, type Part, type PartKind, type Shape } from '../castle/parts';
 import { Lesson } from './lesson';
 import type { Look, Store } from './store';
 import type { Ev, Route, Squad, Struct, Unit } from './types';
 import { View, type Ghost, type GhostInfo } from './view';
 
-/** What a place on the keep is called. */
-export const SLOT = ['Front', 'Right side', 'Back', 'Left side', 'Front right corner', 'Back right corner', 'Back left corner', 'Front left corner', 'Top'];
+/** A hall or tower in your hands: not paid for yet. */
+export interface Draft { /** the part it changes, or -1 for a new one */ id: number; p: Shape; why: string | null; cost: Bag; back: Bag; /** it turns by itself until you turn it */ auto: boolean; same: boolean }
+export type Knob = 'left' | 'right' | 'front' | 'up' | 'turn' | 'move';
 export type Tool = Ghost | { t: 'power'; kind: PowerKind };
 export interface Toast { id: number; text: string; tone: 'warn' | 'good' | 'info'; x?: number; z?: number; at: number }
 export interface Banner { title: string; line: string; tone: 'night' | 'day' | 'boss' | 'good'; until: number }
@@ -94,25 +95,87 @@ export class Play {
 
   // ------------------------------------------------------------ hands
   take(t: Tool | null) {
-    this.tool = t; this.from = null; this.waiting = false; this.ghost = null; this.slot = null; this.view.tryPart(0, null); if (t) { this.sel = null; this.picked = []; } this.view.ghost(null);
+    this.tool = t; this.from = null; this.waiting = false; this.ghost = null; this.letGo(); if (t) { this.sel = null; this.picked = []; } this.view.ghost(null);
     if (t && this.touch && t.t !== 'power') { const w = this.stage.rig.want; this.aim(w.x, w.z); this.waiting = t.t !== 'wall'; } else if (t && this.mouse.in) this.hover();
     this.audio.ui('click'); this.poke();
   }
-  /** The place on the keep that is looked at: a side, a corner or the top. */
-  slot: number | null = null;
-  atSlot(i: number | null) { this.slot = i; this.view.tryPart(0, null); this.audio.ui('click'); this.poke(); }
-  tryPart(kind: PartKind | null) { if (this.slot !== null) this.view.tryPart(this.slot, kind); }
-  addPart(kind: PartKind) { if (this.slot === null) return; const why = this.sim.whyNotPart(this.slot, kind); if (why) { this.nope(why); return; } this.sim.addPart(this.slot, kind); this.planDirty = true; this.flush(); this.poke(); }
-  raisePart(p: Part) { const n = this.sim.nextFloor(p); if (n?.why) this.nope(n.why); else if (this.sim.raisePart(p)) { this.planDirty = true; this.flush(); } this.poke(); }
-  dropPart(p: Part) { this.sim.dropPart(p); this.audio.ui('coin'); this.planDirty = true; this.flush(); this.poke(); }
-  choose(s: Struct | null, q: Squad | Squad[] | null = null) { this.slot = null; this.view.tryPart(0, null); this.sel = s; this.picked = Array.isArray(q) ? q : q ? [q] : []; this.tool = null; this.view.ghost(null); this.ghost = null; if (s || this.picked.length) this.audio.ui('click'); this.poke(); }
+  draft: Draft | null = null; private knob: { k: Knob; x: number; y: number; p: Shape; dx: number; dz: number; a: number; step: number } | null = null; private drafted = false;
+  /** Take a new hall or tower in hand, on the side of the keep that is looked at. */
+  startPart(kind: PartKind) {
+    const { sim } = this, crown = typeOf(kind) === 'crown', w = this.stage.rig.want, p = sim.offerPart(kind, w.yaw - sim.keep.ry); if (!p) { this.nope('No room around the keep'); return; } const why = sim.whyNotPart(p); if (why && !/^Not enough/.test(why)) { this.nope(why); return; }
+    if (crown) { if (why) this.nope(why); else sim.putPart(p); this.view.tryPart(null); this.planDirty = true; this.flush(); this.poke(); return; }
+    this.letGo(); this.draft = { id: -1, p, why: null, cost: {}, back: {}, auto: true, same: false }; this.shape(p); this.audio.ui('click'); const k = sim.keep; this.goto(k.x, k.z, Math.max(w.dist, 52));
+  }
+  /** Take one that stands in hand again. */
+  editPart(id: number) { const p = this.sim.partOf(id); if (!p || id === TOP) { this.letGo(); this.poke(); return; } this.letGo(); const { kind, x, z, ry, w, d, floors } = p; this.draft = { id, p: { kind, x, z, ry, w, d, floors }, why: null, cost: {}, back: {}, auto: false, same: true }; this.shape(this.draft.p); this.audio.ui('click'); }
+  letGo() { this.knob = null; if (!this.draft) return; this.draft = null; this.view.tryPart(null); }
+  peekCrown(kind: PartKind | null) { if (!this.draft) this.view.tryPart(kind && { kind, x: 0, z: 0, ry: 0, w: 0, d: 0, floors: 1 }, TOP); }
+  /** The draft in another shape: what it costs, and whether it can stand. */
+  shape(p: Shape) {
+    const d = this.draft; if (!d) return; const { sim } = this, old = d.id < 0 ? null : sim.partOf(d.id); d.p = tidy(p, sim.keep.level); d.why = sim.whyNotPart(d.p, old); Object.assign(d, sim.partPrice(d.p, old)); const n = d.p;
+    d.same = !!old && old.w === n.w && old.d === n.d && old.floors === n.floors && Math.abs(old.x - n.x) + Math.abs(old.z - n.z) < 0.01 && Math.abs(old.ry - n.ry) < 0.01; this.drafted = true; this.poke();
+  }
+  /** One step on: from the panel and the keyboard. */
+  nudge(what: 'w' | 'd' | 'floors' | 'ry', n: number) {
+    const d = this.draft; if (!d) return; const p = d.p; if (what === 'ry') { this.turnTo(p.ry + (n * Math.PI) / 12); return; } const wing = typeOf(p.kind) === 'wing', by = what === 'floors' ? n : wing ? n * (what === 'w' ? (Math.abs(p.w - HALL.w) < 0.1 && n > 0 ? 2 : 1) : 0.4) : n * 0.4, q = tidy({ ...p, [what]: p[what] + by }, this.sim.keep.level);
+    if (q[what] === p[what]) { this.nope(n < 0 ? 'As small as it gets' : this.sim.keep.level < 5 ? 'Raise the keep for bigger parts' : 'As big as it gets'); return; } if (what === 'd' && wing) { const e = (q.d - p.d) / 2; q.x += Math.sin(p.ry) * e; q.z += Math.cos(p.ry) * e; } this.shape(q); this.audio.ui('click');
+  }
+  private others() { const d = this.draft!; return this.sim.parts.filter((q) => q.id !== d.id); }
+  private turnTo(a: number) { const d = this.draft!; d.auto = false; const ry = Math.round(Math.atan2(Math.sin(a), Math.cos(a)) / (Math.PI / 12)) * (Math.PI / 12); if (Math.abs(ry - d.p.ry) > 0.01) { this.shape(cling({ ...d.p, ry }, this.others())); this.audio.ui('click'); } }
+  /** Slide it along the building: it always keeps touching. */
+  private slide(x: number, z: number) {
+    const d = this.draft!, p = { ...d.p }, wing = typeOf(p.kind) === 'wing', q = (v: number) => Math.round(v * 5) / 5; if (Math.abs(x) < 0.8) x = 0; if (Math.abs(z) < 0.8) z = 0; if (!x && !z) z = 1; p.x = q(x); p.z = q(z); if (d.auto && wing) p.ry = Math.round(Math.atan2(x, z) / (Math.PI / 2)) * (Math.PI / 2);
+    const n = cling(p, this.others()); if (n.x !== d.p.x || n.z !== d.p.z || n.ry !== d.p.ry) this.shape(n);
+  }
+  buildPart() {
+    const d = this.draft; if (!d || d.same) return; if (d.why) { this.nope(d.why); return; } const p = this.sim.putPart(d.p, d.id < 0 ? null : this.sim.partOf(d.id)); if (!p) { this.nope('Not here'); return; } this.letGo(); this.hint('part'); this.planDirty = true; this.flush(); this.poke();
+  }
+  dropPart(p: Part) { const why = this.sim.whyNotDrop(p); if (why) { this.nope(why); return; } this.letGo(); this.sim.dropPart(p); this.audio.ui('coin'); this.planDirty = true; this.flush(); this.poke(); }
+  // ---- the arrows on the draft
+  /** Where the pointer meets the floor of the keep, seen from the keep. */
+  private onFloor(px: number, py: number): [number, number] | null {
+    const c = this.stage.rig.cam, o = c.position, v = this.v3.set(px * 2 - 1, 1 - py * 2, 0.5).unproject(c).sub(o), y = this.floorY + 1.4, t = (y - o.y) / v.y; if (!(t > 0) || t * v.length() > 400) return null; return this.sim.inward(o.x + v.x * t, o.z + v.z * t);
+  }
+  private get floorY() { const k = this.sim.keep; return (this.view.things.get(k.id)?.spec.y ?? this.stage.land.y(k.x, k.z)) + BASE[k.level - 1]; }
+  /** Is the pointer on the draft itself? */
+  private onDraft(): boolean {
+    const d = this.draft; if (!d) return false; const c = this.stage.rig.cam, o = c.position.clone(), v = this.v3.set(this.mouse.x * 2 - 1, 1 - this.mouse.y * 2, 0.5).unproject(c).sub(o).normalize(), q = outline(d.p, 0.4), y = this.floorY, h = heightOf(d.p); if (v.y > -0.01) return false;
+    for (let t = Math.max(0, (y + h - o.y) / v.y), e = (y - o.y) / v.y; t < e; t += 0.5) if (!off(q, ...this.sim.inward(o.x + v.x * t, o.z + v.z * t))) return true; return false;
+  }
+  private grab2(k: Knob, e: PointerEvent) {
+    const d = this.draft; if (!d) return; this.touch = e.pointerType !== 'mouse'; const m = this.rel(e), f = this.onFloor(m.x, m.y) ?? [d.p.x, d.p.z], [x, z] = this.sim.outward(d.p.x, d.p.z), a = this.stage.project(x, this.floorY, z), b = this.stage.project(x, this.floorY + (typeOf(d.p.kind) === 'wing' ? HALL.floor : TOWER.floor), z);
+    this.knob = { k, x: e.clientX, y: e.clientY, p: { ...d.p }, dx: d.p.x - f[0], dz: d.p.z - f[1], a: Math.atan2(f[0] - d.p.x, f[1] - d.p.z), step: Math.max(12, a && b ? Math.abs(a.y - b.y) : 40) };
+  }
+  private pull(e: PointerEvent) {
+    const g = this.knob, d = this.draft; if (!g || !d) return; const m = this.rel(e), p = g.p, wing = typeOf(p.kind) === 'wing'; if (g.k === 'up') { const floors = p.floors + Math.round((g.y - e.clientY) / g.step); if (tidy({ ...p, floors }, this.sim.keep.level).floors !== d.p.floors) { this.shape({ ...d.p, floors }); this.audio.ui('click'); } return; }
+    const f = this.onFloor(m.x, m.y); if (!f) return; if (g.k === 'move') { this.slide(f[0] + g.dx, f[1] + g.dz); return; } if (g.k === 'turn') { this.turnTo(p.ry + Math.atan2(f[0] - p.x, f[1] - p.z) - g.a); return; }
+    // the far side stays where it is
+    const c = Math.cos(p.ry), s = Math.sin(p.ry), u = (f[0] - p.x) * c - (f[1] - p.z) * s, v = (f[0] - p.x) * s + (f[1] - p.z) * c, u0 = (g.dx * c - g.dz * s) * -1, v0 = (g.dx * s + g.dz * c) * -1; let q: Shape;
+    if (!wing) q = tidy({ ...p, w: p.w + 2 * (g.k === 'front' ? v - v0 : g.k === 'left' ? u0 - u : u - u0) }, this.sim.keep.level);
+    else if (g.k === 'front') { q = tidy({ ...p, d: p.d + v - v0 }, this.sim.keep.level); const n = (q.d - p.d) / 2; q.x += s * n; q.z += c * n; } else { const side = g.k === 'left' ? -1 : 1; q = tidy({ ...p, w: p.w + side * (u - u0) }, this.sim.keep.level); const n = (side * (q.w - p.w)) / 2; q.x += c * n; q.z -= s * n; }
+    if (q.w !== d.p.w || q.d !== d.p.d) { this.shape(q); this.audio.ui('click'); }
+  }
+  /** Signs to pull at, round the draft. */
+  private knobs(box: HTMLElement, seen: Set<string>) {
+    const d = this.draft; if (!d) return; const { sim, stage } = this, p = d.p, wing = typeOf(p.kind) === 'wing', c = Math.cos(p.ry), s = Math.sin(p.ry), y = this.floorY, W = p.w / 2, D = p.d / 2, { w, h } = stage.size;
+    const spot = (u: number, v: number, q: number) => { const [x, z] = sim.outward(p.x + u * c + v * s, p.z - u * s + v * c); return stage.project(x, q, z); }, high = p.floors * (wing ? HALL.floor : TOWER.floor) + (wing ? 5 : TOWER.foot + 6), l: [Knob, string, number, number, number, number, number][] = [['right', 'Wider', W + 1.8, 0, 1.4, W, 0], ['left', 'Wider', -W - 1.8, 0, 1.4, -W, 0], ['up', 'Higher', 0, 0, high + 1.5, 0, 0], ['move', 'Move it', 0, wing ? D * 0.5 : 0, high * 0.42, 0, 0]];
+    if (wing) l.push(['front', 'Deeper', 0, D + 1.8, 1.4, 0, D]); if (wing || p.kind === 'square' || p.kind === 'bell') l.push(['turn', 'Turn it', W + 1.6, D + 1.8, 0.4, 0, 0]);
+    for (const [k, name, u, v, q, u0, v0] of l) {
+      const a = spot(u, v, y + q); if (!a) continue; const b = k === 'up' || k === 'move' || k === 'turn' ? null : spot(u0, v0, y + q), id = `n${k}`; seen.add(id); let e = this.tags.get(id);
+      if (!e) { e = document.createElement('button'); e.setAttribute('aria-label', name); e.title = name; e.innerHTML = k === 'turn' ? '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.4M20 4v7h-7"/></svg>' : k === 'move' ? '<svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M12 2 9 5M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></svg>' : '<svg viewBox="0 0 24 24"><path class="f" d="M2 9h10V3l10 9-10 9v-6H2z"/></svg>'; e.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); this.grab2(k, ev); }); box.appendChild(e); this.tags.set(id, e); }
+      const cls = `tag tag-knob ${k}${this.knob?.k === k ? ' on' : ''}${d.why && !/^Not enough/.test(d.why) ? ' bad' : ''}`; if (e.className !== cls) e.className = cls; e.style.setProperty('--a', `${k === 'up' ? -90 : b ? (Math.atan2(a.y - b.y, a.x - b.x) * 180) / Math.PI : 0}deg`); e.style.transform = `translate(${clamp(a.x, 30, w - 30).toFixed(1)}px,${clamp(a.y, 40, h - 40).toFixed(1)}px)`;
+    }
+    // the size, while it changes
+    const g = this.knob?.k; if (g && g !== 'move') { const a = spot(0, 0, y + high * 0.75), txt = g === 'up' ? `${p.floors} ${p.floors === 1 ? 'floor' : 'floors'}` : g === 'turn' ? `${Math.round((p.ry * 180) / Math.PI)}°` : wing ? `${p.w.toFixed(0)} x ${p.d.toFixed(0)} m` : `${p.w.toFixed(1)} m`; if (a) { seen.add('nsize'); let e = this.tags.get('nsize'); if (!e) { e = document.createElement('div'); e.className = 'tag tag-ghost'; box.appendChild(e); this.tags.set('nsize', e); } if (e.textContent !== txt) e.textContent = txt; e.style.transform = `translate(${a.x.toFixed(1)}px,${a.y.toFixed(1)}px)`; } }
+  }
+  choose(s: Struct | null, q: Squad | Squad[] | null = null) { this.letGo(); this.sel = s; this.picked = Array.isArray(q) ? q : q ? [q] : []; this.tool = null; this.view.ghost(null); this.ghost = null; if (s || this.picked.length) this.audio.ui('click'); this.poke(); }
   /** Shift adds a squad to the others, or lets it go. */
   add(q: Squad) { this.choose(null, this.picked.includes(q) ? this.picked.filter((o) => o !== q) : [...this.picked, q]); }
   private aim(x: number, z: number) { const t = this.tool; if (!t) return; if (t.t === 'wall') { const m = this.lesson?.spots.find((s) => Math.hypot(s[0] - x, s[1] - z) < 6); if (m) [x, z] = m; } // the marks of the lesson are easy to hit
     if (t.t === 'power') { this.ghost = { why: null, ok: true, x, z, sx: x, sz: z }; return; } this.ghost = this.view.ghost(t, x, z, t.t === 'wall' ? this.from : null); }
   private hover() { const at = this.stage.pick(this.mouse.x, this.mouse.y); if (at) this.aim(at.x, at.z); }
   cost(): Bag | null { const t = this.tool, g = this.ghost; if (!t || t.t === 'power') return null; if (t.t === 'wall') return this.from && g ? this.sim.wallCost(this.from.x, this.from.z, g.x, g.z, t.level) : times(WALLS[t.level as 1].per, 1); if (t.t === 'gate') { const q = g && this.sim.gateSpot(g.x, g.z); return WALLS[(q?.level ?? 1) as 1].gate; } return t.t === 'tower' ? TOWERS[t.kind].levels[0].cost : BUILDS[t.kind].cost; }
-  spin() { if (this.tool?.t === 'build') { this.tool = { ...this.tool, ry: (this.tool.ry + Math.PI / 4) % (Math.PI * 2) }; if (this.ghost) this.aim(this.ghost.x, this.ghost.z); this.audio.ui('click'); this.poke(); } }
+  spin() { if (this.draft) { this.nudge('ry', 1); return; } if (this.tool?.t === 'build') { this.tool = { ...this.tool, ry: (this.tool.ry + Math.PI / 4) % (Math.PI * 2) }; if (this.ghost) this.aim(this.ghost.x, this.ghost.z); this.audio.ui('click'); this.poke(); } }
   /** Yes, here. */
   commit(): boolean {
     const t = this.tool, g = this.ghost, sim = this.sim; if (!t || !g) return false;
@@ -125,7 +188,7 @@ export class Play {
   private drop() { this.tool = null; this.view.ghost(null); this.ghost = null; }
   nope(why: string) { this.audio.ui('no'); this.toast(why, 'info'); }
   hint(id: string) { if (!this.store.book.seen.includes(id)) this.store.book.seen.push(id); }
-  back() { if (this.photo) this.shoot(false); else if (this.tool?.t === 'wall' && this.from) { this.from = null; this.hover(); this.poke(); } else if (this.tool) this.take(null); else if (this.sel?.type === 'keep' && this.slot !== null) this.atSlot(null); else if (this.sel || this.squad) this.choose(null); else if (this.scout) this.look3(false); else { this.menu = !this.menu; this.poke(); } }
+  back() { if (this.photo) this.shoot(false); else if (this.tool?.t === 'wall' && this.from) { this.from = null; this.hover(); this.poke(); } else if (this.tool) this.take(null); else if (this.draft) { this.letGo(); this.poke(); } else if (this.sel || this.squad) this.choose(null); else if (this.scout) this.look3(false); else { this.menu = !this.menu; this.poke(); } }
   menu = false;
   look3(on: boolean) { this.scout = on; this.planDirty = true; this.audio.ui('open'); if (on && this.sim.phase === 'day') { const r = this.stage.rig; if (r.want.dist < 110) r.want.dist = 128; r.want.pitch = Math.max(r.want.pitch, 0.86); this.hint('scout'); } this.poke(); }
   upgrade(list: Struct[]) { let n = 0, why = ''; for (const s of list) { const q = this.sim.next(s); if (!q) continue; if (q.why) { why = q.why; continue; } if (this.sim.upgrade(s)) n++; } if (!n && why) this.nope(why); this.planDirty = true; this.flush(); this.poke(); }
@@ -166,7 +229,7 @@ export class Play {
     else if (e.k === 'lost') { this.cine = { kind: 'lost', t: 0, dur: 5.5, back: { ...this.stage.rig.want } }; this.audio.ui('lose'); this.take(null); }
     else if (e.k === 'phase') {
       this.planDirty = true;
-      if (e.phase === 'dusk') { this.keep(); void this.store.save(); this.chance = null; this.view.goodbye(); this.killsAt = sim.stats.kills; this.lostAt = sim.stats.lostWalls; this.look3(false); if (this.tool && this.tool.t !== 'power') this.take(null); this.audio.ui('horn'); this.show(sim.plan.boss ? 'The last night' : `Night ${sim.attack}`, sim.plan.boss ? `${FOES[sim.plan.boss].name} is coming.` : `From the ${this.words(sim.plan.fronts.slice(0, sim.plan.fronts.length - sim.plan.hidden))}${sim.nightKind !== 'clear' ? `. ${{ blood: 'Blood moon', fog: 'Fog', storm: 'Storm' }[sim.nightKind]}.` : '.'}`, 'night', 5); }
+      if (e.phase === 'dusk') { this.letGo(); this.keep(); void this.store.save(); this.chance = null; this.view.goodbye(); this.killsAt = sim.stats.kills; this.lostAt = sim.stats.lostWalls; this.look3(false); if (this.tool && this.tool.t !== 'power') this.take(null); this.audio.ui('horn'); this.show(sim.plan.boss ? 'The last night' : `Night ${sim.attack}`, sim.plan.boss ? `${FOES[sim.plan.boss].name} is coming.` : `From the ${this.words(sim.plan.fronts.slice(0, sim.plan.fronts.length - sim.plan.hidden))}${sim.nightKind !== 'clear' ? `. ${{ blood: 'Blood moon', fog: 'Fog', storm: 'Storm' }[sim.nightKind]}.` : '.'}`, 'night', 5); }
       if (e.phase === 'dawn') { this.audio.ui('dawn'); this.report = { n: sim.attack - 1, tribute: sim.tribute, kills: sim.stats.kills - this.killsAt, lost: sim.stats.lostWalls - this.lostAt, until: performance.now() + 9000 }; if (this.speed > 1) this.speed = 1; }
       if (e.phase === 'day') { this.dawnSave(); this.chanceAt = this.level > 0 && !sim.free && sim.attack > 1 && !sim.plan.boss && Math.random() < 0.55 ? sim.time + 14 + Math.random() * 16 : 0; if (sim.plan.boss && !sim.won) this.show('Tonight, the last of them', `${FOES[sim.plan.boss].name}. ${FOES[sim.plan.boss].line}`, 'boss', 7); }
       this.poke();
@@ -186,7 +249,7 @@ export class Play {
     if (sd > 0) { this.acc += sd; let n = 0; while (this.acc >= STEP && n++ < 12) { view.before(); sim.step(STEP); view.after(); this.acc -= STEP; this.flush(); } if (n > 11) this.acc = 0; } else this.flush();
     this.move(dt); if (this.cine) this.film(dt);
     if (this.photo) { view.hold = this.photo.hour; rig.lift = lerp(rig.lift, this.photo.lift, Math.min(1, dt * 6)); stage.portrait(this.photo.blur); }
-    view.chosen = this.styling ? 0 : this.sel?.id ?? 0; view.part = this.slot; view.squads.clear(); for (const q of this.picked) view.squads.add(q.id); const wk = this.scout && sim.phase === 'day' ? this.weakest() : null; view.weak = wk?.r.breach && wk.r.grade < 2 ? wk.r.breach.id : 0;
+    view.chosen = this.styling ? 0 : this.sel?.id ?? 0; view.part = this.draft ? -1 : null; if (this.drafted) { this.drafted = false; if (this.draft) { view.tryPart(this.draft.p, this.draft.id, !this.draft.why || /^Not enough/.test(this.draft.why)); } } view.squads.clear(); for (const q of this.picked) view.squads.add(q.id); const wk = this.scout && sim.phase === 'day' ? this.weakest() : null; view.weak = wk?.r.breach && wk.r.grade < 2 ? wk.r.breach.id : 0;
     const planning = sim.phase === 'day' && !this.photo && this.mode === 'game', tw = this.tool?.t === 'tower'; view.lensOn = planning && (this.scout || tw) ? (this.scout ? 1 : 0.42) : 0; view.routes.want = planning && (this.scout || tw || this.tool?.t === 'wall') ? (this.scout ? 1 : 0.7) : 0;
     this.circles(); if (planning && this.planDirty && (this.planT -= dt) < 0) { this.planT = 0.5; this.planDirty = false; this.replan(); }
     if (!this.opts.flash) U.uFlash.value = Math.min(U.uFlash.value, 0.03);
@@ -209,7 +272,7 @@ export class Play {
   private replan() { this.routes = this.sim.routes(this.sim.plan.fronts.slice(0, Math.max(1, this.sim.plan.fronts.length - this.sim.plan.hidden))); this.grade = this.routes.reduce<number>((g, r) => Math.min(g, r.grade), 3) as 0; this.view.survey(this.routes); }
   replanNow() { this.replan(); }
   private circles() {
-    const s = this.sel, l: { x: number; z: number; r: number; tone: number }[] = [], g = this.ghost;
+    const s = this.sel, l: { x: number; z: number; r: number; tone: number }[] = [], g = this.ghost; if (this.draft) { const p = this.draft.p, [x, z] = this.sim.outward(p.x, p.z); l.push({ x, z, r: Math.hypot(p.w, p.d) / 2 + 1.6, tone: this.draft.why && !/^Not enough/.test(this.draft.why) ? 2 : 3 }); }
     if (this.tool && this.tool.t !== 'power') return; // the ghost draws its own
     if (this.tool?.t === 'power' && g) { const d = POWERS[this.tool.kind], y = this.sim.wait[this.tool.kind] ?? 0; l.push({ x: g.x, z: g.z, r: d.radius, tone: y > 0 ? 2 : this.tool.kind === 'frost' ? 4 : 3 }); }
     if (s?.type === 'tower' && !s.ruin) { const d = TOWERS[s.kind as 'archer'].levels[s.level - 1]; l.push({ x: s.x, z: s.z, r: this.sim.reach(s, 5), tone: 1 }); if (d.min) l.push({ x: s.x, z: s.z, r: d.min, tone: 2 }); } if (s?.kind === 'chapel') l.push({ x: s.x, z: s.z, r: 45, tone: 3 });
@@ -242,11 +305,12 @@ export class Play {
       this.audio.wake(); this.touch = e.pointerType !== 'mouse'; try { c.setPointerCapture(e.pointerId); } catch { /* already gone */ } this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.mouse = { ...this.rel(e), in: true }; if (this.cine) { if (this.cine.t > 1) this.cut(); return; }
       if (this.pts.size === 2) { this.lasso(null); this.drag = { x: 0, y: 0, x0: 0, y0: 0, moved: 99, mode: 'none', id: -1 }; return; }
       // a mouse picks with the left button and commands with the right; a finger does both by itself
+      if (this.draft && e.button === 0 && !this.photo && this.onDraft()) { this.grab2('move', e); this.drag = { x: 0, y: 0, x0: 0, y0: 0, moved: 99, mode: 'none', id: e.pointerId }; return; }
       const mode = e.button === 1 || (e.button === 2 && this.photo) ? 'turn' : e.button === 2 ? 'pan' : this.tool && !this.photo ? (this.tool.t === 'wall' ? 'wall' : 'tool') : this.touch || this.photo || this.mode !== 'game' ? 'pan' : 'box'; this.drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: 0, mode, id: e.pointerId };
       if (mode === 'tool' && this.touch) this.hover(); if (mode === 'wall') { if (this.touch) { this.from = null; this.waiting = false; } this.hover(); if (this.touch && this.ghost && !this.ghost.why) this.from = { x: this.ghost.x, z: this.ghost.z }; }
     });
     on(c, 'pointermove', (e: PointerEvent) => {
-      const old = this.pts.get(e.pointerId); this.mouse = { ...this.rel(e), in: true }; if (e.pointerType === 'mouse') { this.touch = false; this.mouseSeen = true; }
+      const old = this.pts.get(e.pointerId); this.mouse = { ...this.rel(e), in: true }; if (this.knob && this.pts.size < 2) return; if (e.pointerType === 'mouse') { this.touch = false; this.mouseSeen = true; }
       if (this.pts.size === 2 && old) { const o = [...this.pts.entries()].find(([id]) => id !== e.pointerId)![1], n = { x: e.clientX, y: e.clientY }, d0 = Math.hypot(old.x - o.x, old.y - o.y), d1 = Math.hypot(n.x - o.x, n.y - o.y), a0 = Math.atan2(old.y - o.y, old.x - o.x), a1 = Math.atan2(n.y - o.y, n.x - o.x), r = this.stage.rig, s = (r.dist * 0.82) / this.stage.size.h; if (d0 > 8 && d1 > 8) r.zoom(d0 / d1); let da = a1 - a0; if (da > Math.PI) da -= 6.283; if (da < -Math.PI) da += 6.283; r.turn(da, ((n.y - old.y) / this.stage.size.h) * 0.5); r.pan(-(n.x - old.x) * 0.5 * s, 0); this.pts.set(e.pointerId, n); return; }
       if (old && this.drag) {
         const dx = e.clientX - old.x, dy = e.clientY - old.y, r = this.stage.rig; this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.drag.moved += Math.hypot(dx, dy); if (this.drag.moved < 6 && this.drag.mode !== 'wall') return; const s = (r.dist * 0.82) / this.stage.size.h;
@@ -254,6 +318,7 @@ export class Play {
       }
       if (this.tool && !this.photo) this.hover();
     });
+    on(window, 'pointermove', (e: PointerEvent) => { if (this.knob && this.pts.size < 2) this.pull(e); }); on(window, 'pointerup', () => { if (this.knob) { this.knob = null; this.poke(); } }); on(window, 'pointercancel', () => { this.knob = null; });
     const up = (e: PointerEvent) => {
       const d = this.drag; this.pts.delete(e.pointerId); if (this.pts.size) return; this.drag = null; this.lasso(null); if (!d || d.mode === 'none' || e.type === 'pointercancel') return; const tap = d.moved < 8;
       if (d.mode === 'turn') return; if (e.button === 2) { if (tap && !this.photo) { if (this.picked.length) this.send(); else if (this.tool || this.sel) this.back(); } return; }
@@ -268,7 +333,7 @@ export class Play {
     on(window, 'keydown', (e: KeyboardEvent) => {
       const el = e.target as HTMLElement; if (el && /INPUT|TEXTAREA|SELECT/.test(el.tagName) && (el as HTMLInputElement).type !== 'range') return; if (e.ctrlKey || e.metaKey || e.altKey) return; this.audio.wake(); if (this.cine) { if (['Escape', 'Space', 'Enter'].includes(e.code)) { e.preventDefault(); this.cut(); } return; }
       if (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'Tab') { if (e.code !== 'Tab' || el === document.body || el === c) e.preventDefault(); } this.keys.add(e.code); if (e.repeat || this.over) return;
-      if (e.code === 'Escape') this.back(); else if (this.menu) return; else if (e.code === 'Space') this.setSpeed(0); else if (/^Digit[123]$/.test(e.code)) this.setSpeed(Number(e.code[5])); else if (e.code === 'KeyR') this.spin(); else if (e.code === 'Tab' && (el === document.body || el === c)) this.look3(!this.scout); else if (e.code === 'KeyF') this.shoot(!this.photo); else if ((e.code === 'Delete' || e.code === 'Backspace') && this.sel && this.sel.type !== 'keep' && this.sel.fresh) this.sell(this.sel); else if (e.code === 'KeyU' && this.sel) this.upgrade([this.sel]); else if (e.code === 'KeyG') this.choose(null, this.picked.length === this.sim.squads.length ? [] : [...this.sim.squads]); else if (e.code === 'Home') this.goto(this.sim.keep.x, this.sim.keep.z, 74);
+      if (e.code === 'Escape') this.back(); else if (this.menu) return; else if (e.code === 'Space') this.setSpeed(0); else if (/^Digit[123]$/.test(e.code)) this.setSpeed(Number(e.code[5])); else if (e.code === 'KeyR') this.spin(); else if (e.code === 'Enter' && this.draft && (el === document.body || el === c)) this.buildPart(); else if (e.code === 'Tab' && (el === document.body || el === c)) this.look3(!this.scout); else if (e.code === 'KeyF') this.shoot(!this.photo); else if ((e.code === 'Delete' || e.code === 'Backspace') && this.sel && this.sel.type !== 'keep' && this.sel.fresh) this.sell(this.sel); else if (e.code === 'KeyU' && this.sel) this.upgrade([this.sel]); else if (e.code === 'KeyG') this.choose(null, this.picked.length === this.sim.squads.length ? [] : [...this.sim.squads]); else if (e.code === 'Home') this.goto(this.sim.keep.x, this.sim.keep.z, 74);
     });
     on(window, 'keyup', (e: KeyboardEvent) => this.keys.delete(e.code)); on(window, 'blur', () => { this.keys.clear(); this.pts.clear(); this.drag = null; this.lasso(null); });
     on(document, 'visibilitychange', () => { if (document.hidden) { this.keep(); this.store.last(); void this.store.save(); this.audio.hide(true); this.last = performance.now(); } else { this.audio.hide(false); this.last = performance.now(); } }); on(window, 'pagehide', () => { this.keep(); this.store.last(); });
@@ -287,7 +352,7 @@ export class Play {
     const h = this.view.pick(this.mouse.x, this.mouse.y); if (this.mode !== 'game') return;
     if (h.u?.squad && shift) { this.add(h.u.squad); return; }
     if (h.u && (!this.touch || !this.squad || h.u.squad !== this.squad)) { this.choose(null, h.u.squad); return; }
-    if (this.squad && this.touch) { this.send(); return; } if (h.s?.type === 'keep' && this.sel === h.s && h.slot >= 0) { this.atSlot(this.slot === h.slot ? null : h.slot); return; } this.choose(h.s === this.sel ? null : h.s); if (h.s?.type === 'wall' && h.s.ruin) this.hint('ruin');
+    if (this.squad && this.touch) { this.send(); return; } if (this.draft) { if (h.s?.type === 'keep' && h.part > TOP) this.editPart(h.part); else if (this.draft.same || h.s?.type !== 'keep') { this.letGo(); this.poke(); } return; } if (h.s?.type === 'keep' && this.sel === h.s && h.part > TOP && this.sim.phase === 'day') { this.editPart(h.part); return; } this.choose(h.s === this.sel ? null : h.s); if (h.s?.type === 'wall' && h.s.ruin) this.hint('ruin');
   }
   /** The frame drawn with the left button held. */
   private lasso(e: PointerEvent | null) {
@@ -310,8 +375,7 @@ export class Play {
     if (!this.photo && !this.cine && !this.over && !this.menu) {
       const night = sim.phase === 'night'; let bars = 0;
       for (const s of sim.structs.values()) { const f = s.hp / s.max; if (s.ruin ? !night && this.sel !== s : f > 0.985 || (!night && this.sel !== s && s.built >= 1 && f > 0.5) || s.built < 1) { if (!s.ruin) continue; } if (bars++ > 34) break; const t = this.view.things.get(s.id); if (s.ruin) { if (night) continue; tag(`r${s.id}`, 'tag tag-ruin', s.x, t ? t.spec.y + 3 : 5, s.z, () => {}, (e) => { e.title = 'Rebuild'; e.setAttribute('aria-label', 'Rebuild this'); e.onclick = () => { this.choose(s); this.mend(s); }; }); continue; } tag(`h${s.id}`, `tag tag-bar${f < 0.35 ? ' low' : ''}`, s.x, t ? t.spec.y + Math.min(t.height, 15) + 1 : 8, s.z, (e) => { e.style.setProperty('--f', f.toFixed(3)); }); }
-      // free places on the chosen keep
-      const k = sim.keep; if (this.sel === k && !k.ruin && !this.styling && !night) { const c = Math.cos(k.ry), s = Math.sin(k.ry), y = this.view.things.get(k.id)?.spec.y ?? 4, full = sim.room.used >= sim.room.have; for (let i = 0; i < TOP; i++) { if (sim.partAt(i) || (full && this.slot !== i)) continue; const q = slotAt(i), X = q.x * c + q.z * s, Z = q.z * c - q.x * s, w = stage.rig.want; if (this.slot !== i && k.level > 1 && X * Math.sin(w.yaw) + Z * Math.cos(w.yaw) < -2) continue; tag(`k${i}`, `tag tag-plus${this.slot === i ? ' on' : ''}${this.lesson?.press === 'slot' ? ' hot' : ''}`, k.x + X, y + 2.6, k.z + Z, () => {}, (e) => { e.setAttribute('aria-label', `Build on: ${SLOT[i]}`); e.textContent = '+'; e.onclick = () => this.atSlot(this.slot === i ? null : i); }); } }
+      this.knobs(box, seen);
       let hurt = 0; for (const f of sim.foes) { if (f.dead || f === sim.boss || f.hp >= f.max * 0.995 || hurt++ > 40) continue; tag(`f${f.id}`, 'tag tag-foe', f.x, f.y + f.def.size * 1.9 + 1.7, f.z, (e) => { e.style.setProperty('--f', (f.hp / f.max).toFixed(2)); }); }
       for (const q of sim.squads) { const live = q.men.filter((m) => !m.dead); let x = q.x, z = q.z, y = stage.land.floor(q.x, q.z); if (live.length) { x = live.reduce((a, m) => a + m.x, 0) / live.length; z = live.reduce((a, m) => a + m.z, 0) / live.length; y = live.reduce((a, m) => a + m.y, 0) / live.length; } const hp = live.reduce((a, m) => a + m.hp, 0) / (TROOPS[q.kind].count * (live[0]?.max ?? 1)); tag(`q${q.id}`, `tag tag-flag${this.picked.includes(q) ? ' on' : ''}${q.kind === 'hero' && this.lesson?.press === 'flag' ? ' hot' : ''}${live.length ? '' : ' gone'}`, x, y + (q.kind === 'knight' ? 5 : 3.7), z, (e) => { e.style.setProperty('--f', clamp(hp).toFixed(2)); }, (e) => { e.setAttribute('aria-label', TROOPS[q.kind].name); e.innerHTML = `<img alt="" src="${import.meta.env.BASE_URL}art/unit/${q.kind}.webp"><i></i>`; e.onclick = (ev) => { this.touch = this.touch || matchMedia('(pointer: coarse)').matches; if (ev.shiftKey) this.add(q); else this.choose(null, this.picked.length === 1 && this.squad === q ? null : q); }; }); }
       if (this.scout && sim.phase === 'day') for (const r of this.routes) { const p = r.pts.find(([x, z]) => Math.hypot(x, z) < 72) ?? r.pts[0]; if (p) tag(`w${r.front}`, `tag tag-road g${r.grade}`, p[0], stage.land.floor(p[0], p[1]) + 4, p[1], (e) => { const t = `${side(sim.land.map.gates[r.front].x, sim.land.map.gates[r.front].z)}: ${GRADE[r.grade]}`; if (e.textContent !== t) e.textContent = t; }); }

@@ -66,15 +66,15 @@ export const PARTS: Record<PartKind, PartDef> = {
   dome: { name: 'Golden dome', line: 'Marble columns under gilded copper.', cost: { stone: 480, gold: 620 }, from: 4, each: 0, splendour: 58, gain: () => '' },
 };
 export const WINGS: WingKind[] = ['great', 'store', 'guard', 'chapel', 'treasury', 'library', 'royal'], TURRETS: TurretKind[] = ['round', 'square', 'bell', 'wizard', 'lantern'], CROWNS: CrownKind[] = ['roof', 'battle', 'spire', 'dome'];
-/** How many halls and corner towers a keep of each level can carry. */
-export const ROOM = [2, 4, 6, 8, 8];
-/** A finished look for each level: for show castles, and for castles built before the keep came in parts. */
-export const FULL: [slot: number, kind: PartKind, floors: number][][] = [
-  [[8, 'roof', 1]],
-  [[8, 'roof', 1], [0, 'great', 1], [1, 'store', 1], [7, 'round', 1]],
-  [[8, 'roof', 1], [0, 'great', 1], [1, 'chapel', 2], [7, 'round', 3], [5, 'square', 1], [3, 'store', 1]],
-  [[8, 'spire', 1], [0, 'great', 2], [1, 'chapel', 2], [3, 'royal', 2], [7, 'round', 3], [4, 'round', 2], [5, 'wizard', 4], [6, 'bell', 3]],
-  [[8, 'spire', 1], [0, 'royal', 3], [1, 'chapel', 3], [2, 'library', 2], [3, 'great', 3], [4, 'lantern', 3], [5, 'wizard', 5], [6, 'bell', 4], [7, 'round', 4]],
+/** How many halls and towers a keep of each level can carry. */
+export const ROOM = [3, 6, 9, 12, 16];
+/** A finished look for each level: for show castles, and for castles built before the keep came in parts. The turn is in quarters. */
+export const FULL: [kind: PartKind, x: number, z: number, turn: number, floors: number, w?: number, d?: number][][] = [
+  [['roof', 0, 0, 0, 1]],
+  [['roof', 0, 0, 0, 1], ['great', 0, 6.7, 0, 1], ['store', 6.7, 0, 1, 1], ['round', -6.5, 6.5, 0, 1]],
+  [['roof', 0, 0, 0, 1], ['great', 0, 6.9, 0, 1, 12.7, 5.2], ['chapel', 6.7, 0, 1, 2], ['round', -7.9, 6.6, 0, 3], ['square', 6.5, -6.5, 0, 1], ['store', -6.7, 0, 3, 1]],
+  [['spire', 0, 0, 0, 1], ['great', 0, 6.9, 0, 2, 12.7, 5.2], ['chapel', 6.7, 0, 1, 2], ['royal', -6.7, 0, 3, 2], ['round', -7.9, 6.6, 0, 3, 5.2], ['round', 7.9, 6.6, 0, 2], ['wizard', 6.4, -6.4, 0, 4], ['bell', -6.4, -6.4, 0, 3]],
+  [['spire', 0, 0, 0, 1], ['royal', 0, 7, 0, 3, 13.7, 5.4], ['chapel', 6.8, -0.4, 1, 3, 10.7, 5], ['library', 0, -6.7, 2, 2], ['great', -6.8, -0.4, 3, 3, 10.7, 5], ['lantern', 8.4, 6.8, 0, 3, 5], ['wizard', 6.9, -7, 0, 5, 5.2], ['bell', -7, -7, 0, 4, 5.4], ['round', -8.4, 6.8, 0, 4, 5.6]],
 ];
 
 export type Group = 'defend' | 'work' | 'town' | 'beauty';

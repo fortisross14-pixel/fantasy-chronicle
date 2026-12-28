@@ -3,7 +3,7 @@ import { MAPS } from './world/maps';
 import { TIERS, type Tier } from './world/quality';
 import { Stage } from './world/stage';
 import { CastleArt } from './castle/art';
-import { TOP, type CrownKind, type PartKind, type WingKind } from './castle/parts';
+import { typeOf, type CrownKind, type PartKind, type WingKind } from './castle/parts';
 import { CROWNS, TURRETS, WINGS } from './game/data';
 import { full } from './game/sim';
 import { gateSpec, keepSpec, partSpec, postSpec, towerSpec, wallSpec } from './castle/plan';
@@ -29,7 +29,7 @@ export async function lab(root: HTMLElement) {
   // cast=keep:3:0:0:0;archer:2:12:0:0;ring:2:20
   for (const c of (p.get('cast') || '').split(';').filter(Boolean)) {
     const [k, ...r] = c.split(':'), [lv, x, z, ry] = r.map(Number);
-    if (k === 'keep') { art.add(keepSpec(st.land, lv, x || 0, z || 0, ry || 0)); for (const q of (c.split(':')[5] || '8roof1').split(/[+ ]/)) art.add(partSpec(st.land, lv, { slot: Number(q[0]), kind: q.slice(1, -1) as PartKind, floors: Number(q.slice(-1)) }, x || 0, z || 0, ry || 0)); }
+    if (k === 'keep') { const l = (c.split(':')[5] || 'roof').split(/[+ ]/).map((q) => { const [kind, f, x = 0, z = 0, a = 0, w, d] = q.split(',').map((v, i) => (i ? Number(v) : v)) as [PartKind, ...number[]], t = typeOf(kind); return { kind, floors: f || 1, x, z, ry: (a * Math.PI) / 180, w: w || (t === 'wing' ? 8.7 : 4.8), d: t === 'wing' ? d || 4.8 : w || 4.8 }; }); art.add(keepSpec(st.land, lv, x || 0, z || 0, ry || 0, l)); for (const q of l) art.add(partSpec(st.land, lv, q, x || 0, z || 0, ry || 0)); }
     else if (k === 'gate') art.add(gateSpec(st.land, x, z, ry || 0, lv));
     else if (k === 'ring') {
       const R = x || 24, n = 10, pt = (i: number) => { const a = (i / n) * Math.PI * 2 + Math.PI / 2 + Math.PI / n; return [Math.cos(a) * R, Math.sin(a) * R] as const; };
@@ -74,7 +74,7 @@ async function icons(cv: HTMLCanvasElement, part: string) {
   for (const k of Object.keys(BUILDS) as FeatureKind[]) list.push([`build/${k}`, thing(() => featureSpec(land, k, k === 'house' ? 1 : 2, X, Z, r, 1))]);
   for (const l of [1, 2, 3]) { list.push([`wall/${l}`, () => { art.add(wallSpec(land, 8, 0, -8, 0, l, 3)); art.add(postSpec(land, -8, 0, l)); const t = art.add(postSpec(land, 8, 0, l)); return { h: t.height, w: 17, y: t.spec.y, yaw: 0.7 }; }]); list.push([`wall/gate${l}`, thing(() => gateSpec(land, X, Z, r, l))]); }
   for (const l of [1, 2, 3, 4, 5]) list.push([`keep/${l}`, () => { let h = 0; const y = keepSpec(land, l, X, Z, r).y; for (const s of [keepSpec(land, l, X, Z, r), ...full(l).map((q) => partSpec(land, l, q, X, Z, r))]) { const t = art.add(s); h = Math.max(h, t.height + s.y - y); } return { h, w: 22, y }; }]);
-  for (const k of [...WINGS, ...TURRETS, ...CROWNS]) list.push([`part/${k}`, thing(() => { const c = CROWNS.includes(k as CrownKind), s = partSpec(land, c ? 4 : 2, { slot: c ? TOP : WINGS.includes(k as WingKind) ? 1 : 4, kind: k, floors: 2 }, X, Z, r); return { ...s, x: X, z: Z, ry: r, y: keepSpec(land, 2, X, Z, r).y }; })]);
+  for (const k of [...WINGS, ...TURRETS, ...CROWNS]) list.push([`part/${k}`, thing(() => { const c = CROWNS.includes(k as CrownKind), s = partSpec(land, c ? 4 : 2, { kind: k, x: c ? 0 : 7, z: 0, ry: 0, w: WINGS.includes(k as WingKind) ? 8.7 : 4.8, d: 4.8, floors: 2 }, X, Z, r); return { ...s, x: X, z: Z, ry: r, y: keepSpec(land, 2, X, Z, r).y }; })]);
   const who = (dir: string, k: string, d: { mount?: string; model?: string; scale?: number; boss?: boolean; way?: string }) => list.push([`${dir}/${k.replace('boss_', 'boss_')}`, () => { const m = d.model ?? k, u = crowd.lib.units[m], sc = d.scale ?? 1, H = u.height * sc, y = land.y(X, Z), drag = u.rig === 'dragon', yaw = 0.45; let top = H;
     const fly = u.fly ? 0 : 0; let seat = 0; if (d.mount) { const mi = crowd.lib.units[d.mount]; seat = (d.mount === 'wolf' ? 1.3 : mi.height * 0.62) * sc - H * 0.31; top = seat + H; }
     const beast = ['behemoth', 'hydra', 'quad', 'horse', 'wolf', 'spider', 'dragon', 'engine'].includes(u.rig);

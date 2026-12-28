@@ -1,4 +1,4 @@
-import { BASE, slotAt, slotType, TOP, TOWER, type Part, type PartKind } from '../castle/parts';
+import { BASE, buried, cling, HALL, joined, offKeep, spread, TERRACE, tidy, TOP, TOWER, typeOf, units, type Part, type PartKind, type Shape } from '../castle/parts';
 import { FEATURES, type FeatureKind } from '../castle/plan';
 import type { TowerKind } from '../castle/towers';
 import { WALL } from '../castle/walls';
@@ -10,6 +10,8 @@ import { bossStep, newBoss } from './boss';
 import type { Ev, Phase, Plan, Post, Pulse, Route, Shot, Squad, Struct, StructType, Unit, Zone } from './types';
 
 export const GATE_LEN = 11;
+/** Each floor costs this much more than the one below. */
+const FLOOR_UP = 1.45;
 /** The archers in the round towers of the keep. */
 const BOWS = { reach: 36, every: 1.5, dmg: 15 };
 const TAU = Math.PI * 2;
@@ -118,7 +120,7 @@ export class Sim {
   /** Earned each minute. */
   get income(): Record<Res, number> { const o = { gold: 0, wood: 0, stone: 0, essence: 0 }; for (const s of this.structs.values()) { const m = this.makes(s); for (const r of RES) o[r] += m[r] ?? 0; } return o; }
   get splendour(): number {
-    const n = new Map<string, number>(); let t = [0, 12, 30, 60, 100, 160][this.keep.level]; for (const p of this.parts) t += PARTS[p.kind].splendour * (p.built >= 1 ? p.floors : p.floors - 1);
+    const n = new Map<string, number>(); let t = [0, 12, 30, 60, 100, 160][this.keep.level]; for (const p of this.parts) t += PARTS[p.kind].splendour * p.done;
     for (const s of this.structs.values()) {
       if (s.ruin || s.built < 1) continue;
       if (s.type === 'build') { const k = `${s.kind}${s.look}`, c = n.get(k) ?? 0; n.set(k, c + 1); t += BUILDS[s.kind as FeatureKind].splendour * (1 + (s.level - 1) * 0.6) * Math.pow(0.88, c); }
@@ -143,7 +145,7 @@ export class Sim {
     return s;
   }
   strength(s: Struct): number {
-    if (s.type === 'keep') return KEEPS[s.level - 1].hp + (s.parts ?? []).reduce((a, p) => a + (p.kind === 'square' || p.kind === 'battle' ? PARTS[p.kind].each * (p.built >= 1 ? p.floors : p.floors - 1) : 0), 0);
+    if (s.type === 'keep') return KEEPS[s.level - 1].hp + (s.parts ?? []).reduce((a, p) => a + (p.kind === 'square' || p.kind === 'battle' ? PARTS[p.kind].each * p.done : 0), 0);
     if (s.type === 'wall') return WALLS[s.level as 1].hp; if (s.type === 'gate') return WALLS[s.level as 1].gateHp;
     if (s.type === 'tower') return TOWERS[s.kind as TowerKind].levels[s.level - 1].hp;
     return BUILDS[s.kind as FeatureKind].hp * (1 + (s.level - 1) * 0.6);
@@ -153,22 +155,23 @@ export class Sim {
     const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, out = -(b.z - a.z) * mx + (b.x - a.x) * mz;
     return out >= 0 ? [a.x, a.z, b.x, b.z] : [b.x, b.z, a.x, a.z];
   }
-  size(s: Struct): [number, number] { if (s.type === 'keep') return [19, 19]; if (s.type === 'tower') return [6.4, 6.4]; if (s.type === 'build') { const f = FEATURES[s.kind as FeatureKind]; return [f.w, f.d]; } return [0, 0]; }
+  size(s: Struct): [number, number] { if (s.type === 'keep') { const [x, z] = spread(s.parts ?? []); return [x * 2, z * 2]; } if (s.type === 'tower') return [6.4, 6.4]; if (s.type === 'build') { const f = FEATURES[s.kind as FeatureKind]; return [f.w, f.d]; } return [0, 0]; }
   private stamp(s: Struct, put: boolean) {
     if (s.type === 'wall' || s.type === 'gate') { const a = this.posts.get(s.a)!, b = this.posts.get(s.b)!; this.nav.line(s.id, a.x, a.z, b.x, b.z, 1.15, put); }
+    else if (s.type === 'keep') { this.nav.rect(s.id, s.x, s.z, TERRACE * 2, TERRACE * 2, s.ry, put); const c = Math.cos(s.ry), q = Math.sin(s.ry); for (const p of s.parts ?? []) if (p.id !== TOP) this.nav.rect(s.id, s.x + p.x * c + p.z * q, s.z - p.x * q + p.z * c, p.w + 1.6, p.d + 1.6, s.ry + p.ry, put); }
     else if (s.type !== 'build' || !['lantern', 'banner', 'arch', 'hedge', 'topiary'].includes(s.kind)) { const [w, d] = this.size(s); this.nav.rect(s.id, s.x, s.z, w, d, s.ry, put); }
-    if (!put) for (const o of this.structs.values()) if (o !== s && !o.ruin && Math.hypot(o.x - s.x, o.z - s.z) < 26) this.stamp(o, true);
+    if (!put) for (const o of this.structs.values()) if (o !== s && !o.ruin && Math.hypot(o.x - s.x, o.z - s.z) < 26 + (s.type === 'keep' ? 30 : 0)) this.stamp(o, true);
   }
   /** Distance from a point to the edge of something, 0 when inside it. */
   gap(s: Struct, x: number, z: number): number {
     if (s.type === 'wall' || s.type === 'gate') { const a = this.posts.get(s.a)!, b = this.posts.get(s.b)!; return Math.max(0, segDist(x, z, a.x, a.z, b.x, b.z) - (s.type === 'gate' ? 2.4 : WALL[s.level as 1].t / 2)); }
-    const [w, d] = this.size(s), c = Math.cos(s.ry), q = Math.sin(s.ry), dx = x - s.x, dz = z - s.z, u = Math.abs(dx * c - dz * q) - w / 2, v = Math.abs(dx * q + dz * c) - d / 2;
+    const [w, d] = this.size(s), c = Math.cos(s.ry), q = Math.sin(s.ry), dx = x - s.x, dz = z - s.z; if (s.type === 'keep') return offKeep(s.parts ?? [], dx * c - dz * q, dx * q + dz * c); const u = Math.abs(dx * c - dz * q) - w / 2, v = Math.abs(dx * q + dz * c) - d / 2;
     return Math.hypot(Math.max(0, u), Math.max(0, v));
   }
   treesNear(x: number, z: number) { let n = 0; for (const t of this.land.trees) if (t.alive && Math.hypot(t.x - x, t.z - z) < 24) n++; return n; }
   private clearTrees(s: Struct) {
     let n = 0;
-    for (const t of this.land.trees) if (t.alive && Math.abs(t.x - s.x) < 22 && Math.abs(t.z - s.z) < 22 && this.gap(s, t.x, t.z) < (s.type === 'wall' ? 2.6 : 2)) { t.alive = false; n++; }
+    for (const t of this.land.trees) if (t.alive && Math.abs(t.x - s.x) < 40 && Math.abs(t.z - s.z) < 40 && this.gap(s, t.x, t.z) < (s.type === 'wall' ? 2.6 : 2)) { t.alive = false; n++; }
     if (n) { this.events.push({ k: 'trees' }); if (s.built === 0) this.gain({ wood: n * 4 }); }
   }
 
@@ -355,42 +358,59 @@ export class Sim {
   }
   // ---- the halls, towers and crown of the keep
   get parts(): Part[] { return this.keep.parts ?? []; }
-  partAt(slot: number) { return this.parts.find((p) => p.slot === slot) ?? null; }
-  /** What all finished floors of one kind give together. */
-  part(kind: PartKind): number { let n = 0; for (const p of this.parts) if (p.kind === kind) n += p.built >= 1 ? p.floors : p.floors - 1; return n * PARTS[kind].each; }
-  get room(): { used: number; have: number } { return { used: this.parts.filter((p) => p.slot !== TOP).length, have: ROOM[this.keep.level - 1] }; }
-  partCost(kind: PartKind, floor = 1): Bag { return times(PARTS[kind].cost, 1 + (floor - 1) * 0.6); }
-  /** Why this cannot be built there, or null. */
-  whyNotPart(slot: number, kind: PartKind): string | null {
-    const d = PARTS[kind], old = this.partAt(slot), r = this.room;
-    if (!(slotType(slot) === 'wing' ? WINGS : slotType(slot) === 'turret' ? TURRETS : CROWNS).includes(kind as never)) return 'Not in that place';
-    if (slot === TOP) { if (old?.kind === kind) return 'Already up there'; if (old && old.built < 1) return 'Still going up'; } else if (old) return 'Something stands here';
-    if (d.from > this.keep.level) return `Needs keep level ${d.from}`;
-    if (slot !== TOP && r.used >= r.have) return `Raise the keep for more than ${r.have}`;
-    const c = this.partCost(kind); return this.can(c) ? null : `Not enough ${this.lacks(c)}`;
+  partOf(id: number) { return this.parts.find((p) => p.id === id) ?? null; }
+  get crown(): Part | null { return this.partOf(TOP); }
+  /** What all finished parts of one kind give together. */
+  part(kind: PartKind): number { let n = 0; for (const p of this.parts) if (p.kind === kind) n += p.done; return Math.round(n * PARTS[kind].each); }
+  get room(): { used: number; have: number } { return { used: this.parts.filter((p) => p.id !== TOP).length, have: ROOM[this.keep.level - 1] }; }
+  /** The whole price of a part. Every floor costs more than the one below, every metre more than the last. */
+  partCost(p: Shape): Bag { if (typeOf(p.kind) === 'crown') return PARTS[p.kind].cost; let k = 0; for (let f = 0; f < p.floors; f++) k += FLOOR_UP ** f; return times(PARTS[p.kind].cost, k * (typeOf(p.kind) === 'wing' ? ((p.w * p.d) / (HALL.w * HALL.d)) ** 1.5 : (p.w / (TOWER.r * 2)) ** 2.7)); }
+  /** What it costs to put this up, or to make `old` into it, and what comes back when it gets smaller. */
+  partPrice(p: Shape, old: Part | null): { cost: Bag; back: Bag } { const b = this.partCost(p), a = old ? this.partCost(old) : {}, cost: Bag = {}, back: Bag = {}; for (const r of RES) { const n = (b[r] ?? 0) - (a[r] ?? 0); if (n > 0) cost[r] = n; else if (n < 0) back[r] = Math.round(-n * (old!.fresh ? 1 : 0.5)); } return { cost, back }; }
+  /** Is there ground around the keep for it? */
+  private whyNoGround(p: Shape): string | null {
+    const k = this.keep, c = Math.cos(k.ry), s = Math.sin(k.ry), y0 = this.land.y(k.x, k.z), pc = Math.cos(p.ry), ps = Math.sin(p.ry), W = p.w / 2 + 0.8, D = p.d / 2 + 0.8, nu = Math.ceil(W), nv = Math.ceil(D);
+    for (let i = -nu; i <= nu; i++) for (let j = -nv; j <= nv; j++) { const a = (i / nu) * W, b = (j / nv) * D, u = p.x + a * pc + b * ps, v = p.z - a * ps + b * pc; if (Math.max(Math.abs(u), Math.abs(v)) < TERRACE) continue; const x = k.x + u * c + v * s, z = k.z - u * s + v * c, y = this.land.y(x, z); if (y < 0.4) return 'Water in the way'; if (y - y0 > 3 || y0 - y > 9) return 'Too steep there'; for (const q of this.structs.values()) if (q !== k && !(q.ruin && q.type !== 'build') && Math.abs(q.x - x) < 24 && Math.abs(q.z - z) < 24 && this.gap(q, x, z) < 0.5) return `${q.type === 'build' ? BUILDS[q.kind as FeatureKind].name : { wall: 'Wall', gate: 'Gate', tower: 'Tower', keep: '' }[q.type]} in the way`; }
+    return null;
   }
-  addPart(slot: number, kind: PartKind): Part | null {
-    if (this.whyNotPart(slot, kind)) return null; const old = this.partAt(slot), cost = this.partCost(kind); this.pay(cost); if (old) this.gain(this.partWorth(old));
-    const p: Part = { slot, kind, floors: 1, built: kind === 'roof' ? 1 : 0, fresh: true, paid: { ...cost } }; this.keep.parts = [...this.parts.filter((q) => q.slot !== slot), p]; this.firm(); this.events.push({ k: 'part', slot }); return p;
+  /** Why this cannot stand there, or null. `old` is the part it takes the place of. */
+  whyNotPart(p: Shape, old: Part | null = null): string | null {
+    const d = PARTS[p.kind], r = this.room, others = this.parts.filter((q) => q !== old); if (d.from > this.keep.level) return `Needs keep level ${d.from}`; const c = this.partPrice(p, old).cost, money = this.can(c) ? null : `Not enough ${this.lacks(c)}`;
+    if (typeOf(p.kind) === 'crown') return this.crown?.kind === p.kind ? 'Already up there' : this.crown && this.crown.built < 1 ? 'Still going up' : money;
+    if (!old && r.used >= r.have) return this.keep.level < 5 ? 'Raise the keep for more' : 'The keep is full'; if (old && old.built < 1) return 'Still going up'; const t = tidy(p, this.keep.level); if (Math.abs(t.w - p.w) > 0.01 || Math.abs(t.d - p.d) > 0.01 || t.floors !== p.floors) return 'Needs a bigger keep';
+    return buried(p, others) ? 'Two parts in one place' : !joined([...others, p]) ? (old && !joined(others) ? 'Another part leans on it' : 'Must touch the keep') : this.whyNoGround(p) ?? money;
   }
-  /** One floor more: price, or why not. */
-  nextFloor(p: Part): { cost: Bag; why: string | null; floors: number } | null {
-    const f = p.floors + 1, wing = p.slot < 4; if (p.slot === TOP || f > (wing ? 3 : 5)) return null;
-    const cost = this.partCost(p.kind, f); return { cost, floors: f, why: p.built < 1 ? 'Still going up' : f > this.keep.level ? `Needs keep level ${f}` : this.can(cost) ? null : `Not enough ${this.lacks(cost)}` };
+  /** Puts up a part, or changes one that stands. */
+  putPart(p: Shape, old: Part | null = null): Part | null {
+    if (this.whyNotPart(p, old)) return null; const crown = typeOf(p.kind) === 'crown', { cost, back } = this.partPrice(p, old), was = crown ? this.crown : null; this.pay(cost); this.gain(back); if (was) this.gain(this.partWorth(was)); const { kind, x, z, ry, w, d, floors } = p, u = units(p);
+    if (old) { const n = units(old), paid = plus(old.paid, cost); for (const r of RES) if (back[r]) paid[r] = Math.max(0, (paid[r] ?? 0) - back[r]! * (old.fresh ? 1 : 2)); Object.assign(old, { x, z, ry, w, d, floors, paid, done: Math.min(old.done, u), built: u > n + 0.01 ? Math.max(0.25, Math.min(0.85, n / u)) : 0.7 }); this.setParts([...this.parts]); this.events.push({ k: 'part', id: old.id }); return old; }
+    const q: Part = { id: crown ? TOP : Math.max(0, ...this.parts.map((o) => o.id)) + 1, kind, x, z, ry, w, d, floors, done: kind === 'roof' ? 1 : 0, built: kind === 'roof' ? 1 : 0, fresh: true, paid: { ...cost } }; this.setParts([...this.parts.filter((o) => o !== was), q]); this.events.push({ k: 'part', id: q.id }); return q;
   }
-  raisePart(p: Part): boolean { const n = this.nextFloor(p); if (!n || n.why) return false; this.pay(n.cost); p.floors = n.floors; p.built = (n.floors - 1) / n.floors; p.paid = plus(p.paid, n.cost); this.events.push({ k: 'part', slot: p.slot }); return true; }
+  /** A new part of this kind in the first good place, looking from this side of the keep (an angle, 0 is the front). */
+  offerPart(kind: PartKind, from = 0): Shape | null {
+    if (typeOf(kind) === 'crown') return { kind, x: 0, z: 0, ry: 0, w: 0, d: 0, floors: 1 }; const wing = typeOf(kind) === 'wing', w = wing ? HALL.w : TOWER.r * 2, d = wing ? HALL.d : w, Q = Math.PI / 2; let best: Shape | null = null, low = 1e9;
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2, corner = i % 4 === 2, side = i % 4 === 0; for (const far of [6.4, 10, 24]) { const p = cling({ kind, x: Math.sin(a) * far, z: Math.cos(a) * far, ry: wing ? Math.round(a / Q) * Q : 0, w, d, floors: 1 }, this.parts), turn = Math.abs(Math.atan2(Math.sin(a - from), Math.cos(a - from))), v = turn + ((wing ? side : corner) ? 0 : 1.2) + Math.hypot(p.x, p.z) * 0.35; if (v < low && !buried(p, this.parts) && joined([...this.parts, p]) && !this.whyNoGround(p)) { low = v; best = p; } } }
+    return best;
+  }
   partWorth(p: Part): Bag { return times(p.paid, p.fresh ? 1 : 0.5); }
-  dropPart(p: Part) { if (p.slot === TOP || !this.parts.includes(p)) return; this.gain(this.partWorth(p)); this.keep.parts = this.parts.filter((q) => q !== p); this.firm(); this.events.push({ k: 'part', slot: p.slot }); }
-  /** The strength of the keep follows its parts. */
-  private firm() { const k = this.keep, f = k.hp / k.max; k.max = this.strength(k); k.hp = k.max * f; }
+  whyNotDrop(p: Part): string | null { return p.id === TOP || !this.parts.includes(p) ? 'It stays' : joined(this.parts.filter((q) => q !== p)) ? null : 'Another part leans on it'; }
+  dropPart(p: Part): boolean { if (this.whyNotDrop(p)) return false; this.gain(this.partWorth(p)); this.setParts(this.parts.filter((q) => q !== p)); this.events.push({ k: 'part', id: p.id }); return true; }
+  /** The keep with other parts: its ground and its strength follow, and whoever stood there steps aside. */
+  setParts(parts: Part[]) {
+    const k = this.keep, f = k.hp / k.max; this.stamp(k, false); k.parts = parts; this.stamp(k, true); this.clearTrees(k); this.dirty = true; k.max = this.strength(k); k.hp = k.max * f;
+    for (const m of [...this.men, ...this.squads]) if (this.gap(k, m.x, m.z) < 0.5) { const a = Math.atan2(m.x - k.x, m.z - k.z); let l = Math.hypot(m.x - k.x, m.z - k.z); while (l < 60 && this.gap(k, k.x + Math.sin(a) * l, k.z + Math.cos(a) * l) < 1.5) l += 0.5; m.x = k.x + Math.sin(a) * l; m.z = k.z + Math.cos(a) * l; }
+  }
+  /** From the frame of the keep to the world, and back. */
+  outward(x: number, z: number): [number, number] { const k = this.keep, c = Math.cos(k.ry), s = Math.sin(k.ry); return [k.x + x * c + z * s, k.z - x * s + z * c]; }
+  inward(x: number, z: number): [number, number] { const k = this.keep, c = Math.cos(k.ry), s = Math.sin(k.ry), dx = x - k.x, dz = z - k.z; return [dx * c - dz * s, dx * s + dz * c]; }
   private bowT = 0;
   private partsTick(dt: number, day: boolean) {
     const k = this.keep; if (k.ruin) return;
-    for (const p of this.parts) if (p.built < 1 && k.built >= 1) { const n = p.floors; p.built = Math.min(1, p.built + (dt / (6 * n)) * (day ? 1 : 0.5) * (this.time < this.blessed ? 2 : 1)); if (p.built >= 1) { this.firm(); this.dirty = true; this.events.push({ k: 'part', slot: p.slot, done: true }); } }
+    for (const p of this.parts) if (p.built < 1 && k.built >= 1) { p.built = Math.min(1, p.built + (dt / (4 + 4 * Math.min(14, units(p)))) * (day ? 1 : 0.5) * (this.time < this.blessed ? 2 : 1)); if (p.built >= 1) { const f = k.hp / k.max; p.done = units(p); k.max = this.strength(k); k.hp = k.max * f; this.dirty = true; this.events.push({ k: 'part', id: p.id, done: true }); } }
     // archers in the round towers
     const bows = this.part('round'); if (!bows || (this.bowT -= dt) > 0) return; this.bowT = 0.25;
     const near = this.foes.filter((f) => !f.dead && Math.hypot(f.x - k.x, f.z - k.z) < BOWS.reach).sort((a, b) => Math.hypot(a.x - k.x, a.z - k.z) - Math.hypot(b.x - k.x, b.z - k.z)).slice(0, 4); if (!near.length) return; this.bowT = BOWS.every;
-    let i = 0; for (const p of this.parts) if (p.kind === 'round') { const n = p.built >= 1 ? p.floors : p.floors - 1, q = slotAt(p.slot), c = Math.cos(k.ry), s = Math.sin(k.ry), x = k.x + q.x * c + q.z * s, z = k.z - q.x * s + q.z * c, y = this.land.y(k.x, k.z) + BASE[k.level - 1] + p.floors * TOWER.floor + TOWER.foot; for (let j = 0; j < n; j++) this.shoot('arrow', false, x, y + 0.6, z, near[i++ % near.length], null, BOWS.dmg * this.power * this.bookish, 'pierce', { delay: j * 0.12 + p.slot * 0.05 }); if (n) this.events.push({ k: 'shoot', what: 'arrow', x, y, z }); }
+    let i = 0; for (const p of this.parts) if (p.kind === 'round') { const n = Math.round(p.done), [x, z] = this.outward(p.x, p.z), y = this.land.y(k.x, k.z) + BASE[k.level - 1] + p.floors * TOWER.floor + TOWER.foot; for (let j = 0; j < n; j++) this.shoot('arrow', false, x, y + 0.6, z, near[i++ % near.length], null, BOWS.dmg * this.power * this.bookish, 'pierce', { delay: (j % 8) * 0.12 + (p.id % 5) * 0.05 }); if (n) this.events.push({ k: 'shoot', what: 'arrow', x, y, z }); }
   }
   /** What the library teaches the towers. */
   get bookish() { return 1 + this.part('library') / 100; }
@@ -446,7 +466,7 @@ export class Sim {
   private fill(all: boolean) {
     for (const q of this.squads) {
       const d = TROOPS[q.kind], h = this.structs.get(q.home) ?? this.keep; q.men = q.men.filter((m) => !m.dead);
-      while (q.men.length < d.count) { const slot = [...Array(d.count).keys()].find((i) => !q.men.some((m) => m.slot === i))!, m = this.unit(false, q.kind, d, h.x + Math.sin(h.ry) * 11 + this.rnd() * 2 - 1, h.z + Math.cos(h.ry) * 11 + this.rnd() * 2 - 1); m.squad = q; m.slot = slot; q.men.push(m); this.men.push(m); if (q.kind === 'hero') { m.max = m.hp = d.hp * (1 + (this.level - 1) * 0.12 + (this.keep.level - 1) * 0.15); m.dmgK = 1 + (this.level - 1) * 0.1 + (this.keep.level - 1) * 0.12; } }
+      while (q.men.length < d.count) { const slot = [...Array(d.count).keys()].find((i) => !q.men.some((m) => m.slot === i))!, m = this.unit(false, q.kind, d, h.x + Math.sin(h.ry) * (h === this.keep ? this.size(h)[1] / 2 + 3 : 11) + this.rnd() * 2 - 1, h.z + Math.cos(h.ry) * (h === this.keep ? this.size(h)[1] / 2 + 3 : 11) + this.rnd() * 2 - 1); m.squad = q; m.slot = slot; q.men.push(m); this.men.push(m); if (q.kind === 'hero') { m.max = m.hp = d.hp * (1 + (this.level - 1) * 0.12 + (this.keep.level - 1) * 0.15); m.dmgK = 1 + (this.level - 1) * 0.1 + (this.keep.level - 1) * 0.12; } }
       for (const m of q.men) { m.hp = m.max; if (all) { const p = this.slot(m); m.x = p.x; m.z = p.z; } }
     }
   }
@@ -925,7 +945,7 @@ export class Sim {
   private load(s: Save) {
     this.res = { ...s.res }; this.attack = s.attack; this.won = s.won; this.free = s.free; this.clock = s.clock; this.dayLen = Math.max(s.clock, this.def.day + (s.attack === 1 ? 46 + this.level * 5 : 7)); this.stats = { ...this.stats, ...s.stats }; this.nextId = s.nextId; this.lesson = s.lesson ?? 0;
     for (const p of s.posts) this.posts.set(p.id, { ...p });
-    for (const q of s.structs) { const t: Struct = { ...q, paid: { ...q.paid }, cool: 0, aim: q.ry, stun: 0, burn: 0 }; this.structs.set(t.id, t); if (t.type === 'keep') { this.keep = t; if (q.parts) t.parts = q.parts.map((p) => ({ ...p, paid: { ...p.paid } })); else { t.parts = full(t.level); const f = t.hp / t.max; t.max = this.strength(t); t.hp = t.max * f; } } this.events.push({ k: 'add', s: t }); }
+    for (const q of s.structs) { const t: Struct = { ...q, paid: { ...q.paid }, cool: 0, aim: q.ry, stun: 0, burn: 0 }; this.structs.set(t.id, t); if (t.type === 'keep') { this.keep = t; if (q.parts?.every((p) => p.w !== undefined)) t.parts = q.parts.map((p) => ({ ...p, paid: { ...p.paid } })); else { t.parts = full(t.level); const f = t.hp / t.max; t.max = this.strength(t); t.hp = t.max * f; } } this.events.push({ k: 'add', s: t }); }
     for (const t of this.structs.values()) { if (!t.ruin) this.stamp(t, true); const b = t.built; t.built = 1; this.clearTrees(t); t.built = b; }
     this.squads = s.squads.map((q, i) => ({ id: i + 1, kind: q.kind, x: q.x, z: q.z, wall: q.wall, men: [], home: q.home, level: 1, ry: Math.atan2(q.x, q.z) }));
     this.fill(true);
@@ -935,7 +955,7 @@ export class Sim {
 }
 
 /** All the parts of a finished keep of this level. */
-export const full = (level: number): Part[] => FULL[level - 1].map(([slot, kind, floors]) => ({ slot, kind, floors, built: 1, fresh: false, paid: {} }));
+export const full = (level: number): Part[] => FULL[level - 1].map(([kind, x, z, turn, floors, w, d], i) => { const t = typeOf(kind), p = { kind, x, z, ry: (turn * Math.PI) / 2, w: w ?? (t === 'wing' ? HALL.w : t === 'turret' ? TOWER.r * 2 : 0), d: t === 'wing' ? d ?? HALL.d : w ?? (t === 'turret' ? TOWER.r * 2 : 0), floors }; return { id: i, ...p, done: units(p), built: 1, fresh: false, paid: {} }; });
 export const dps = (s: Struct): number => { const l = TOWERS[s.kind as TowerKind].levels[s.level - 1]; return (l.dmg * (s.kind === 'mage' ? 2.3 : s.kind === 'ballista' ? 1.7 : s.kind === 'mangonel' || s.kind === 'ember' ? 2.6 : s.kind === 'frost' ? 3 : l.shots ?? 1)) / l.every; };
 export const segDist = (x: number, z: number, ax: number, az: number, bx: number, bz: number) => { const [cx, cz] = nearest(x, z, ax, az, bx, bz); return Math.hypot(cx - x, cz - z); };
 export const nearest = (x: number, z: number, ax: number, az: number, bx: number, bz: number): [number, number] => { const dx = bx - ax, dz = bz - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1); return [ax + dx * t, az + dz * t]; };

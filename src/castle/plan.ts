@@ -1,7 +1,7 @@
 import type { Land } from '../world/land';
 import type { Spec } from './art';
-import { core, corner, crown, wing } from './keep';
-import { BASE, FLOOR, HALL, slotAt, slotType, type CrownKind, type PartKind, type TurretKind, type WingKind } from './parts';
+import { core, corner, crown, flanks, footing, wing } from './keep';
+import { BASE, FLOOR, HALL, off, outline, TERRACE, typeOf, type CrownKind, type Shape, type TurretKind, type WingKind } from './parts';
 import * as T from './town';
 import { tower, type TowerKind } from './towers';
 import type { Mason } from './mason';
@@ -36,17 +36,20 @@ export function towerSpec(land: Land, kind: TowerKind, level: number, x: number,
   const u = under(land, x, z, 3), y = u.mid;
   return { key: `tower:${kind}:${level}:${u.deep}:${variant}`, x, y, z, ry, w: 7, d: 7, seed: 11 + variant, lay: (m) => { tower(m, kind, level, u.deep); } };
 }
-export function keepSpec(land: Land, level: number, x: number, z: number, ry: number): Spec {
-  const u = under(land, x, z, 10);
-  return { key: `keep:${level}:${u.deep}`, x, y: u.mid, z, ry, w: 11, d: 11, seed: 5, glow: 16, lay: (m) => core(m, level, u.deep) };
+export function keepSpec(land: Land, level: number, x: number, z: number, ry: number, parts: Shape[] = []): Spec {
+  const u = under(land, x, z, 10), l = parts.filter((p) => typeOf(p.kind) !== 'crown').map((p) => outline(p, 0.8)), covered = (a: number, b: number) => l.some((o) => !off(o, a, b)); let bits = covered(0, TERRACE + 0.6) ? 's' : '';
+  if (level > 3) for (let i = 0; i < 4; i++) for (let j = 0; j < 7; j++) { const c = [1, 0, -1, 0][i], s = [0, 1, 0, -1][i], q = (j - 3) * 2.66; bits += covered(q * c + TERRACE * s, TERRACE * c - q * s) ? 1 : 0; }
+  return { key: `keep:${level}:${u.deep}:${bits}`, x, y: u.mid, z, ry, w: 11, d: 11, seed: 5, glow: 16, lay: (m) => core(m, level, u.deep, covered) };
 }
-/** A hall, corner tower or crown of the keep that stands at x, z. */
-export function partSpec(land: Land, level: number, p: { slot: number; kind: PartKind; floors: number }, x: number, z: number, ry: number): Spec {
-  const u = under(land, x, z, 10), q = slotAt(p.slot), c = Math.cos(ry), s = Math.sin(ry), base = BASE[level - 1], type = slotType(p.slot);
-  const spec = { x: x + q.x * c + q.z * s, z: z - q.x * s + q.z * c, ry: ry + q.ry, seed: 7 + p.slot, glow: 9 };
-  if (type === 'crown') return { ...spec, key: `crown:${p.kind}:${level}`, y: u.mid + base + level * FLOOR, w: 9, d: 9, lay: (m) => crown(m, p.kind as CrownKind, level) };
-  if (type === 'wing') return { ...spec, key: `wing:${p.kind}:${p.floors}:${base}:${p.slot === 0}`, y: u.mid, w: HALL.w, d: HALL.d, lay: (m) => wing(m, p.kind as WingKind, p.floors, base, p.slot === 0) };
-  return { ...spec, key: `corner:${p.kind}:${p.floors}:${base}`, y: u.mid, w: 5.2, d: 5.2, lay: (m) => corner(m, p.kind as TurretKind, p.floors, base) };
+/** A hall, tower or crown of the keep that stands at x, z. */
+export function partSpec(land: Land, level: number, p: Shape, x: number, z: number, ry: number): Spec {
+  const mid = under(land, x, z, 10).mid, c = Math.cos(ry), s = Math.sin(ry), base = BASE[level - 1], type = typeOf(p.kind), X = x + p.x * c + p.z * s, Z = z - p.x * s + p.z * c, spec = { x: X, z: Z, ry: ry + p.ry, seed: 7, glow: 9 };
+  if (type === 'crown') return { ...spec, key: `crown:${p.kind}:${level}`, y: mid + base + level * FLOOR, w: 9, d: 9, lay: (m) => crown(m, p.kind as CrownKind, level) };
+  const r = Math.hypot(p.w, p.d) / 2 + 1, g = under(land, X, Z, r), deep = Math.max(1, Math.ceil((mid - g.mid + g.deep) * 2) / 2), k = `${p.kind}:${p.floors}:${p.w.toFixed(1)}:${p.d.toFixed(1)}:${level}:${deep}`;
+  if (type === 'turret') return { ...spec, key: `corner:${k}`, y: mid, w: p.w + 0.4, d: p.w + 0.4, lay: (m) => { footing(m, level, deep, base, p.w, p.w, true, false); corner(m, p.kind as TurretKind, p.floors, base, p.w / 2); } };
+  // a door where it can be reached: from the steps of the keep, or from its own
+  const fx = p.x + Math.sin(p.ry) * (p.d / 2), fz = p.z + Math.cos(p.ry) * (p.d / 2), own = Math.max(Math.abs(fx), Math.abs(fz)) > TERRACE + 0.3, door = own || (Math.abs(p.ry) < 0.2 && Math.abs(p.x) < 1.2 && p.z > 0), e = (p.w - HALL.w) / 2;
+  return { ...spec, key: `wing:${k}:${own}:${door}`, y: mid, w: p.w, d: p.d, lay: (m) => { footing(m, level, deep, base, p.w, p.d, false, own); wing(m, p.kind as WingKind, p.floors, base, door, p.d); if (e > 0.4) flanks(m, p.kind as WingKind, p.floors, base, e, p.d); } };
 }
 
 /** Everything that is neither wall, tower, gate nor keep: size on the ground, levels, looks. */

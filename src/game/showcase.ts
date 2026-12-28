@@ -6,7 +6,7 @@ import { full, type Sim } from './sim';
 export function showcase(sim: Sim, seed = 1, wall = 3, keep = 4) {
   let s = seed * 7919; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, k = sim.keep, land = sim.land;
   const rich = () => { for (const r of ['gold', 'wood', 'stone', 'essence'] as const) sim.res[r] = 1e7; }; rich();
-  k.level = keep; k.parts = full(keep); k.max = sim.strength(k); k.hp = k.max;
+  k.level = keep; sim.setParts(full(keep)); k.max = sim.strength(k); k.hp = k.max;
   const n = 9, face = k.ry, pts: [number, number][] = [];
   for (let i = 0; i < n; i++) { const a = face + ((i + 0.5) / n) * Math.PI * 2; let r = 30 + (rnd() - 0.4) * 5; for (; r > 18; r -= 1) { const x = Math.sin(a) * r, z = Math.cos(a) * r; if (land.buildable(x, z) && land.slope(x, z, 3) < 0.55) break; } pts.push([Math.sin(a) * r, Math.cos(a) * r]); }
   for (let i = 0; i < n; i++) sim.addWall(...pts[i], ...pts[(i + 1) % n], wall);
