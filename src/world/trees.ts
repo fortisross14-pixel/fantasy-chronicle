@@ -253,7 +253,7 @@ export class Grass {
       // one tuft: seven bending blades
       const r = mulberry(5), pos: number[] = [], nor: number[] = [], idx: number[] = [];
       for (let k = 0; k < 7; k++) {
-        const a = r() * 6.28, d = 0.10 + r() * 0.42, x = Math.cos(k * 2.4) * d, z = Math.sin(k * 2.4) * d, h = 0.6 + r() * 0.55, w = 0.026 + r() * 0.014, lean = 0.18 + r() * 0.34, cx = Math.cos(a), cz = Math.sin(a), b0 = pos.length / 3;
+        const a = r() * 6.28, d = 0.10 + r() * 0.42, x = Math.cos(k * 2.4) * d, z = Math.sin(k * 2.4) * d, h = 0.42 + r() * 0.46, w = 0.026 + r() * 0.014, lean = 0.18 + r() * 0.34, cx = Math.cos(a), cz = Math.sin(a), b0 = pos.length / 3;
         for (const [t, ww] of [[0, 1], [0.5, 0.8], [1, 0]] as const) for (const s of ww ? [-1, 1] : [0]) {
           pos.push(x + cx * lean * t * t - cz * w * ww * s, h * t, z + cz * lean * t * t + cx * w * ww * s);
           nor.push(cx * 0.35, 1, cz * 0.35);

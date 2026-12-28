@@ -5,6 +5,7 @@ import { Stage } from './world/stage';
 import { CastleArt } from './castle/art';
 import { gateSpec, keepSpec, postSpec, towerSpec, wallSpec } from './castle/plan';
 import { FEATURES, featureSpec, type FeatureKind } from './castle/plan';
+import { Crowd, loadLibrary } from './units/crowd';
 import type { TowerKind } from './castle/towers';
 import { DEFAULT_STYLE } from './castle/mason';
 
@@ -31,8 +32,10 @@ export async function lab(root: HTMLElement) {
     } else if (k in FEATURES) art.add(featureSpec(st.land, k as FeatureKind, lv, x, z, ry || 0, r[4] ? Number(r[4]) : 0));
     else art.add(towerSpec(st.land, k as TowerKind, lv, x, z, ry || 0));
   }
+  // army=orc:walk:0.3:x:z:yaw;...
+  const crowd = new Crowd(st, await loadLibrary()), army = (p.get('army') || '').split(';').filter(Boolean).map((a) => a.split(':'));
   const w = window as unknown as Record<string, unknown>;
   w.stage = st; w.art = art;
-  w.shot = (k = 1) => { for (let i = 0; i < k; i++) { st.lights.begin(); art.update(0.05); st.frame(0.05, 0.05); } return st.renderer.info.render; };
+  w.shot = (k = 1) => { for (let i = 0; i < k; i++) { st.lights.begin(); art.update(0.05); crowd.begin(); for (const [k, c, t, x, z, yaw, sc] of army) crowd.draw(k, { x: +x, z: +z, y: st.land.y(+x, +z) + (k.startsWith('boss_dr') || k.startsWith('boss_wy') ? 6 * (c === 'fly' || c === 'breath' ? 1 : 0) : 0), yaw: +(yaw || 0), clip: c, t: +t, scale: +(sc || 1), seed: +x }); crowd.end(); st.frame(0.05, 0.05); } return st.renderer.info.render; };
   w.ready = true;
 }
