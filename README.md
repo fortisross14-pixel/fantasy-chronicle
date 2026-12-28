@@ -1,41 +1,43 @@
 # Citadels & Legions
 
-A fantasy city-builder with research, raids and real-time battles, in the browser. Grow one city through four ages in about 45 minutes, hold off savage raiders, and deal with your neighbours by trade or war.
+Build a castle worth defending. A castle builder and tower defence in 3D, in the browser: raise walls and towers by day, hold them by night, and beat the monster that comes on the last one. Ten lands, each opened by winning the one before.
 
-Made for tablets (landscape) and laptops. Not for phones. It can be installed to the home screen and played offline after the first visit.
+Made for tablets (landscape) and laptops. Not for phones. It can be put on the home screen and played offline after the first visit.
 
-- **Requirements and roadmap:** [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
-- **Game design (ages, buildings, research, raids, missions, balance):** [docs/DESIGN.md](docs/DESIGN.md)
-- **Fun and navigation review:** [docs/REVIEW.md](docs/REVIEW.md)
-- **Changes from the gameplay audit:** [docs/AUDIT_RESPONSE.md](docs/AUDIT_RESPONSE.md)
 - **Play:** the `main` branch is published to GitHub Pages by `.github/workflows/deploy-pages.yml`.
+- **How the game works, in numbers:** [docs/DESIGN.md](docs/DESIGN.md)
+- **Pictures that could still be added:** [docs/ART_PROMPTS.md](docs/ART_PROMPTS.md)
+- **The first game of this name** (a city builder with a world map): its notes and icons are in [docs/first-game](docs/first-game).
 
 ## How to play
 
-1. Pick a save slot, a people, a map and a hero. You start with one people and the 1 v 1 maps; winning opens the rest.
-2. **City**: lay roads from the gate, build homes, then wood, food and stone. Tap once to see where a building will stand, tap again to build. Keep an eye on workers in the People tab.
-3. **Research**: tap the Town Hall to advance to the next age; other buildings teach their own improvements. The Research tab lists everything.
-4. **Raids**: the skull timer in the top bar counts down to the next raid. Build watchtowers, walls and troops. Burn the lair on the World map to stop them.
-5. **World**: take free towns for tribute and break every rival nation to win. A nation's army fights you in the field first; its guards then hold the walls. Worn regiments refill while resting in a town you hold.
-6. **Battle**: place your regiments, then begin. Tap a regiment, then ground or an enemy.
-7. **Legacy**: every finished game levels up the people you played, unlocking special buildings, units, extra heroes and rarer heroes for next time.
+1. **Day.** Woodcutters first, among trees. Then a quarry on grey rock and a mine on a gold seam. Houses bring people, and every workplace needs them.
+2. **Look.** Press the eye. Red ground is watched by nobody, and arrows show the way they will come tonight. "Weakest point" takes you there.
+3. **Build.** Walls go wherever you draw them and climb the hills. A gate goes into a wall; a tower can stand on a corner or alone.
+4. **Night.** Place soldiers by their flag, use your powers, and watch the roads. What falls can be rebuilt in the morning.
+5. **The last night** brings the lord of that land. Win and the castle is yours to go on building, and new things are open for the next one.
+6. **Splendour.** Gardens, statues, stone and roofs make it beautiful. Enough of it is worth a crown. The camera button takes the picture.
 
-Controls: drag to pan, pinch or mouse wheel to zoom, two-finger twist or Q/E to rotate, WASD to move the camera, Space to pause.
+Controls: drag to move, wheel or pinch to zoom, right drag or two-finger twist to turn. Keys: WASD, Q E, Space pause, 1 2 3 speed, Tab scouts, F picture, R turn a building, U raise a level, Z X C V B powers.
 
 ## Development
 
 ```bash
 npm install
-npm run dev      # local play
-npm run build    # typecheck + production build
+npm run dev                 # play it here
+npm test                    # the rules, without a screen
+npm run balance -- 4 0.7    # a robot plays castle 4 with middling skill
+npm run build               # types and production build
 ```
 
 ```text
 src/
-  game/     data (races, buildings, units, heroes, map) and campaign rules
-  battle/   battle simulation, 3D renderer and battle screen
-  city/     3D city scene
-  ui/       world map, city panels, camera and shared helpers
+  game/     rules (sim), bosses, prices and levels (data), what is drawn when (view), input and time (play), saves (store)
+  castle/   the building kit: stone, roofs, walls, towers, keeps, houses, all made by code
+  world/    land, water, sky, trees, light, picture quality
+  units/    soldiers and monsters
+  ui/       screens, sound
+tools/      textures, models, robot player, checks
 ```
 
-Built with React, TypeScript, Vite and three.js. MIT licensed.
+Built with React, TypeScript, Vite and three.js. MIT licensed. Soldiers are built from the owner's `3d-assets` library; buildings, monsters, textures, music and sounds were made for this game.

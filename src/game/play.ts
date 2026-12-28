@@ -40,7 +40,7 @@ export class Play {
   photo: { hour: number; blur: number; lift: number; clean: boolean } | null = null;
   cine: { kind: 'boss' | 'won' | 'lost'; t: number; dur: number; u?: Unit; back: Stage['rig']['want'] } | null = null;
   touch = false; fps = 60; version = 0;
-  tagsEl: HTMLElement | null = null;
+  tagsEl: HTMLElement | null = null; styling = false;
   onLeave: () => void = () => {};
   /** set by the building bar */
   openTab: (tab: string) => void = () => {};
@@ -169,7 +169,7 @@ export class Play {
     if (sd > 0) { this.acc += sd; let n = 0; while (this.acc >= STEP && n++ < 12) { view.before(); sim.step(STEP); view.after(); this.acc -= STEP; this.flush(); } if (n > 11) this.acc = 0; } else this.flush();
     this.move(dt); if (this.cine) this.film(dt);
     if (this.photo) { view.hold = this.photo.hour; rig.lift = lerp(rig.lift, this.photo.lift, Math.min(1, dt * 6)); stage.portrait(this.photo.blur); }
-    view.chosen = this.sel?.id ?? 0; view.squad = this.squad?.id ?? 0; const wk = this.scout && sim.phase === 'day' ? this.weakest() : null; view.weak = wk?.r.breach && wk.r.grade < 2 ? wk.r.breach.id : 0;
+    view.chosen = this.styling ? 0 : this.sel?.id ?? 0; view.squad = this.squad?.id ?? 0; const wk = this.scout && sim.phase === 'day' ? this.weakest() : null; view.weak = wk?.r.breach && wk.r.grade < 2 ? wk.r.breach.id : 0;
     const planning = sim.phase === 'day' && !this.photo && this.mode === 'game', tw = this.tool?.t === 'tower'; view.lensOn = planning && (this.scout || tw) ? (this.scout ? 1 : 0.42) : 0; view.routes.want = planning && (this.scout || tw || this.tool?.t === 'wall') ? (this.scout ? 1 : 0.7) : 0;
     this.circles(); if (planning && this.planDirty && (this.planT -= dt) < 0) { this.planT = 0.5; this.planDirty = false; this.replan(); }
     if (!this.opts.flash) U.uFlash.value = Math.min(U.uFlash.value, 0.03);

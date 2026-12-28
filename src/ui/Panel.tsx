@@ -1,5 +1,5 @@
 import { ArrowUp, Hammer, Lock, Palette, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BUILDS, KEEPS, RES, RES_NAME, TOWERS, TROOPS, WALLS, plus, type Bag, type Res, type SquadKind, type Unlock } from '../game/data';
 import { CLOTHS, ROOFS, STONES } from '../game/look';
 import type { Play } from '../game/play';
@@ -28,6 +28,7 @@ function Hire({ play }: { play: Play }) {
   return <div className="hire"><p>{r.used} of {many(r.have, 'squad')}</p>{(['swordsman', 'pikeman', 'archer', 'knight', 'guard'] as SquadKind[]).filter((k) => sim.has.has(`squad:${k}`)).map((k) => <button key={k} type="button" className={sim.whyNotSquad(k) ? 'poor' : ''} onClick={() => play.hire(k)} title={TROOPS[k].line}><img src={art(`unit/${k}`)} alt="" /><b>{TROOPS[k].name}</b><Cost bag={TROOPS[k].cost} play={play} size={15} /></button>)}</div>;
 }
 export function StylePanel({ play, close }: { play: Play; close: () => void }) {
+  useEffect(() => { play.styling = true; return () => { play.styling = false; }; }, [play]); // no glow on the chosen part while you pick a stone
   const { sim, look } = play, Sw = <K extends string>({ list, now, pre, set }: { list: Record<K, { name: string; swatch: string }>; now: K; pre: string; set: (k: K) => void }) => <div className="swatches">{(Object.keys(list) as K[]).map((k) => { const lock = !sim.has.has(`${pre}:${k}` as Unlock); return <button key={k} type="button" className={`${now === k ? 'on' : ''}${lock ? ' locked' : ''}`} onClick={() => (lock ? play.nope(`Won at ${givenBy(`${pre}:${k}` as Unlock)}`) : set(k))}><i style={{ background: list[k].swatch }}>{lock && <Lock size={16} />}</i>{list[k].name}</button>; })}</div>;
   return <aside className="sel panel stylepanel"><header><div><h3>Stone, roofs and colours</h3></div><button type="button" className="x" onClick={close} aria-label="Close"><X size={20} /></button></header><Sw list={STONES} now={look.stone} pre="stone" set={(stone) => play.restyle({ stone })} /><Sw list={ROOFS} now={look.roof} pre="roof" set={(roof) => play.restyle({ roof })} /><div className="cloths">{CLOTHS.map((c) => <button key={c} type="button" className={look.cloth === c ? 'on' : ''} style={{ background: c }} onClick={() => play.restyle({ cloth: c })} aria-label={`Banner colour ${c}`} />)}</div></aside>;
 }
