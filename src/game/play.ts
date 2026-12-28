@@ -42,6 +42,8 @@ export class Play {
   touch = false; fps = 60; version = 0;
   tagsEl: HTMLElement | null = null;
   onLeave: () => void = () => {};
+  /** set by the building bar */
+  openTab: (tab: string) => void = () => {};
   private subs = new Set<() => void>();
   private raf = 0; private last = 0; private acc = 0; private uiT = 0; private saveT = 0; private planT = 0; private planDirty = true; private dead = false;
   private keys = new Set<string>(); private mouse = { x: 0.5, y: 0.5, in: false }; private edge = 0;
@@ -65,7 +67,7 @@ export class Play {
   private start() {
     const { rig } = this.stage, k = this.sim.keep; this.killsAt = this.sim.stats.kills; this.lostAt = this.sim.stats.lostWalls;
     rig.want = { x: k.x, z: k.z, dist: 74, yaw: k.ry + 0.42, pitch: 0.56 }; rig.jump(); rig.shakeScale = this.store.book.opts.shake;
-    if (this.mode === 'title') { this.view.hold = 17.1; rig.want.dist = 88; rig.want.pitch = 0.26; rig.lift = 9; rig.jump(); this.sim.phase = 'day'; this.sim.clock = 1e9; }
+    if (this.mode === 'title') { this.stage.shift = 0.17; this.view.hold = 17.1; rig.want.dist = 104; rig.want.pitch = 0.2; rig.lift = 11; rig.jump(); this.sim.phase = 'day'; this.sim.clock = 1e9; }
     else { this.listen(); if (this.sim.time === 0 && this.sim.attack === 1 && !this.sim.won) this.show('The first day', 'Build a woodcutter first, then something with arrows.', 'day', 7); }
     const size = () => this.stage.resize(this.canvas.clientWidth || innerWidth, this.canvas.clientHeight || innerHeight), ro = new ResizeObserver(size); ro.observe(this.canvas); size(); this.off.push(() => ro.disconnect());
     this.stage.onSlow = () => this.poke(); this.stage.renderer.domElement.addEventListener('webglcontextlost', this.lost); this.off.push(() => this.stage.renderer.domElement.removeEventListener('webglcontextlost', this.lost));
@@ -131,6 +133,8 @@ export class Play {
 
   // ------------------------------------------------------------ keeping it
   keep() { if (this.mode !== 'game' || this.sim.lost) return; const old = this.store.book.slots[this.level]; if (this.sim.phase === 'day' || this.sim.phase === 'dusk' || !old) this.store.book.slots[this.level] = { last: this.sim.save(), dawn: old?.dawn ?? null, at: Date.now(), look: this.look }; else old.look = this.look; const b = this.store.book, s = this.sim.splendour; if (s > (b.best[this.level] ?? 0)) b.best[this.level] = s; }
+  /** The shelf was replaced by a file: do not write this castle over it. */
+  forget() { this.dead = true; for (const f of this.off) f(); this.off = []; }
   private dawnSave() { const s = this.sim.save(); this.store.book.slots[this.level] = { last: s, dawn: s, at: Date.now(), look: this.look }; void this.store.save(); }
 
   // ------------------------------------------------------------ what happened
@@ -166,7 +170,7 @@ export class Play {
     this.move(dt); if (this.cine) this.film(dt);
     if (this.photo) { view.hold = this.photo.hour; rig.lift = lerp(rig.lift, this.photo.lift, Math.min(1, dt * 6)); stage.portrait(this.photo.blur); }
     view.chosen = this.sel?.id ?? 0; view.squad = this.squad?.id ?? 0; const wk = this.scout && sim.phase === 'day' ? this.weakest() : null; view.weak = wk?.r.breach && wk.r.grade < 2 ? wk.r.breach.id : 0;
-    const planning = sim.phase === 'day' && !this.photo && this.mode === 'game', tw = this.tool?.t === 'tower'; view.lensOn = planning && (this.scout || tw) ? (this.scout ? 1 : 0.65) : 0; view.routes.want = planning && (this.scout || tw || this.tool?.t === 'wall') ? (this.scout ? 1 : 0.7) : 0;
+    const planning = sim.phase === 'day' && !this.photo && this.mode === 'game', tw = this.tool?.t === 'tower'; view.lensOn = planning && (this.scout || tw) ? (this.scout ? 1 : 0.42) : 0; view.routes.want = planning && (this.scout || tw || this.tool?.t === 'wall') ? (this.scout ? 1 : 0.7) : 0;
     this.circles(); if (planning && this.planDirty && (this.planT -= dt) < 0) { this.planT = 0.5; this.planDirty = false; this.replan(); }
     if (!this.opts.flash) U.uFlash.value = Math.min(U.uFlash.value, 0.03);
     view.draw(dt, this.photo || this.mode === 'title' ? dt : this.paused || this.menu ? dt * 0.25 : Math.max(sd, this.over ? dt : 0), clamp(this.acc / STEP)); stage.frame(dt, this.photo || this.mode === 'title' ? dt : Math.max(sd, dt * 0.25));
@@ -268,7 +272,7 @@ export class Play {
   /** Where the ghost stands on screen, for the yes and no buttons. */
   ghostAt() { const g = this.ghost; return g ? this.stage.project(g.x, this.stage.land.floor(g.x, g.z), g.z) : null; }
 
-  close() { if (this.dead) return; this.keep(); this.dead = true; cancelAnimationFrame(this.raf); for (const f of this.off) f(); for (const e of this.tags.values()) e.remove(); this.view.dispose(); this.stage.dispose(); }
+  close() { if (this.dead) return; if (this.stage) this.keep(); this.dead = true; cancelAnimationFrame(this.raf); for (const f of this.off) f(); for (const e of this.tags.values()) e.remove(); this.view.dispose(); this.stage.dispose(); }
 }
 export const GRADE = ['open', 'weak', 'guarded', 'strong'] as const;
 const near = (from: number, to: number) => { let d = (to - from) % 6.28318; if (d > Math.PI) d -= 6.28318; if (d < -Math.PI) d += 6.28318; return from + d; };

@@ -1,0 +1,86 @@
+import { Camera, Check, ChevronLeft, Download, Lock, Play as Go, RotateCcw, Save as Disk, Settings, Upload, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { FOES, LEVELS } from '../game/data';
+import type { Play } from '../game/play';
+import type { Store } from '../game/store';
+import { MAPS } from '../world/maps';
+import type { Tier } from '../world/quality';
+import { art, Btn, gift, ResIcon, Stars, many } from './bits';
+import { POWER_ICON } from './Hud';
+import { BUILT, look, refresh, VERSION } from './update';
+import type { Audio } from './audio';
+
+export const mapOf = (level: number) => MAPS[LEVELS[level - 1].map];
+export const open = (store: Store, level: number) => level === 1 || !!store.book.done[level - 1];
+const when = (t: number) => { if (!t) return 'never'; const s = (Date.now() - t) / 1000; return s < 50 ? 'just now' : s < 3000 ? `${Math.round(s / 60)} min ago` : new Date(t).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }); };
+
+export function Title({ store, go, levels, options }: { store: Store; go: (level: number) => void; levels: () => void; options: () => void }) {
+  const last = Object.entries(store.book.slots).sort((a, b) => b[1].at - a[1].at)[0], n = last ? Number(last[0]) : 0;
+  return <main className="title"><div className="name"><h1>Citadels<br />&amp; Legions</h1><p>Build a castle worth defending.</p></div>
+    <nav>{last ? <Btn tone="gold" className="big" onClick={() => go(n)}><span>Go on</span><small>{mapOf(n).name}{last[1].last.free ? ', held for good' : `, before night ${last[1].last.attack}`}</small></Btn> : <Btn tone="gold" className="big" onClick={() => go(1)}><span>Lay the first stone</span></Btn>}<Btn className="big" onClick={levels}><span>All ten castles</span></Btn><Btn className="big quiet" onClick={options}><Settings size={20} />Options</Btn></nav>
+    {store.behind && <p className="alarm">{store.state.text}</p>}</main>;
+}
+
+export function Levels({ store, start, close, first }: { store: Store; start: (level: number, fresh: boolean) => void; close: () => void; first: number }) {
+  const [n, setN] = useState(first), [pics, setPics] = useState<Record<number, string>>({}), [who, setWho] = useState(''), [sure, setSure] = useState(false), d = LEVELS[n - 1], m = mapOf(n), free = open(store, n), slot = store.book.slots[n], stars = store.book.done[n] ?? 0, row = useRef<HTMLDivElement>(null);
+  useEffect(() => { LEVELS.forEach((_, i) => { if (store.book.done[i + 1]) void store.pic(i + 1).then((p) => p && setPics((o) => ({ ...o, [i + 1]: p }))); }); }, [store]);
+  useEffect(() => { setWho(''); setSure(false); row.current?.children[n - 1]?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }, [n]);
+  useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'ArrowRight') setN((v) => Math.min(10, v + 1)); if (e.key === 'ArrowLeft') setN((v) => Math.max(1, v - 1)); if (e.key === 'Escape') close(); }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, [close]);
+  return <main className={`levels${free ? '' : ' shut'}`}>
+    <div className="scene" key={n} style={{ backgroundImage: `url(${art(`level/${n}`)})` }} />
+    <button type="button" className="round back" onClick={close} aria-label="Back"><ChevronLeft size={26} /></button>
+    <section>
+      <h2>{m.name}</h2><p className="ep">{m.line}</p>
+      <dl><div><dt>Nights</dt><dd>{d.attacks}</dd></div><div className="enemy"><dt>The last night</dt><dd><img src={art(`foe/${d.boss}`)} alt="" />{FOES[d.boss].name}</dd></div>{!!store.book.best[n] && <div><dt>Splendour</dt><dd><ResIcon r="splendour" size={20} />{store.book.best[n]}</dd></div>}</dl>
+      <div className="gifts"><p>{stars ? 'It gave you' : 'Hold it, and win'}</p><div>{d.gift.map((u) => { const g = gift(u); return <button key={u} type="button" className={who === u ? 'on' : ''} onClick={() => setWho(who === u ? '' : u)} onPointerEnter={(e) => e.pointerType === 'mouse' && setWho(u)} aria-label={g.name}>{g.pic ? <img src={art(g.pic)} alt="" /> : g.icon ? <span className="ico">{POWER_ICON[g.icon as 'volley']}</span> : <i style={{ background: g.swatch ?? '#d9a441' }} />}</button>; })}</div><p className="line">{who ? <><b>{gift(who as never).name}.</b> {gift(who as never).line}</> : ' '}</p></div>
+      <div className="go">{!free ? <p className="lockline"><Lock size={20} />Hold {mapOf(n - 1).name} first.</p> : slot ? <><Btn tone="gold" className="big" onClick={() => start(n, false)}><span>Go on</span><small>{slot.last.free ? 'Your castle stands' : `Before night ${slot.last.attack} of ${d.attacks}`}</small></Btn>{sure ? <Btn tone="red" className="big" onClick={() => start(n, true)}><span>Yes, tear it down</span><small>This castle will be gone</small></Btn> : <Btn className="big" onClick={() => setSure(true)}><RotateCcw size={20} />Start again</Btn>}</> : <Btn tone="gold" className="big" onClick={() => start(n, true)}><span>Build here</span></Btn>}</div>
+    </section>
+    <div className="shelf" ref={row}>{LEVELS.map((l, i) => { const k = i + 1, o = open(store, k); return <button key={k} type="button" className={`${k === n ? 'on' : ''}${o ? '' : ' shut'}`} onClick={() => setN(k)} aria-label={`${k}. ${MAPS[l.map].name}${o ? '' : ', locked'}`}><img src={pics[k] ?? art(`level/${k}`)} alt="" /><b>{k}</b>{!o ? <Lock size={18} /> : store.book.done[k] ? <Stars n={store.book.done[k]} size={15} /> : null}</button>; })}</div>
+  </main>;
+}
+
+export function Options({ store, audio, play, close, leave, retry }: { store: Store; audio: Audio; play: Play | null; close: () => void; leave?: () => void; retry?: () => void }) {
+  const o = store.book.opts, [, tick] = useState(0), redraw = () => tick((v) => v + 1), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [newer, setNewer] = useState<string | null>(null), [sure, setSure] = useState(false), file = useRef<HTMLInputElement>(null), tier0 = useRef(o.tier);
+  const set = <K extends keyof typeof o>(k: K, v: (typeof o)[K]) => { o[k] = v; audio.volume(o.music, o.sfx); if (play) play.stage.rig.shakeScale = o.shake; redraw(); };
+  useEffect(() => { store.onState = redraw; return () => { store.onState = () => {}; void store.save(); }; }, [store]);
+  const check = async () => { setBusy(true); setMsg('Looking…'); const r = await look(); setBusy(false); setNewer(r.news === 'newer' ? r.version! : null); setMsg(r.news === 'same' ? 'You have the newest version.' : r.news === 'newer' ? `Version ${r.version} is out.` : 'No answer from the site. Are you online?'); };
+  const save = async () => { setBusy(true); play?.keep(); const ok = await store.sure(); setBusy(false); setMsg(ok ? 'Saved, and checked.' : store.state.text); };
+  const get = () => { play?.keep(); const a = document.createElement('a'); a.href = URL.createObjectURL(store.file()); a.download = `citadels-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); };
+  return <div className="veil" role="dialog" aria-modal="true" aria-label="Options"><div className="options panel">
+    <header><h2>{play ? 'Paused' : 'Options'}</h2><button type="button" className="x" onClick={close} aria-label="Close"><X size={24} /></button></header>
+    {play && <div className="mainacts"><Btn tone="gold" className="big" onClick={close}><Go size={20} />Go on</Btn>{retry && (sure ? <Btn tone="red" className="big" onClick={retry}>Yes, tear it down</Btn> : <Btn className="big" onClick={() => setSure(true)}><RotateCcw size={18} />Start this castle again</Btn>)}<Btn className="big" onClick={leave}>Leave to the title</Btn></div>}
+    <div className="cols"><div>
+      <label>Music<input type="range" min="0" max="1" step="0.05" value={o.music} onChange={(e) => set('music', +e.target.value)} /></label>
+      <label>Sounds<input type="range" min="0" max="1" step="0.05" value={o.sfx} onChange={(e) => set('sfx', +e.target.value)} /></label>
+      <label>Shaking<input type="range" min="0" max="1" step="0.25" value={o.shake} onChange={(e) => set('shake', +e.target.value)} /></label>
+      <label className="tick"><input type="checkbox" checked={o.flash} onChange={(e) => set('flash', e.target.checked)} />Bright flashes</label>
+      <label className="tick"><input type="checkbox" checked={o.hints} onChange={(e) => set('hints', e.target.checked)} />Tips on the first castles</label>
+      <div className="qual"><p>Picture</p><div className="seg">{(['auto', 'low', 'medium', 'high', 'ultra'] as (Tier | 'auto')[]).map((t) => <button key={t} type="button" className={o.tier === t ? 'on' : ''} onClick={() => set('tier', t)}>{{ auto: 'Auto', low: 'Light', medium: 'Good', high: 'Fine', ultra: 'Finest' }[t]}</button>)}</div>{o.tier !== tier0.current && play && <small>Used from the next time a castle opens.</small>}</div>
+    </div><div>
+      <h3>Your castles</h3><p className={store.state.ok ? '' : 'bad'}>Last saved {when(store.state.at)}.{store.state.text ? ` ${store.state.text}` : ''}</p>
+      <div className="pair"><Btn onClick={save} disabled={busy}><Disk size={18} />Save now</Btn><Btn onClick={get}><Download size={18} />To a file</Btn><Btn onClick={() => file.current?.click()}><Upload size={18} />From a file</Btn><input ref={file} type="file" accept="application/json,.json" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const bad = await store.fromFile(f); if (bad) setMsg(bad); else { play?.forget(); location.reload(); } }} /></div>
+      <h3>Version {VERSION}</h3><p>{BUILT}</p><div className="pair">{newer ? <Btn tone="gold" disabled={busy} onClick={async () => { setBusy(true); const bad = await refresh(store, () => play?.keep()); setBusy(false); if (bad) setMsg(bad); }}>Get version {newer}</Btn> : <Btn disabled={busy} onClick={check}>Look for a newer one</Btn>}</div>
+      <p className="msg" aria-live="polite">{msg}</p>
+    </div></div>
+    {play && !play.touch && <p className="keys"><kbd>W A S D</kbd> move <kbd>Q E</kbd> turn <kbd>wheel</kbd> nearer <kbd>right drag</kbd> look round <kbd>Space</kbd> pause <kbd>Tab</kbd> scouts <kbd>F</kbd> picture <kbd>U</kbd> raise a level</p>}
+  </div></div>;
+}
+
+export function Photo({ play }: { play: Play }) {
+  const p = play.photo, [msg, setMsg] = useState(''); if (!p) return null;
+  const save = async () => { const b = await play.grab(); if (!b) { setMsg('That did not work'); return; } play.audio.ui('click'); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${mapOf(play.level).name.toLowerCase().replace(/\W+/g, '-')}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); setMsg('Saved to your downloads'); setTimeout(() => setMsg(''), 3000); };
+  if (p.clean) return <button type="button" className="unclean" onClick={() => play.setPhoto({ clean: false })} aria-label="Show the controls" />;
+  return <div className="photo panel"><label>Hour<input type="range" min="0" max="24" step="0.05" value={p.hour} onChange={(e) => play.setPhoto({ hour: +e.target.value })} /></label><label>Soft edges<input type="range" min="0" max="1" step="0.02" value={p.blur} onChange={(e) => play.setPhoto({ blur: +e.target.value })} /></label><label>Height<input type="range" min="0" max="34" step="0.5" value={p.lift} onChange={(e) => play.setPhoto({ lift: +e.target.value })} /></label>
+    <div className="pair"><Btn tone="gold" onClick={save}><Camera size={18} />Save the picture</Btn><Btn onClick={() => play.setPhoto({ clean: true })}>Hide this</Btn><Btn onClick={() => play.shoot(false)}><X size={18} />Done</Btn></div>{msg && <p className="msg">{msg}</p>}</div>;
+}
+
+export function Banner({ play }: { play: Play }) { const b = play.banner; if (!b || play.photo || play.over || play.menu) return null; return <div className={`banner ${b.tone}${play.cine?.kind === 'boss' ? ' cine' : ''}`} key={b.title}><h2>{b.title}</h2><p>{b.line}</p></div>; }
+
+export function Over({ play, next, again, leave, dawn }: { play: Play; next: () => void; again: () => void; leave: () => void; dawn: (() => void) | null }) {
+  const { sim } = play, d = LEVELS[play.level - 1], m = mapOf(play.level); if (!play.over) return null;
+  if (play.over === 'lost') return <div className="over lost"><h2>The keep has fallen</h2><p>Night {sim.attack} of {d.attacks}. {many(sim.stats.kills, 'of them lies', 'of them lie')} under the walls.</p><div className="go">{dawn && <Btn tone="gold" className="big" onClick={dawn}><span>Back to that morning</span><small>The castle as it stood at dawn</small></Btn>}<Btn className="big" onClick={again}><RotateCcw size={20} />Start again</Btn><Btn className="big quiet" onClick={leave}>Leave</Btn></div></div>;
+  const s = sim.stars3, why: [boolean, string][] = [[true, 'The castle stands'], [sim.stats.lowKeep > 0.6, 'The keep was never in danger'], [sim.splendour >= d.splendour, `Splendour ${sim.splendour} of ${d.splendour}`]];
+  return <div className="over won"><h2>{m.name} is yours</h2><Stars n={s} size={44} /><ul>{why.map(([ok, t]) => <li key={t} className={ok ? 'ok' : ''}>{ok ? <Check size={18} /> : <X size={18} />}{t}</li>)}</ul>
+    {play.fresh && <div className="gifts won"><p>For your next castle</p><div>{d.gift.map((u) => { const g = gift(u); return <figure key={u}>{g.pic ? <img src={art(g.pic)} alt="" /> : g.icon ? <span className="ico">{POWER_ICON[g.icon as 'volley']}</span> : <i style={{ background: g.swatch ?? '#d9a441' }} />}<figcaption><b>{g.name}</b></figcaption></figure>; })}</div></div>}
+    <div className="go">{play.level < 10 && <Btn tone="gold" className="big" onClick={next}><span>On to {mapOf(play.level + 1).name}</span></Btn>}<Btn className="big" onClick={() => play.goOn()}><span>Keep building here</span></Btn><Btn className="big quiet" onClick={() => { play.over = null; play.goOn(); play.shoot(true); }}><Camera size={20} />Picture</Btn></div></div>;
+}

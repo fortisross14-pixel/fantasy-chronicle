@@ -56,10 +56,10 @@ const COAST: Biome = {
   sky: { day: '#55748f', horizon: '#b7c4cc', fog: '#97a8b3', sun: '#f4e6cf', clouds: 0.8, haze: 1.7 }, water: ['#0c2c3a', '#3b7a80'], ambience: 'sea',
 };
 const MIRE: Biome = {
-  ...MEADOW, layers: ['mud', 'grass', 'mud', 'rock', 'mud', 'snow', 'cobble'], tints: ['#dcd9b4', '#a9b088'],
-  grass: { amount: 0.75, low: '#3a4224', high: '#8b8a4c', height: 0.95, flowers: ['#b9d3a0', '#7e5a86'], flowerAmount: 0.3 },
+  ...MEADOW, layers: ['mud', 'grass', 'mud', 'rock', 'mud', 'snow', 'cobble'], tints: ['#c9cfa6', '#93b071'],
+  grass: { amount: 1.0, low: '#2c4220', high: '#8fa04a', height: 0.95, flowers: ['#b9d3a0', '#7e5a86'], flowerAmount: 0.3 },
   trees: { willow: 4, dead: 5, pine: 1 }, leaf: ['#475530', '#6c713c'], woods: 0.34, weather: 'mist',
-  sky: { day: '#6d8079', horizon: '#b8bda0', fog: '#8f997f', sun: '#efe0b0', clouds: 0.75, haze: 3.4 }, water: ['#1c2414', '#4d5a34'], ambience: 'swamp',
+  sky: { day: '#4f6d72', horizon: '#c2c3a4', fog: '#7f8f86', sun: '#ffe2a0', clouds: 0.6, haze: 1.9 }, water: ['#0b1710', '#33502c'], ambience: 'swamp',
 };
 const DESERT: Biome = {
   ...MEADOW, layers: ['sand', 'gravel', 'dirt', 'rock', 'sand', 'sand', 'cobble'], tints: ['#ffffff', '#ffd9b0'],

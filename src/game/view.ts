@@ -173,8 +173,8 @@ export class View {
   handle(list: Ev[]) {
     const { sim, sparks, art, stage } = this, rig = stage.rig;
     for (const e of list) switch (e.k) {
-      case 'add': this.raise(e.s); this.mark(e.s); this.postsDirty = true; if (e.s.built < 0.2) this.sound('place', e.s.x, e.s.z); break;
-      case 'change': this.raise(e.s); this.postsDirty = true; this.sound('place', e.s.x, e.s.z); break;
+      case 'add': if (!sim.structs.has(e.s.id)) break; this.raise(e.s); this.mark(e.s); this.postsDirty = true; if (e.s.built < 0.2) this.sound('place', e.s.x, e.s.z); break;
+      case 'change': if (!sim.structs.has(e.s.id)) break; this.raise(e.s); this.postsDirty = true; this.sound('place', e.s.x, e.s.z); break;
       case 'gone': this.lower(e.s.id, !e.s.ruin && e.s.built >= 1); this.postsDirty = true; this.repaint = 0.4; if (e.s.kind === 'quarry' || e.s.kind === 'mine') for (const n of this.nodes) if (Math.hypot(n.x - e.s.x, n.z - e.s.z) < 3) n.t.group.visible = true; break;
       case 'posts': this.postsDirty = true; break;
       case 'trees': stage.forest.touch(); break;
@@ -246,7 +246,7 @@ export class View {
   private hourNow(): number {
     const s = this.sim;
     if (this.hold !== null) return this.hold;
-    if (s.phase === 'day') return s.free ? 16.6 : lerp(18.4, 7.4, clamp(s.clock / (s.def.day + 7)));
+    if (s.phase === 'day') return s.free ? 16.6 : lerp(18.4, 7.4, clamp(s.clock / s.dayLen));
     if (s.phase === 'dusk') return lerp(18.4, 19.7, clamp(s.since / 5));
     if (s.phase === 'night') return 19.7 + 7.6 * (1 - Math.exp(-s.since / 80));
     return lerp(28.5, 31.4, clamp(s.since / 6));
@@ -290,7 +290,7 @@ export class View {
     if (u.kind === 'shaman') L.add(q.x, q.y + 2, q.z, 7, 0.25, 1.1, 0.35); if (u.kind === 'wraith') { L.add(q.x, q.y + 1.2, q.z, 6, 0.2, 0.6, 0.9); if (near && r() < dt * 6) fx.emit({ x: q.x, y: q.y + 0.6, z: q.z, life: 1, s0: 0.5, s1: 1.1, c: [0.12, 0.4, 0.5], frame: F.smoke, add: 1, a: 0.5 }); }
     if (u.kind === 'sapper' && near && r() < dt * 26) fx.emit({ x: q.x, y: q.y + H * 1.15, z: q.z, vx: r() - 0.5, vy: 1 + r(), vz: r() - 0.5, g: 3, life: 0.35, s0: 0.1, s1: 0.02, c: [6, 3.4, 1], frame: F.spark, add: 1 });
     if (d.boss) { const c: [number, number, number] = u.kind === 'boss_lich' ? [0.4, 2.4, 0.7] : u.kind === 'boss_jarl' ? [0.6, 1.4, 2.6] : u.kind === 'boss_golem' || u.kind === 'boss_dragon' ? [2.8, 1.1, 0.25] : u.kind === 'boss_wyvern' ? [0.7, 1.1, 2.8] : u.kind === 'boss_hydra' ? [0.8, 2, 0.4] : [1.4, 0.8, 0.4]; L.add(q.x, q.y + H * 0.6, q.z, 17, c[0], c[1], c[2]); if (near && r() < dt * 14 && !['boss_ogre', 'boss_troll', 'boss_behemoth', 'boss_rider'].includes(u.kind)) fx.emit({ x: q.x + (r() - 0.5) * 4, y: q.y + r() * 6, z: q.z + (r() - 0.5) * 4, vy: 1, life: 1.4, s0: 0.13, s1: 0.03, c: [c[0] * 1.6, c[1] * 1.6, c[2] * 1.6], frame: u.kind === 'boss_jarl' ? F.flake : F.spark, add: 1 }); }
-    if (!u.foe && u.kind === 'hero' && night > 0.3) L.add(q.x, q.y + 2, q.z, 8, 1.2, 0.85, 0.4);
+    if (!u.foe && u.kind === 'hero' && night > 0.3) L.add(q.x + Math.sin(q.yaw) * 2, q.y + 4.4, q.z + Math.cos(q.yaw) * 2, 9, 0.55, 0.42, 0.24);
     if (u.burn > 0 && near && r() < dt * 9) fx.emit({ x: q.x + (r() - 0.5) * 0.5, y: q.y + H * r(), z: q.z + (r() - 0.5) * 0.5, vy: 1.6, life: 0.4, s0: 0.42, s1: 0.1, c: [2.8, 1.2, 0.35], c1: [1.3, 0.25, 0.04], frame: F.flame + Math.floor(r() * 4), add: 1 });
     if (d.way === 'ground' || !d.way) { if (d.size > 1.3 && near && u.act !== 'idle' && r() < dt * 3) this.art.dust(q.x, q.y, q.z, 1.4, 1); else if (d.speed > 5 && near && (u.act === 'run') && r() < dt * 4) this.art.dust(q.x, q.y, q.z, 0.8, 1); }
   }

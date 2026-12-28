@@ -79,7 +79,7 @@ const COL = /* glsl */ `
     c *= 1. - .85 * crack;
   }
   float snowy = 0.;
-  if (!cloth && !glass) { snowy = uSnow * smoothstep(.38, .72, up + (vn(vW.xz * 1.7) - .5) * .45) * smoothstep(-.2, .1, vM.z - .6); c = mix(c, vec3(.60, .66, .76), snowy * .94); }
+  if (!cloth && !glass) { snowy = uSnow * smoothstep(.30, .50, up + (vn(vW.xz * 1.1 + vW.y * .7) - .5) * .16 + (vn(vW.xz * 6.) - .5) * .10) * smoothstep(-.2, .1, vM.z - .6); c = mix(c, vec3(.60, .66, .76), snowy * .94); }
   float wetK = uWet * (cloth ? .3 : 1.);
   c *= 1. - .38 * wetK;
   diffuseColor.rgb = c;`;

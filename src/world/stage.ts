@@ -60,6 +60,7 @@ export class Rig {
   lift = 3;
   minDist = 13; maxDist = 185;
   private trauma = 0;
+  private over = 0;
   private t = 0;
   shakeScale = 1;
   land: Land | null = null;
@@ -81,7 +82,10 @@ export class Rig {
     n.x = lerp(n.x, w.x, k); n.z = lerp(n.z, w.z, k); n.dist = lerp(n.dist, w.dist, k); n.yaw = lerp(n.yaw, w.yaw, k); n.pitch = lerp(n.pitch, w.pitch, k);
     const ground = this.land ? Math.max(0, this.land.y(n.x, n.z)) : 5;
     this.focus.set(n.x, lerp(this.focus.y, ground + this.lift, Math.min(1, dt * 5 + (Math.abs(this.focus.y - ground) > 30 ? 1 : 0))), n.z);
-    const cp = Math.cos(n.pitch), sp = Math.sin(n.pitch), p = this.cam.position;
+    // rise above any hill that stands between the eye and the castle
+    let need = 0; if (this.land) { const c0 = Math.cos(n.pitch) * n.dist, sx = Math.sin(n.yaw), cz = Math.cos(n.yaw); for (let i = 1; i <= 14; i++) { const f = (i / 14) * c0; if (f < 14) continue; const g = this.land.y(n.x + sx * f, n.z + cz * f) + 3.5 - this.focus.y; need = Math.max(need, Math.atan2(g, f)); } }
+    this.over = lerp(this.over, Math.max(0, Math.min(1.25, need + 0.04) - n.pitch), 1 - Math.exp(-dt * 5)); if (dt === 0 || this.over < 0.001) this.over = Math.max(0, this.over);
+    const pitch = Math.min(1.35, n.pitch + this.over), cp = Math.cos(pitch), sp = Math.sin(pitch), p = this.cam.position;
     p.set(n.x + Math.sin(n.yaw) * cp * n.dist, this.focus.y + sp * n.dist, n.z + Math.cos(n.yaw) * cp * n.dist);
     if (this.land) p.y = Math.max(p.y, this.land.y(p.x, p.z) + 2.2, 1.2);
     this.cam.up.set(0, 1, 0);
@@ -204,8 +208,11 @@ export class Stage {
     const p = Math.min(window.devicePixelRatio || 1, this.q.pixel) * this.scale;
     this.renderer.setPixelRatio(p);
     this.composer.setSize(w, h);
+    if (this.shift) this.rig.cam.setViewOffset(w, h, -w * this.shift, 0, w, h); else this.rig.cam.clearViewOffset();
     this.rig.cam.aspect = w / Math.max(1, h); this.rig.cam.updateProjectionMatrix();
   }
+  /** Push the middle of the picture sideways, as a share of the width: room for words. */
+  shift = 0;
   get size() { return { w: this.w, h: this.h }; }
 
   /** Point on the ground under a screen position (0..1 from the top left). */

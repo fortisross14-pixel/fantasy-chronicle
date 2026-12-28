@@ -54,6 +54,8 @@ export interface Draw {
 interface Pool { mesh: THREE.Mesh; geo: THREE.InstancedBufferGeometry; a: Float32Array[]; n: number; cap: number }
 
 /** Draws every person and creature: thousands of joints, few draw calls. */
+/** Our own people; everybody else is outlined in ember light at night, so that an attack can be read from afar. */
+const OURS = new Set(['swordsman', 'pikeman', 'archer', 'knight', 'guard', 'hero', 'villager', 'worker', 'woodsman', 'horse', 'crow']);
 export class Crowd {
   readonly group = new THREE.Group();
   private pools = new Map<string, [Pool, Pool]>();
@@ -64,10 +66,10 @@ export class Crowd {
   private material(kind: string) {
     const got = this.mats.get(kind); if (got) return got;
     const u = this.lib.units[kind], rig = this.lib.rigs[u.rig];
-    const uniforms = { uBones: { value: rig.tex }, uBoneSize: { value: new THREE.Vector2(rig.bones.length * 3, rig.rows) }, uHeight: { value: u.height }, uTeam: this.team };
+    const uniforms = { uBones: { value: rig.tex }, uBoneSize: { value: new THREE.Vector2(rig.bones.length * 3, rig.rows) }, uHeight: { value: u.height }, uTeam: this.team, uFoe: { value: OURS.has(kind) ? 0 : 1 } };
     const p: Patch = {
-      key: 'unit', uniforms, vertPars: PARS, vertNormal: 'pose(); objectNormal = normalize(mat3(gS) * objectNormal);', vert: MOVE,
-      fragPars: 'varying vec4 vCol, vX; varying vec4 vR; varying vec3 vL; uniform vec3 uTeam;',
+      key: 'unit', uniforms, torch: 0.7, vertPars: PARS, vertNormal: 'pose(); objectNormal = normalize(mat3(gS) * objectNormal);', vert: MOVE,
+      fragPars: 'varying vec4 vCol, vX; varying vec4 vR; varying vec3 vL; uniform vec3 uTeam; uniform float uFoe;',
       color: /* glsl */ `
         vec3 base = pow(vCol.rgb, vec3(2.2)); base = mix(base, uTeam * (base.r / .58), vX.z);
         base *= .88 + .24 * h21(vec2(vR.w * 7.3, 1.7)); { float g = vn(vL.xy * 26. + vL.z * 19.) * .6 + vn(vL.zy * 57.) * .4; base *= .84 + .32 * g; if (vX.x > .5) base *= .8 + .35 * vn(vL.xy * 90. + vL.z * 70.); }
@@ -78,8 +80,9 @@ export class Crowd {
       rough: 'metalnessFactor = vX.x; roughnessFactor = vX.y; if (st == 1.) { roughnessFactor = .15; metalnessFactor = 0.; }',
       emissive: /* glsl */ `
         totalEmissiveRadiance += base * vX.w * (1.8 + 2.4 * uNight);
-        totalEmissiveRadiance += vec3(1., .9, .8) * max(0., fract(vR.y * 8. + .5) * 2. - 1.) * .9;
-        { float rim = pow(1. - abs(dot(normalize(vViewPosition), normal)), 2.2); totalEmissiveRadiance += rim * (base * .3 + .012) * (.2 + uNight * .7);
+        totalEmissiveRadiance += (base + vec3(.10, .07, .05)) * max(0., fract(vR.y * 8. + .5) * 2. - 1.) * 1.1;
+        { float rim = pow(1. - abs(dot(normalize(vViewPosition), normal)), 2.2); float away = smoothstep(24., 120., length(vViewPosition)); totalEmissiveRadiance += rim * (base * .3 + .012) * (.2 + uNight * .7);
+          totalEmissiveRadiance += uNight * (mix(vec3(.10, .20, .42), vec3(.95, .22, .07), uFoe) * rim * (.16 + .5 * away) + base * (.10 + .22 * away));
           if (st == 2.) totalEmissiveRadiance += vec3(1., .32, .06) * (rim * 1.6 + .25 * vn(vec2(vL.x * 9., vL.y * 9. - uTime * 5.)));
           if (st == 3.) totalEmissiveRadiance += vec3(1., .75, .3) * rim * 1.3; if (st == 4.) totalEmissiveRadiance += vec3(.35, 1., .4) * rim * 1.5; }
         if (gone > 0.) totalEmissiveRadiance += vec3(3., .9, .2) * smoothstep(.16, 0., dz - gone * 1.15) * step(.02, gone);`,

@@ -23,6 +23,8 @@ export class Sim {
   phase: Phase = 'day';
   /** seconds left of the day */
   clock: number;
+  /** how long this day was at sunrise */
+  dayLen = 1;
   /** seconds since the phase began */
   since = 0;
   attack = 1;
@@ -67,7 +69,7 @@ export class Sim {
     this.nav = new Nav(land);
     this.rnd = mulberry(level * 977 + (save?.attack ?? 0) * 31 + seed);
     this.res = { gold: 0, wood: 0, stone: 0, essence: 0, ...this.def.start };
-    this.clock = this.def.day + 50;
+    this.clock = this.dayLen = this.def.day + 50;
     if (save) this.load(save); else {
       this.keep = this.make('keep', '', 1, 0, 0, this.facing());
       this.keep.built = 1; this.keep.hp = this.keep.max;
@@ -484,7 +486,7 @@ export class Sim {
     this.stats.nights++; const bonus = this.nightKind === 'blood' ? 2 : 1;
     this.tribute = { gold: Math.round((40 + this.attack * 14 + this.level * 10 + this.splendour * 0.55) * bonus), wood: Math.round((30 + this.attack * 6) * bonus), stone: Math.round((30 + this.attack * 8) * bonus), ...(this.has.has('build:arcanum') ? { essence: Math.round((4 + this.attack) * bonus) } : {}) };
     this.gain(this.tribute); this.nightKind = 'clear'; this.shots = []; this.zones = []; this.graves = []; this.foes = this.foes.filter((f) => f.dead);
-    this.attack++; this.plan = this.makePlan(this.attack); this.clock = this.def.day + 7; this.dirty = true; this.fill(false);
+    this.attack++; this.plan = this.makePlan(this.attack); this.clock = this.dayLen = this.def.day + 7; this.dirty = true; this.fill(false);
     this.setPhase('dawn');
   }
   tribute: Bag = {};
@@ -851,7 +853,7 @@ export class Sim {
     return { v: 1, level: this.level, attack: this.attack, res: { ...this.res }, posts: [...this.posts.values()].map((p) => ({ ...p })), structs: [...this.structs.values()].map(({ cool: _c, aim: _a, stun: _s, burn: _b, ...s }) => ({ ...s, paid: { ...s.paid } })), squads: this.squads.map((q) => ({ kind: q.kind, x: q.x, z: q.z, wall: q.wall, home: q.home })), won: this.won, free: this.free || this.won, clock: Math.max(20, this.clock), stats: { ...this.stats }, seed: this.seed, nextId: this.nextId };
   }
   private load(s: Save) {
-    this.res = { ...s.res }; this.attack = s.attack; this.won = s.won; this.free = s.free; this.clock = s.clock; this.stats = { ...this.stats, ...s.stats }; this.nextId = s.nextId;
+    this.res = { ...s.res }; this.attack = s.attack; this.won = s.won; this.free = s.free; this.clock = s.clock; this.dayLen = Math.max(s.clock, this.def.day + (s.attack === 1 ? 50 : 7)); this.stats = { ...this.stats, ...s.stats }; this.nextId = s.nextId;
     for (const p of s.posts) this.posts.set(p.id, { ...p });
     for (const q of s.structs) { const t: Struct = { ...q, paid: { ...q.paid }, cool: 0, aim: q.ry, stun: 0, burn: 0 }; this.structs.set(t.id, t); if (t.type === 'keep') this.keep = t; this.events.push({ k: 'add', s: t }); }
     for (const t of this.structs.values()) { if (!t.ruin) this.stamp(t, true); const b = t.built; t.built = 1; this.clearTrees(t); t.built = b; }

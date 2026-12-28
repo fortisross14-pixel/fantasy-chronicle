@@ -511,19 +511,39 @@ def t_dirt():
     save('dirt', c, 0.55 * f + 0.10 * fbm(120, 728, 3) + 0.3 * dome, 0.95 - 0.15 * st, 5.5)
 
 
+def crags(count, seed, stretch=1.0, slope=1.0, wx=0, wy=0, k=9):
+    """Broken faces: every stone is a leaning pyramid, and the highest one shows."""
+    r = rng(seed)
+    p = r.random((count, 2)); tilt = r.normal(0, 0.55, (count, 2)); lift = r.random(count) * 0.55
+    t = np.concatenate([p + (i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)])
+    sc = np.array([1.0, stretch]); q = np.stack([(X + wx).ravel(), (Y + wy).ravel()], 1)
+    _, idx = cKDTree(t * sc).query(q * sc, k=k)
+    rad = 1 / np.sqrt(count)
+    best = np.full(len(q), -9.0, np.float32)
+    turn = r.random(count) * np.pi
+    for j in range(k):
+        i = idx[:, j]; m = i % count; d = (q - t[i]) * sc / rad
+        c, s = np.cos(turn[m]), np.sin(turn[m]); u, v = d[:, 0] * c + d[:, 1] * s, -d[:, 0] * s + d[:, 1] * c
+        h = lift[m] + (tilt[m] * d).sum(1) * 0.55 - np.maximum(np.abs(u) * 0.9, np.maximum(np.abs(v), (np.abs(u) + np.abs(v)) * 0.72)) * slope
+        best = np.maximum(best, h.astype(np.float32))
+    return best.reshape(N, N)
+
+
 def t_rock():
-    """Weathered cliff: tilted strata broken by cracks."""
-    wx, wy = (fbm(3, 731, 6) - 0.5) * 0.22, (fbm(3, 732, 6) - 0.5) * 0.22
-    strata = warp(fbm(3, 733, 6, 0.6, freq_y=18), wx, wy)
-    rg = warp(ridged(5, 734, 7), wx, wy)
-    d, e, i, n = voronoi(46, 735, 0.7, 1.0, wx * 1.3 + (fbm(20, 1, 4) - 0.5) * 0.02, wy * 1.3)
-    crack = ss(0.012, 0.0, e)
-    plate = per(i, n, 736, -0.14, 0.14)
-    h = 0.45 * norm(strata) + 0.42 * norm(rg) + plate - 0.4 * crack + 0.12 * fbm(60, 737, 4, 0.6)
-    t = norm(strata) * 0.5 + norm(rg) * 0.3 + per(i, n, 738) * 0.2
-    c = ramp(t, '#4b4842', '#67625a', '#837c70', '#9a9285', '#b0a898') * (0.82 + 0.34 * fbm(70, 739, 4, 0.65))[..., None]
-    c = mix(c, hexc('#3a352e') * np.ones((N, N, 1)), crack * 0.6)
-    save('rock', weather(c, 741, 0.3, 0.12), h, 0.93 - 0.12 * norm(rg), 7.5, 0.6)
+    """Weathered cliff: slabs that have split along their beds, ledges, and rubble caught between."""
+    wx, wy = (fbm(4, 731, 6) - 0.5) * 0.06, (fbm(4, 732, 6) - 0.5) * 0.06
+    big = norm(crags(26, 733, 1.7, 0.8, wx, wy))
+    mid = norm(crags(170, 734, 2.2, 0.9, wx * 0.7, wy * 0.7))
+    small = norm(crags(1500, 735, 1.6, 0.9, wx * 0.4, wy * 0.4))
+    beds = warp(fbm(2, 736, 7, 0.62, freq_y=22), wx * 1.6, wy * 1.6)
+    grit = fbm(64, 737, 4, 0.6)
+    h = 0.62 * big + 0.34 * mid + 0.13 * small + 0.20 * norm(beds) + 0.07 * grit
+    hollow = np.clip((blur(h, 14) - h) * 3.2, 0, 1) + np.clip((blur(h, 4) - h) * 4.5, 0, 1) * 0.7
+    t = 0.40 * norm(beds) + 0.30 * norm(h) + 0.30 * fbm(5, 738, 6, 0.55)
+    c = ramp(norm(t), '#5a564f', '#77726a', '#8f897e', '#a49d90', '#b9b2a4') * (0.86 + 0.28 * fbm(80, 739, 4, 0.65))[..., None]
+    c = mix(c, hexc('#8a7257') * np.ones((N, N, 1)), ss(0.56, 0.78, fbm(3, 740, 6, 0.55, freq_y=7)) * 0.42)
+    c = mix(c, hexc('#2c2924') * np.ones((N, N, 1)), np.clip(hollow, 0, 1) * 0.72)
+    save('rock', weather(c, 741, 0.25, 0.10), h, 0.95 - 0.10 * norm(h), 13, 0.7)
 
 
 def t_gravel():

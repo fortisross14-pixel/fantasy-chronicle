@@ -251,19 +251,19 @@ export function groundMaterial(map: MapDef, tex: Layers, surf: Surface): THREE.M
       float slope = 1. - wn.y;
       vec3 X = vec3(1,0,0), Y = vec3(0,1,0), Z = vec3(0,0,-1);
       gNor = vec3(0.); gRough = 1.; gCol = vec3(0.);
-      float s1 = mix(.21, .065, far);
       vec3 macro = mix(vec3(.80,.84,.78), vec3(1.14,1.10,1.02), vn(vW.xz * .017) * .6 + n1 * .4);
-      lay(1., 0., P * s1, dPx * s1, dPy * s1, uTintA * macro, X, Z, 0.);
+      lay(1., 0., P * .21, dPx * .21, dPy * .21, uTintA * macro, X, Z, 0.);
+      if (far > .01) lay(far * .85, 0., P * .062, dPx * .062, dPy * .062, uTintA * macro, X, Z, 0.);
       lay(smoothstep(.40, .72, n1 + rag * .28), 1., P * .17, dPx * .17, dPy * .17, uTintB * macro, X, Z, .6);
       lay(uShore * smoothstep(1.5, .5, vW.y + rag * .9), 4., P * .16, dPx * .16, dPy * .16, vec3(1.), X, Z, .5);
       lay(smoothstep(.25, .75, sf.r + rag * .35 * step(.02, sf.r)), 2., P * .16, dPx * .16, dPy * .16, vec3(1.), X, Z, .7);
       lay(smoothstep(-14., 26., vW.y - uLine + rag * 26. + (vn(vW.xz * .02) - .5) * 40.) * smoothstep(.50, .22, slope), 5., P * .07, dPx * .07, dPy * .07, vec3(1.), X, Z, .3);
       float hi = smoothstep(18., 70., vW.y) * smoothstep(150., 230., length(vW.xz));
-      float cl = smoothstep(.215, .37, slope * (1. + hi * 1.1) + rag * (.10 + hi * .12) + hi * (vn(vW.xz * .021 + 7.) - .5) * .28);
+      float cl = smoothstep(.17, .31, slope * (1. + hi * 1.1) + rag * (.10 + hi * .12) + hi * (vn(vW.xz * .021 + 7.) - .5) * .28);
       { float woods = smoothstep(190., 330., length(vW.xz)) * smoothstep(1.5, 5., vW.y) * smoothstep(78., 30., vW.y + rag * 14.) * uWoods; gCol = mix(gCol, uWoodCol * (.45 + .75 * vn(vW.xz * .16) * vn(vW.xz * .5 + 3.) * 1.8), woods * smoothstep(.36, .56, vn(vW.xz * .012 + 2.) + (n1 - .5) * .3)); }
       if (cl > .004) {
         vec3 aw = pow(abs(wn), vec3(5.)); aw /= aw.x + aw.y + aw.z;
-        float s = mix(.085, .034, far);
+        float s = .058;
         vec2 ux = vec2(vW.z, vW.y), uz = vec2(vW.x, vW.y);
         vec3 tint = mix(vec3(1.), uTintB, .55);
         vec3 bc = gCol, bn = gNor; float br = gRough;
@@ -283,7 +283,7 @@ export function groundMaterial(map: MapDef, tex: Layers, surf: Surface): THREE.M
       gCol = mix(gCol, vec3(.018,.015,.013), sf.a * smoothstep(.1, .8, sf.a + rag * .5) * .85);
       if (uLensOn > .01 && abs(vW.x) < 149. && abs(vW.z) < 149.) { float g = texture2D(uLens, suv).r; float hatch = smoothstep(.35, .5, abs(fract((vW.x + vW.z) * .22) - .5));
         vec3 bad = vec3(.85,.10,.05), mid = vec3(.85,.55,.08), ok = vec3(.12,.62,.42); vec3 w = g < .35 ? mix(bad, mid, g / .35) : mix(mid, ok, min(1., (g - .35) / .5)); float e = smoothstep(125., 100., length(vW.xz));
-        gCol = mix(gCol, mix(vec3(dot(gCol, vec3(.33))) * .7, w, g < .1 ? .30 + .25 * hatch : .42), uLensOn * e * .85); }
+        gCol = mix(gCol, mix(vec3(dot(gCol, vec3(.33))) * .7, w, g < .1 ? .22 + .26 * hatch : .34), uLensOn * e * .85); }
       diffuseColor.rgb = gCol * vAo;`,
     rough: 'roughnessFactor = clamp(gRough, .08, 1.);',
     normal: 'normal = normalize((viewMatrix * vec4(normalize(wn + gNor * mix(1.05, .5, far)), 0.)).xyz);',
