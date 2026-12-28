@@ -36,7 +36,7 @@ const VERT = /* glsl */ `
       transformed += mv * k;
       objectNormal = normalize(objectNormal + vec3(cos(t - aM.y * 5.5) * .35 * k, 0., 0.));
     }
-    if (vS.y < 1.) { float top = s1.x + (s1.y + .3) * vS.y - modelMatrix[3].y; transformed.y = min(transformed.y, top + (h21(floor(w0.xz * 1.3)) - .5) * .5 * step(.02, vS.y)); }
+    if (vS.y < 1.) { float top = s1.x + (s1.y + .3) * vS.y - modelMatrix[3].y; transformed.y = min(transformed.y, top + (h21(floor(w0.xz * 1.3)) - .5) * (vS.x > .98 ? s1.y * .30 : .5) * step(.02, vS.y)); }
     if (aB > 0. && vS.x > aB) transformed = vec3(transformed.x * .2, -40., transformed.z * .2);
   }`;
 

@@ -75,7 +75,16 @@ const hydra: Record<string, ClipDef> = {
 };
 const crow: Record<string, ClipDef> = { fly: { n: 12, dur: 0.6, loop: true, at: (t) => ({ root: [0, -S(t) * 0.05, 0], wA: [0, 0, S(t) * 0.7], wB: [0, 0, -S(t) * 0.7] }) } };
 
-const SETS: Record<string, Record<string, ClipDef>> = { human, golem: human, horse: beast(1), warhorse: beast(1), wolf: beast(1), behemoth: beast(3, 1.9), spider, dragon, hydra, crow };
+const roll = (t: number): Pose => ({ wF: [t * PI * 2, 0, 0], wB: [t * PI * 2, 0, 0] });
+const engine: Record<string, ClipDef> = {
+  idle: { n: 2, dur: 1, loop: true, at: () => ({}) },
+  walk: { n: 16, dur: 1.9, loop: true, at: (t) => ({ ...roll(t), root: [0, Math.abs(S(t, 2)) * 0.03, 0], body: [0, 0, S(t, 2) * 0.012], arm: [S(t) * 0.02, 0, 0] }) },
+  hit: { n: 26, dur: 1.6, loop: false, at: (t) => ({ arm: [K(t, [0, 0], [0.3, 0.05], [0.44, -1.5], [0.52, -1.35], [0.6, -1.42], [1, 0]), 0, 0], body: [K(t, [0.4, 0], [0.48, 0.09], [0.6, -0.03], [0.7, 0]), 0, 0] }) },
+  ram: { n: 24, dur: 1.6, loop: false, at: (t) => ({ root: [0, 0, K(t, [0.42, 0], [0.5, 0.12], [0.7, 0])], arm: [K(t, [0, 0], [0.36, 0.42], [0.5, -0.32], [0.62, -0.1], [0.8, 0.08], [1, 0]), 0, 0] }) },
+  die: { n: 16, dur: 0.9, loop: false, at: (t) => { const f = K(t, [0, 0], [0.7, 1.05], [1, 1]); return { root: [0, -f * 0.42, 0], body: [f * 0.1, 0, f * 0.24], arm: [-f * 0.5, 0, 0.2 * f], wF: [0, 0, f * 0.5], wB: [0, 0, -f * 0.45] }; } },
+};
+
+const SETS: Record<string, Record<string, ClipDef>> = { human, golem: human, horse: beast(1), warhorse: beast(1), wolf: beast(1), behemoth: beast(3, 1.9), spider, dragon, hydra, crow, engine };
 
 export interface Rig { tex: THREE.DataTexture; clips: Record<string, Clip>; rows: number; bones: Bone[]; poseAt: (clip: string, t: number) => THREE.Matrix4[] }
 

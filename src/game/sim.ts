@@ -58,6 +58,9 @@ export class Sim {
   private stars: { x: number; z: number; r: number; t: number }[] = [];
   private warned = new Map<string, number>();
   nightKind: NightKind = 'clear';
+  /** favours of the day: quick hands until, sharp edges and good cheer for one attack */
+  blessed = 0; honed = 0; merry = 0;
+  private stormT = 8;
 
   constructor(readonly land: Land, readonly level: number, readonly has: Set<Unlock>, save?: Save, readonly seed = 1) {
     this.def = LEVELS[level - 1];
@@ -94,7 +97,9 @@ export class Sim {
   gain(b: Bag) { const c = this.cap; for (const r of RES) if (b[r]) this.res[r] = Math.max(this.res[r], Math.min(Math.max(c, this.res[r]), this.res[r] + b[r]!)); }
   private count(kind: string) { let n = 0; for (const s of this.structs.values()) if (s.kind === kind && !s.ruin) n++; return n; }
   private best(kind: string) { let n = 0; for (const s of this.structs.values()) if (s.kind === kind && !s.ruin && s.built >= 1) n = Math.max(n, s.level); return n; }
-  get power() { return 1 + this.best('smith') * 0.12; }
+  get power() { return (1 + this.best('smith') * 0.12) * (this.honed === this.attack ? 1.2 : 1); }
+  /** Some of tonight's attackers never arrive. */
+  thin(k: number) { const p = this.plan; for (const q of p.pulses) if (!q.units.includes(p.boss!)) q.units = q.units.filter((_, i) => (i * 7) % 10 < k * 10); p.count = {}; for (const q of p.pulses) for (const u of q.units) if (u !== p.boss) p.count[u] = (p.count[u] ?? 0) + 1; }
   makes(s: Struct): Bag {
     const m = s.type === 'build' ? BUILDS[s.kind as FeatureKind].make : null;
     if (!m || s.ruin || s.built < 1) return {};
@@ -527,7 +532,7 @@ export class Sim {
       if (s.ruin) continue;
       if (s.stun > 0) s.stun -= dt;
       if (s.built < 1) {
-        const t = s.type === 'wall' ? 3.2 : s.type === 'keep' ? 14 : s.type === 'tower' ? 6 : s.type === 'gate' ? 5 : BUILDS[s.kind as FeatureKind].group === 'beauty' ? 1.6 : 4.5, k = (dt / t) * (day ? 1 : 0.5) * (1 / (1 + (s.level - 1) * 0.25));
+        const t = s.type === 'wall' ? 3.2 : s.type === 'keep' ? 14 : s.type === 'tower' ? 6 : s.type === 'gate' ? 5 : BUILDS[s.kind as FeatureKind].group === 'beauty' ? 1.6 : 4.5, k = (dt / t) * (day ? 1 : 0.5) * (this.time < this.blessed ? 2 : 1) * (1 / (1 + (s.level - 1) * 0.25));
         s.built = Math.min(1, s.built + k); s.hp = Math.min(s.max, s.hp + s.max * k);
         if (s.built >= 1) { this.dirty = true; this.events.push({ k: 'built', s }); }
       } else if (day && s.hp < s.max && s.burn <= 0) s.hp = Math.min(s.max, s.hp + s.max * dt * (this.phase === 'dawn' ? 0.09 : 0.03) * (chapel && Math.hypot(chapel.x - s.x, chapel.z - s.z) < 45 ? 1 + chapel.level : 1));
@@ -688,7 +693,7 @@ export class Sim {
     if (goal && !target && (goal.type === 'wall' || goal.type === 'gate')) { const a = this.posts.get(goal.a)!, b = this.posts.get(goal.b)!, [cx, cz] = nearest(u.x, u.z, a.x, a.z, b.x, b.z); this.face(u, cx, cz, dt); } else this.face(u, x, z, dt);
     if (u.act !== 'attack') { if (u.cool <= 0) { this.setAct(u, 'attack'); u.cool = d.every * (0.92 + u.seed * 0.016); } else if (u.act !== 'idle' && u.act !== 'roar') this.setAct(u, 'idle'); return; }
     if (!u.struck && u.t >= len * 0.5) {
-      u.struck = true; const dmg = d.dmg * u.dmgK * (u.rage > 0 ? 1.3 : 1) * (u.foe ? 1 : this.power), y = u.y + (u.up ? 1 : 1.3);
+      u.struck = true; const dmg = d.dmg * u.dmgK * (u.rage > 0 ? 1.3 : 1) * (u.foe ? 1 : this.power * (this.merry === this.attack ? 1.33 : 1)), y = u.y + (u.up ? 1 : 1.3);
       if (u.kind === 'sapper') { this.events.push({ k: 'hit', what: 'keg', x: u.x, y: u.y, z: u.z, big: 5 }); this.blast(u.x, u.z, 5, dmg, 'heavy', true); u.dead = true; u.act = 'die'; u.t = 5; return; }
       if (d.reach > 9) {
         const boulder = d.shot === 'boulder', kind = boulder ? 'boulder' : d.shot === 'hex' ? 'hex' : 'arrow';
@@ -832,6 +837,7 @@ export class Sim {
     return null;
   }
   private powers(dt: number) {
+    if (this.phase === 'night' && this.nightKind === 'storm' && (this.stormT -= dt) < 0) { this.stormT = 6 + this.rnd() * 9; const f = this.foes.filter((q) => !q.dead && Math.hypot(q.x, q.z) < 90), t = f.length && this.rnd() < 0.7 ? f[Math.floor(this.rnd() * f.length)] : null, a = this.rnd() * TAU, r = 20 + this.rnd() * 50, x = t?.x ?? Math.sin(a) * r, z = t?.z ?? Math.cos(a) * r; this.events.push({ k: 'strike', x, y: this.land.floor(x, z), z }); this.blast(x, z, 4, 150 * this.def.strong, 'magic', false); this.blast(x, z, 3, 70, 'magic', true); }
     for (const p of Object.keys(this.wait) as PowerKind[]) if (this.wait[p]! > 0) this.wait[p]! -= dt;
     for (const v of this.volleys) { v.t += dt; while (v.n > 0 && v.t > 0.035) { v.t -= 0.035; v.n--; const a = this.rnd() * TAU, r = Math.sqrt(this.rnd()) * v.r, x = v.x + Math.cos(a) * r, z = v.z + Math.sin(a) * r, near = this.around(x, z, 2.4).find((f) => !f.dead) ?? null, y = this.land.floor(x, z); this.shoot('arrow', false, x * 0.72, y + 34, z * 0.72, near, null, v.dmg, 'heavy', near ? {} : { at: [x, y, z] }); } }
     this.volleys = this.volleys.filter((v) => v.n > 0);

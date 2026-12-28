@@ -48,6 +48,8 @@ export class Sky {
   hour = 9;
   gloom = 0;
   blood = 0;
+  /** thicker air: 1 is a normal day */
+  haze = 1;
   private mat: THREE.ShaderMaterial;
   private envScene = new THREE.Scene();
   private envRT: THREE.WebGLRenderTarget | null = null;
@@ -124,7 +126,7 @@ export class Sky {
     const m = (this.mood = moodAt(this.hour, this.biome, this.gloom, this.blood)), u = this.mat.uniforms;
     U.uSunDir.value.copy(m.sunDir); U.uNight.value = m.night;
     U.uFogCol.value.copy(m.fog); U.uFogSun.value.copy(m.fogSun);
-    U.uFog.value.x = m.density;
+    U.uFog.value.x = m.density * this.haze;
     U.uCloud.value.x = this.biome.sky.clouds; U.uCloud.value.y = lerp(0.5, 0.2, m.night);
     const day = clamp((this.hour - 6) / 12.6, -0.1, 1.1), el = Math.sin(day * Math.PI), az = lerp(-1.25, 1.15, clamp(day));
     (u.realSun.value as THREE.Vector3).set(Math.sin(az), Math.max(-0.1, el) * 0.82 + 0.05, Math.cos(az) * 0.72 + 0.12).normalize();

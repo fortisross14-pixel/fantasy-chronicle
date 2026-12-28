@@ -582,6 +582,34 @@ def hydra():
     for i in range(13): z = 1.0 - i * .62; y = 3.45 - max(0, i - 2) * .12 - max(0, i - 5) * .16; L = .55 - .03 * i; b = 'body' if i < 6 else 't1' if i < 9 else 't2'; m.add(*plate_x([(z + L * .5, max(.3, y) - .25), (z - L * .8, max(.3, y) + L), (z - L * .5, max(.3, y) - .25)], .08), srgb('#c9703a') * .8, bone=b)
     return m
 
+# ---- engines of war, in metres
+ENGINE = [('body', None, (0, 1.0, 0)), ('wF', 'body', (0, .55, 1.3)), ('wB', 'body', (0, .55, -1.3)), ('arm', 'body', (0, 1.75, .1))]
+def wheels(m, x, zs, r=.55):
+    for z, b in zs:
+        for q in (1, -1): m.add(*mv(lathe([(0, -.09), (r, -.09), (r, .09), (0, .09)], 12), (x * q, r, z), rot('z', np.pi / 2)), WOOD * .85, bone=b); m.add(*mv(lathe([(r * 1.03, -.11), (r * 1.06, 0), (r * 1.03, .11)], 12), (x * q, r, z), rot('z', np.pi / 2)), IRON * .7, bone=b, metal=.8, rough=.5); m.add(*mv(lathe([(.13, -.16), (.13, .16), (0, .17)], 7), (x * q, r, z), rot('z', np.pi / 2)), IRON, bone=b, metal=.8, rough=.5); [m.add(*mv(tube([(0, -r * .86, 0), (0, r * .86, 0)], [.06, .06], 4), (x * q + .10 * q, r, z), rot('x', a)), WOOD * .55, bone=b) for a in (0, 1.05, 2.1)]
+        m.add(*tube([(-x, r, z), (x, r, z)], [.08, .08], 6), WOOD * .5, bone=b)
+def ram():
+    m = Model('ram', 'engine', ENGINE, height=1.); wheels(m, 1.15, ((1.45, 'wF'), (-1.45, 'wB'))); W = WOOD
+    for x in (-.9, .9):
+        m.add(*box(x, .75, 0, .2, .24, 4.3), W, bone='body')
+        for z in (-1.9, 0, 1.9): m.add(*tube([(x, .9, z), (0, 3.05, z)], [.10, .08], 5), W * .9, bone='body')
+    m.add(*tube([(0, 3.05, -2.2), (0, 3.05, 2.3)], [.10, .10], 5), W, bone='body')
+    for q in (1, -1):
+        for i in range(6):
+            z = -2.05 + i * .78; pf = plate([(-.42, 0), (.42, 0), (.40, 2.05), (-.40, 2.05)], .07); pf = mv(pf, (0, 0, 0), rot('y', np.pi / 2)); pf = mv(pf, (1.28 * q, 1.35, z + .1), rot('z', .62 * q)); m.add(*pf, (srgb('#5a3a26') if i % 2 else srgb('#6b4830')), bone='body', rough=.95)
+    m.add(*tube([(0, 1.45, -2.3), (0, 1.45, -1), (0, 1.45, 1.8), (0, 1.45, 2.5)], [.24, .29, .28, .26], 8), W * 1.1, bone='arm'); m.add(*tube([(0, 1.45, 2.4), (0, 1.47, 2.75), (0, 1.42, 3.15), (0, 1.35, 3.30)], [.30, .33, .20, .03], 8), IRON, bone='arm', metal=.85, rough=.4)
+    for q in (1, -1): m.add(*(lambda pf: pf if q > 0 else flip(pf))(horn((.16, 1.6, 2.6), (.55, 1.5, 2.75), (.10, .25, -.1), .11, 6, 6)), IRON * 1.2, bone='arm', metal=.85, rough=.4)
+    for z in (-1.2, 1.2): m.add(*tube([(0, 3.0, z), (0, 1.7, z)], [.035, .035], 4), srgb('#a08a5a'), bone='arm')
+    m.add(*mv(ball(.18, (0, 2.95, 2.3), 7, 5)), BONE, bone='body'); return m
+def catapult():
+    m = Model('catapult', 'engine', ENGINE, height=1.); wheels(m, 1.2, ((1.5, 'wF'), (-1.5, 'wB'))); W = WOOD
+    for x in (-.85, .85):
+        m.add(*box(x, .75, 0, .22, .30, 4.4), W, bone='body'); m.add(*tube([(x, .95, -.35), (x, 2.7, .25)], [.13, .12], 5), W * .95, bone='body'); m.add(*tube([(x, .95, 1.6), (x, 2.7, .25)], [.12, .11], 5), W * .9, bone='body'); m.add(*mv(lathe([(.30, -.12), (.30, .12)], 8), (x * 1.18, 1.5, 0), rot('z', np.pi / 2)), IRON, bone='body', metal=.8, rough=.45)
+    for z in (-1.9, -.6, .7, 1.9): m.add(*box(0, .78, z, 1.7, .2, .22), W * .8, bone='body')
+    m.add(*tube([(-1.0, 2.7, .25), (1.0, 2.7, .25)], [.16, .16], 7), srgb('#8a6a3a'), bone='body'); m.add(*tube([(-.9, 1.5, 0), (.9, 1.5, 0)], [.24, .24], 8), srgb('#b59a62'), bone='body')
+    m.add(*tube([(0, 1.5, 0), (0, 1.7, -1.4), (0, 1.75, -2.8)], [.14, .12, .10], 6), W * 1.15, bone='arm'); m.add(*mv(lathe([(.05, 0), (.34, .05), (.42, .26), (.36, .24), (.05, .10)], 9), (0, 1.80, -2.95)), W * .8, bone='arm'); m.add(*rock((0, 2.05, -2.95), (.32, .28, .32), 4, 1), srgb('#7d7a74'), bone='arm')
+    m.add(*mv(plate([(0, 0), (.9, .2), (0, .5)], .04), (.95, 2.7, .2)), srgb('#7a2018'), bone='body'); m.add(*tube([(.95, 2.6, .2), (.95, 3.4, .2)], [.04, .03], 5), W, bone='body'); return m
+
 def crow(): # small bird for the sky and the scouts
     J = [('body', None, (0, .5, 0)), ('wA', 'body', (.06, .55, 0)), ('wB', 'body', (-.06, .55, 0))]; m = Model('crow', 'crow', J, height=1.); c = srgb('#1a1b20'); m.add(*tube([(0, .5, -.35), (0, .5, -.05), (0, .54, .20), (0, .58, .34), (0, .55, .48)], [.02, .09, .08, .055, .004], 6), c, bone='body')
     for q in (1, -1): P = V([.05 * q, .55, .10], [.55 * q, .60, .12], [.85 * q, .58, -.10], [.5 * q, .56, -.18], [.05 * q, .54, -.14]); F = np.array([(0, 1, 2), (0, 2, 3), (0, 3, 4)]); m.add(P, F, c, bone='wA' if q > 0 else 'wB'); m.add(P, F[:, ::-1], c, bone='wA' if q > 0 else 'wB')
@@ -589,7 +617,7 @@ def crow(): # small bird for the sky and the scouts
 
 ALL = dict(swordsman=swordsman, pikeman=pikeman, archer=archer, guard=guard, knight=knight, hero=hero, worker=worker, woodsman=woodsman, villager=villager, horse=lambda: horse('horse', '#7a4a28'), warhorse=lambda: horse('warhorse', '#1d1a1c', True, 2.7, '#5a1220'),
            goblin=gob_raider, goblin_archer=gob_archer, sapper=sapper, wolf_rider=wolfrider, wolf=wolf, orc=orc_grunt, orc_brute=orc_brute, shaman=shaman, troll=troll, dark_knight=dark_knight, dark_rider=dark_rider, skeleton=skeleton, skeleton_archer=skel_archer, wraith=wraith, gargoyle=gargoyle, spider=spider,
-           boss_ogre=ogre, boss_troll=river_troll, boss_golem=golem, boss_jarl=jarl, boss_wyvern=wyvern, boss_hydra=hydra, boss_behemoth=behemoth, boss_lich=lich, boss_dragon=dragon, crow=crow)
+           boss_ogre=ogre, boss_troll=river_troll, boss_golem=golem, boss_jarl=jarl, boss_wyvern=wyvern, boss_hydra=hydra, boss_behemoth=behemoth, boss_lich=lich, boss_dragon=dragon, ram=ram, catapult=catapult, crow=crow)
 
 def thin(m, target):
     """A lighter copy for far away."""

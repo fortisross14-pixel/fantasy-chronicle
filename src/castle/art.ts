@@ -33,6 +33,7 @@ export class Thing {
   height = 1;
   scaffold: THREE.Mesh | null = null;
   smoking = 0;
+  ruin = false;
   dead = false;
   constructor(readonly id: number, readonly spec: Spec) {}
   part(name: string): THREE.Group | undefined { return this.parts.find((p) => p.name === name)?.obj; }
@@ -117,13 +118,14 @@ export class CastleArt {
     const mesh = this.mesh(m.build(), 0) as THREE.Mesh; mesh.position.copy(t.group.position); mesh.rotation.y = t.group.rotation.y;
     this.group.add(mesh); t.scaffold = mesh;
   }
-  set(t: Thing, o: { damage?: number; built?: number; mark?: Mark; hit?: number }) {
+  set(t: Thing, o: { damage?: number; built?: number; mark?: Mark; hit?: number; ruin?: boolean }) {
     if (t.dead) return;
+    if (o.ruin !== undefined) t.ruin = o.ruin;
     if (o.damage !== undefined) t.damage = o.damage; if (o.mark !== undefined) t.mark = o.mark; if (o.hit !== undefined) t.hit = o.hit;
     if (o.built !== undefined && o.built !== t.built) {
       t.built = o.built; const done = t.built >= 1;
-      if (!done && !t.scaffold) this.scaffoldFor(t);
-      if (done) this.unscaffold(t);
+      if (!done && !t.scaffold && !t.ruin) this.scaffoldFor(t);
+      if (done || t.ruin) this.unscaffold(t);
       t.group.traverse((c) => { if (c.name === 'green') c.visible = done; }); for (const p of t.parts) p.obj.visible = done;
     }
     this.state.set(t.id, t.damage, t.built, t.mark, t.hit);
@@ -155,7 +157,7 @@ export class CastleArt {
         else if (p.name === 'orbit') { o.rotation.y -= dt * 0.9; o.position.y = p.y + Math.sin(this.t * 0.9 + p.seed) * 0.15; }
         else if (p.name === 'sails') o.rotation.z += dt * 0.55;
       }
-      if (!ok) { if (tick && r() < 0.25) this.dust(t.spec.x + (r() - 0.5) * t.spec.w, t.spec.y + t.height * t.built, t.spec.z + (r() - 0.5) * t.spec.d, 1.5, 1); continue; }
+      if (!ok) { if (tick && !t.ruin && r() < 0.25) this.dust(t.spec.x + (r() - 0.5) * t.spec.w, t.spec.y + t.height * t.built, t.spec.z + (r() - 0.5) * t.spec.d, 1.5, 1); continue; }
       const far = Math.hypot(cam.x - t.spec.x, cam.z - t.spec.z);
       for (const f of t.flames) {
         const always = f.kind !== 'fire' || f.s >= 1.2, on = always ? 1 : dark;

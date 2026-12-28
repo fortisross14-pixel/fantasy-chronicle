@@ -207,6 +207,10 @@ export class Surface {
   }
 }
 
+/** Rings and washes of colour laid on the ground while planning. `rings`: x, z, radius, tone (1 good, 2 bad, 3 gold, 4 ice). */
+const lensTex = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat); lensTex.needsUpdate = true;
+export const LENS = { uLens: { value: lensTex as THREE.Texture }, uLensOn: { value: 0 }, uRings: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) } };
+
 /** Ground material: seven layered surfaces chosen by height, slope, noise and the painted layer. */
 export function groundMaterial(map: MapDef, tex: Layers, surf: Surface): THREE.MeshStandardMaterial {
   const b = map.biome;
@@ -214,7 +218,7 @@ export function groundMaterial(map: MapDef, tex: Layers, surf: Surface): THREE.M
   return enhance(m, {
     key: `ground-${map.liquid === 'lava' ? 'lava' : 'land'}`,
     uniforms: {
-      tC: { value: tex.c }, tN: { value: tex.n }, uSurf: { value: surf.tex },
+      ...LENS, tC: { value: tex.c }, tN: { value: tex.n }, uSurf: { value: surf.tex },
       uTintA: { value: new THREE.Color(b.tints[0]) }, uTintB: { value: new THREE.Color(b.tints[1]) },
       uLine: { value: b.snowline }, uShore: { value: map.liquid === 'none' ? 0 : 1 }, uWoods: { value: b.woods * 2.2 }, uWoodCol: { value: new THREE.Color(b.leaf[0]).lerp(new THREE.Color(b.leaf[1]), 0.25).multiplyScalar(0.8).lerp(new THREE.Color(0.8, 0.86, 0.92), b.snow * 0.55) },
     },
@@ -222,7 +226,7 @@ export function groundMaterial(map: MapDef, tex: Layers, surf: Surface): THREE.M
     vert: 'vAo = ao; vN = normal;',
     fragPars: /* glsl */ `
       precision highp sampler2DArray;
-      uniform sampler2DArray tC, tN; uniform sampler2D uSurf; uniform vec3 uTintA, uTintB; uniform float uLine, uShore, uWoods; uniform vec3 uWoodCol;
+      uniform sampler2DArray tC, tN; uniform sampler2D uSurf; uniform vec3 uTintA, uTintB; uniform float uLine, uShore, uWoods; uniform vec3 uWoodCol; uniform sampler2D uLens; uniform float uLensOn; uniform vec4 uRings[4];
       varying float vAo; varying vec3 vN;
       vec3 gCol; vec3 gNor; float gRough;
       void lay(float w, float layer, vec2 uv, vec2 dx, vec2 dy, vec3 tint, vec3 ax, vec3 ay, float sharp){
@@ -277,11 +281,16 @@ export function groundMaterial(map: MapDef, tex: Layers, surf: Surface): THREE.M
       float damp = max(uWet * .8, uShore * smoothstep(.75, .1, vW.y));
       gCol *= mix(1., .55, damp); gRough = mix(gRough, .32, damp * .8);
       gCol = mix(gCol, vec3(.018,.015,.013), sf.a * smoothstep(.1, .8, sf.a + rag * .5) * .85);
+      if (uLensOn > .01 && abs(vW.x) < 149. && abs(vW.z) < 149.) { float g = texture2D(uLens, suv).r; float hatch = smoothstep(.35, .5, abs(fract((vW.x + vW.z) * .22) - .5));
+        vec3 bad = vec3(.85,.10,.05), mid = vec3(.85,.55,.08), ok = vec3(.12,.62,.42); vec3 w = g < .35 ? mix(bad, mid, g / .35) : mix(mid, ok, min(1., (g - .35) / .5)); float e = smoothstep(125., 100., length(vW.xz));
+        gCol = mix(gCol, mix(vec3(dot(gCol, vec3(.33))) * .7, w, g < .1 ? .30 + .25 * hatch : .42), uLensOn * e * .85); }
       diffuseColor.rgb = gCol * vAo;`,
     rough: 'roughnessFactor = clamp(gRough, .08, 1.);',
     normal: 'normal = normalize((viewMatrix * vec4(normalize(wn + gNor * mix(1.05, .5, far)), 0.)).xyz);',
-    emissive: map.liquid === 'lava' ? `
+    emissive: /* glsl */ `
+      for (int i = 0; i < 4; i++) { vec4 q = uRings[i]; if (q.z > 0.) { float d = length(vW.xz - q.xy); if (d < q.z + 1.) { vec3 k = q.w < 1.5 ? vec3(.25,.9,.45) : q.w < 2.5 ? vec3(1.,.16,.08) : q.w < 3.5 ? vec3(1.,.72,.25) : vec3(.35,.8,1.); float a = atan(vW.z - q.y, vW.x - q.x); float dash = smoothstep(.2, .35, abs(fract(a * q.z * .16 + uTime * .12) - .5));
+        totalEmissiveRadiance += k * (smoothstep(.55, .0, abs(d - q.z)) * dash * .8 + smoothstep(q.z, q.z * .55, d) * .015 + smoothstep(q.z * .8, q.z, d) * step(d, q.z) * .05) * mix(1., .55, uNight); } } }` + (map.liquid === 'lava' ? `
       { float ck = textureGrad(tN, vec3(P * .06, 0.), dPx * .06, dPy * .06).b; float cr = smoothstep(.86, .9, ck) * smoothstep(.55, .75, vn(vW.xz * .05 + 9.)) * (1. - cl);
-      totalEmissiveRadiance += vec3(1.8,.32,.04) * cr * (.6 + .4 * sin(uTime * .8 + n1 * 12.)) * (1. - sf.g); }` : '',
+      totalEmissiveRadiance += vec3(1.8,.32,.04) * cr * (.6 + .4 * sin(uTime * .8 + n1 * 12.)) * (1. - sf.g); }` : ''),
   });
 }
