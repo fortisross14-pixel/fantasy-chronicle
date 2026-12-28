@@ -5,6 +5,8 @@ interface Ear { x: number; z: number; dist: number; yaw: number }
 
 const GAP: Record<string, number> = { arrow: 0.07, thud: 0.06, clash: 0.09, chop: 0.14, die: 0.09, mandie: 0.3, crash: 0.1, stone: 0.12, bolt: 0.12, spark: 0.12, fire: 0.25, frost: 0.3, hex: 0.12, heal: 0.6, coin: 0.2, boom: 0.12, collapse: 0.2, place: 0.05, done: 0.08, thunder: 0.3, roar: 0.6, horn: 1 };
 
+/** Small sounds that would be lost under the music. */
+const LIFT: Record<string, number> = { click: 1.7, open: 1.9, coin: 1.7, arrow: 1.2, clash: 1.6, volley: 2.2, fire: 1.6, meteor: 2.6, frost: 1.4, heal: 1.8, masons: 2.2, hex: 1.5, splash: 1.5, die: 1.5, mandie: 1.4, warn: 1.8, firework: 1.6, bell: 1.2, dawn: 1.2 };
 export class Audio {
   private ctx: AudioContext | null = null;
   private out!: GainNode; private sfx!: GainNode; private music!: GainNode; private duckG!: GainNode; private air!: GainNode; private hall!: GainNode;
@@ -29,7 +31,7 @@ export class Audio {
     const conv = c.createConvolver(); conv.buffer = ir; this.hall = g(0.4, conv); conv.connect(this.out);
     this.airs(); this.volume(this.vol.music, this.vol.sfx); this.next = c.currentTime + 0.2; this.timer = window.setInterval(() => this.play(), 110);
   }
-  volume(music: number, sfx: number) { this.vol = { music, sfx }; if (!this.ctx) return; const t = this.ctx.currentTime; this.music.gain.setTargetAtTime(music * music * 0.75, t, 0.1); this.sfx.gain.setTargetAtTime(sfx * sfx * 0.95, t, 0.1); this.air.gain.setTargetAtTime(sfx * sfx * 0.5, t, 0.2); }
+  volume(music: number, sfx: number) { this.vol = { music, sfx }; if (!this.ctx) return; const t = this.ctx.currentTime; this.music.gain.setTargetAtTime(music * music * 1.5, t, 0.1); this.sfx.gain.setTargetAtTime(sfx * sfx * 1.3, t, 0.1); this.air.gain.setTargetAtTime(sfx * sfx * 0.7, t, 0.2); }
   hide(h: boolean) { if (!this.ctx) return; if (h) void this.ctx.suspend(); else void this.ctx.resume(); }
   set(m: Mood, night: number, heat: number, kind: Air) {
     if (m !== this.mood) { this.mood = m; this.beat = 0; } this.heat = heat; this.night = night; this.kind = kind; if (!this.ctx) return; const t = this.ctx.currentTime;
@@ -64,7 +66,7 @@ export class Audio {
   /** A sound of the interface, or one that everybody hears. */
   ui(what: string, k = 1) { if (!this.ctx || this.vol.sfx <= 0.01) return; const g = this.ctx.createGain(); g.gain.value = 0.8 * k; g.connect(this.sfx); if (['win', 'lose', 'horn', 'dawn', 'grand', 'bell'].includes(what)) g.connect(this.hall); this.make(what, g, this.ctx.currentTime, k); }
   private make(w: string, o: AudioNode, t: number, k: number) {
-    const v = 0.88 + Math.random() * 0.24;
+    const v = 0.88 + Math.random() * 0.24, lift = LIFT[w]; if (lift) { const g = this.ctx!.createGain(); g.gain.value = lift; g.connect(o); o = g; }
     switch (w) {
       case 'click': this.hiss(o, t, 0.03, 0.25, 2400 * v, 2); this.tone(o, 420 * v, t, 0.04, 0.12, 'sine'); break;
       case 'open': this.hiss(o, t, 0.16, 0.16, 900, 0.8, 'bandpass', 2.4, 0.03); break;
