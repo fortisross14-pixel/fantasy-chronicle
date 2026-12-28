@@ -83,7 +83,7 @@ export class Fx {
   dispose() { this.geo.dispose(); this.mat.dispose(); }
 }
 
-export type Weather = 'clear' | 'snow' | 'rain' | 'storm' | 'mist' | 'embers' | 'leaves' | 'dust';
+export type Weather = 'clear' | 'snow' | 'rain' | 'storm' | 'mist' | 'embers' | 'leaves' | 'petals' | 'dust';
 const KINDS: Record<Weather, null | { frame: number; n: number; size: number; fall: number; drift: number; swirl: number; col: [number, number, number, number]; add: number; streak: number }> = {
   clear: null,
   snow: { frame: F.glow, n: 5200, size: 0.085, fall: 2.3, drift: 1.4, swirl: 0.9, col: [0.95, 0.97, 1, 0.9], add: 0, streak: 1 },
@@ -92,6 +92,7 @@ const KINDS: Record<Weather, null | { frame: number; n: number; size: number; fa
   mist: { frame: F.smoke, n: 90, size: 9, fall: -0.02, drift: 0.6, swirl: 0.3, col: [0.66, 0.70, 0.60, 0.10], add: 0, streak: 0.5 },
   embers: { frame: F.spark, n: 1100, size: 0.11, fall: -1.1, drift: 1.6, swirl: 1.6, col: [3.4, 1.0, 0.2, 0.9], add: 1, streak: 1 },
   leaves: { frame: F.leaf, n: 420, size: 0.17, fall: 1.1, drift: 2.2, swirl: 2.1, col: [0.85, 0.42, 0.10, 1], add: 0, streak: 1 },
+  petals: { frame: F.leaf, n: 360, size: 0.1, fall: 0.8, drift: 1.8, swirl: 2.4, col: [1, 0.72, 0.80, 1], add: 0, streak: 1 },
   dust: { frame: F.glow, n: 900, size: 0.05, fall: 0.05, drift: 2.4, swirl: 1, col: [1, 0.85, 0.6, 0.55], add: 0, streak: 1 },
 };
 

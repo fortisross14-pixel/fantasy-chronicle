@@ -2,6 +2,14 @@
 
 The game needs none of these: it draws everything itself. These would make it richer. Send the picture under the name given and it goes in.
 
+## The home page
+
+One wide painting, 16:9, as large as you can get it (at least 2560 x 1440). The name and the buttons stand in the **left third**, so that side must stay calm and dark. Keep the castle in the right two thirds, with its highest tower fully inside the picture.
+
+> Epic cinematic matte painting of a magnificent medieval fantasy castle on a sea cliff at sunset, photorealistic, wide 16:9 landscape. The castle fills the right two thirds: pale stone walls, many round towers with steep dark blue slate roofs, crimson banners with a gold emblem moving in the wind, warm light in hundreds of windows, a small timber-framed village at its foot, a stone road winding up to a great gatehouse. The left third is calm and darker: open sea, soft mist, a low golden sun behind thin clouds, dark grass in the lower left corner. Far away in the valley, a tiny line of torches from an approaching goblin army. Golden rim light on the towers, violet clouds, volumetric rays, birds, extreme detail, rich colour. No text, no letters, no logo, no frame, no people in the foreground.
+
+The file goes in as `public/art/title.webp`.
+
 ## The ten lords (boss cards, shown before the last night)
 
 Square. Start each with:

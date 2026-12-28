@@ -60,7 +60,7 @@ async function bench(cv: HTMLCanvasElement, p: URLSearchParams, n: (k: string, d
   w.shot = (k = 1) => { for (let i = 0; i < k; i++) g.frame(n('dt', 0.05)); return stage.renderer.info.render; };
 }
 
-/** Photographs every building, soldier and monster on a clear ground, for the menus. ?lab=x&icons=<from>-<to> */
+/** Photographs every building, soldier and monster on a clear ground, for the menus. ?lab=x&icons=<from>-<to>, or names: icons=unit/mason,keep/2 */
 async function icons(cv: HTMLCanvasElement, part: string) {
   const THREE = await import('three'), { TOWERS, BUILDS, TROOPS, FOES } = await import('./game/data'), { U } = await import('./world/shared');
   const st = await Stage.create(cv, MAPS.vale, { ...TIERS.high, msaa: 0, tex: 512, shadow: 2048, mirror: false, grass: 10, trees: 0.01, ao: 0 }), art = new CastleArt(st, DEFAULT_STYLE), crowd = new Crowd(st, await loadLibrary());
@@ -76,10 +76,10 @@ async function icons(cv: HTMLCanvasElement, part: string) {
     const beast = ['behemoth', 'hydra', 'quad', 'horse', 'wolf', 'spider', 'dragon', 'engine'].includes(u.rig);
     const big = ({ wolf: [1.9, 2.9], ram: [3.6, 6], catapult: [4.2, 6], boss_behemoth: [8.6, 13], boss_hydra: [9.5, 11], boss_dragon: [7.5, 17], boss_wyvern: [6.5, 14] } as Record<string, [number, number]>)[k]; if (big) return { h: big[0], w: big[1], y, yaw: k === 'boss_hydra' ? 0.1 : 0.25, pitch: 0.16, people: () => crowd.draw(m, { x: X, y, z: Z, yaw: 0.9, clip: 'idle', t: 0.2, scale: sc, seed: 1 }) };
     return { h: d.boss && !beast ? top * 0.62 : beast ? top : top * (d.mount ? 0.9 : 0.6), w: drag ? H * 1.9 : beast ? H * 1.5 : top * 0.5, y: y + (beast ? 0 : top * (d.mount ? 0.18 : 0.45)) + fly, yaw: yaw - 0.45, pitch: 0.06, people: () => { if (d.mount) crowd.draw(d.mount, { x: X, y, z: Z, yaw, clip: 'idle', t: 0.2, scale: sc, seed: 1 }); crowd.draw(m, { x: X, y: y + seat, z: Z, yaw, clip: d.mount ? 'ride' : u.fly && !drag ? 'fly' : 'idle', t: 0.2, scale: sc, seed: 1 }); } }; }]);
-  for (const k of Object.keys(TROOPS)) who('unit', k, TROOPS[k as 'hero'] as never); for (const k of Object.keys(FOES)) who('foe', k, FOES[k as 'orc'] as never);
+  for (const k of Object.keys(TROOPS)) who('unit', k, TROOPS[k as 'hero'] as never); for (const k of Object.keys(FOES)) who('foe', k, FOES[k as 'orc'] as never); who('unit', 'mason', { model: 'worker' });
   const [a, b] = part.split('-').map(Number), out: Record<string, string> = {}, S = 640, rt = new THREE.WebGLRenderTarget(S, S, { type: THREE.FloatType, samples: 4 }), cam = new THREE.PerspectiveCamera(22, 1, 0.5, 900), w = window as unknown as Record<string, unknown>;
   const aces = (x: number) => { x *= 0.92; return Math.min(1, (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)); }, srgb = (x: number) => (x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055);
-  for (const [name, make] of list.slice(a, b)) {
+  for (const [name, make] of /^\d/.test(part) ? list.slice(a, b) : list.filter(([k]) => part.split(',').includes(k))) {
     const things = (art as unknown as { things: Set<Parameters<CastleArt['remove']>[0]> }).things; for (const t of [...things]) art.remove(t); const o = make(); for (const t of things) art.set(t, { built: 1 });
     const R = Math.hypot(o.w * 0.62, o.h * 0.55) * 1.02, yaw = o.yaw ?? 0.62, pitch = o.pitch ?? 0.3, at = new THREE.Vector3(X, (o.y ?? 0) + o.h * 0.5, Z), D = R / Math.sin((11 * Math.PI) / 180); Object.assign(st.rig.want, { x: X, z: Z, dist: Math.max(30, o.h * 2.2), yaw, pitch: 0.5 }); st.rig.jump();
     for (let i = 0; i < 2; i++) { st.lights.begin(); art.update(0.03); crowd.begin(); o.people?.(); crowd.end(); st.frame(0.03, 0.03); }

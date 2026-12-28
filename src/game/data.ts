@@ -65,8 +65,9 @@ export const BUILDS: Record<FeatureKind, BuildDef> = {
   arcanum: { name: 'Arcanum', line: 'Draws essence from the air, for magic towers and spells.', group: 'work', cost: { wood: 80, stone: 120, gold: 120 }, hp: 420, people: -3, make: { essence: 24 }, splendour: 10, max: 2, up: [1.7, 3.2] },
   market: { name: 'Market', line: 'Trade one thing for another. All gold +12% a level.', group: 'town', cost: { wood: 60, stone: 50, gold: 100 }, hp: 420, people: -2, splendour: 9, max: 1, up: [1.6, 3] },
   store: { name: 'Storehouse', line: 'Room for 700 more of everything a level.', group: 'town', cost: { wood: 70, stone: 60 }, hp: 420, people: -1, splendour: 2, max: 3, up: [1.5, 2.5] },
-  barracks: { name: 'Barracks', line: 'Two squads for the first level, one more for each after.', group: 'defend', cost: { wood: 90, stone: 70, gold: 100 }, hp: 640, people: -2, splendour: 6, max: 2, up: [1.7, 3.2] },
-  smith: { name: 'Smithy', line: 'Every tower and soldier hits 12% harder a level.', group: 'defend', cost: { wood: 80, stone: 80, gold: 100 }, hp: 420, people: -3, splendour: 4, max: 1, up: [1.7, 3.2] },
+  barracks: { name: 'Barracks', line: 'Trains swordsmen. Better soldiers with a smithy or a range.', group: 'defend', cost: { wood: 90, stone: 70, gold: 100 }, hp: 640, people: -2, splendour: 6, max: 2, up: [1.7, 3.2] },
+  archery: { name: 'Archery range', line: 'Trains bowmen, here and in the barracks. One squad a level.', group: 'defend', cost: { wood: 110, gold: 90 }, hp: 420, people: -2, splendour: 6, max: 2, up: [1.7, 3.2] },
+  smith: { name: 'Smithy', line: 'All hit 12% harder a level. Arms pikemen, later knights.', group: 'defend', cost: { wood: 80, stone: 80, gold: 100 }, hp: 420, people: -3, splendour: 4, max: 1, up: [1.7, 3.2] },
   chapel: { name: 'Chapel', line: 'Masons mend twice as fast near it, and it lifts the heart.', group: 'town', cost: { wood: 80, stone: 160, gold: 120 }, hp: 560, people: -1, splendour: 22, max: 1, up: [1.7, 3] },
   well: { name: 'Well', line: 'Puts out fires close by.', group: 'beauty', cost: { stone: 25, wood: 10 }, hp: 120, splendour: 4 },
   lantern: { name: 'Lantern', line: 'Warm light at night.', group: 'beauty', cost: { wood: 5, gold: 10 }, hp: 40, splendour: 2 },
@@ -81,6 +82,15 @@ export const BUILDS: Record<FeatureKind, BuildDef> = {
 };
 
 export type SquadKind = 'swordsman' | 'pikeman' | 'archer' | 'knight' | 'guard';
+/** Who is trained where, and what has to stand first. */
+export const SQUADS: SquadKind[] = ['swordsman', 'pikeman', 'archer', 'knight', 'guard'];
+export const TRAIN: Record<SquadKind, { at: ('barracks' | 'archery')[]; level?: number; needs?: ['smith' | 'archery', number] }> = {
+  swordsman: { at: ['barracks'] },
+  pikeman: { at: ['barracks'], needs: ['smith', 1] },
+  archer: { at: ['archery', 'barracks'], needs: ['archery', 1] },
+  knight: { at: ['barracks'], level: 2, needs: ['smith', 2] },
+  guard: { at: ['barracks'], level: 3, needs: ['smith', 3] },
+};
 export interface FighterDef { name: string; line: string; hp: number; dmg: number; every: number; speed: number; armour: number; reach: number; size: number; clip: string; big?: number; mount?: string; cleave?: number }
 export const TROOPS: Record<SquadKind | 'hero', FighterDef & { count: number; cost: Bag }> = {
   swordsman: { name: 'Swordsmen', line: 'Six steady shields to stand in a gate.', hp: 150, dmg: 15, every: 1.1, speed: 3.8, armour: 4, reach: 1.9, size: 0.7, clip: 'slash', count: 6, cost: { gold: 90 } },
@@ -92,7 +102,7 @@ export const TROOPS: Record<SquadKind | 'hero', FighterDef & { count: number; co
 };
 
 export type FoeKind = 'goblin' | 'goblin_archer' | 'wolf' | 'wolf_rider' | 'orc' | 'sapper' | 'orc_brute' | 'shaman' | 'spider' | 'troll' | 'ram' | 'catapult' | 'gargoyle' | 'skeleton' | 'skeleton_archer' | 'wraith' | 'dark_knight' | 'dark_rider'
-  | 'boss_ogre' | 'boss_troll' | 'boss_rider' | 'boss_golem' | 'boss_jarl' | 'boss_wyvern' | 'boss_hydra' | 'boss_behemoth' | 'boss_lich' | 'boss_dragon';
+  | 'boss_whelp' | 'boss_ogre' | 'boss_troll' | 'boss_rider' | 'boss_golem' | 'boss_jarl' | 'boss_wyvern' | 'boss_hydra' | 'boss_behemoth' | 'boss_lich' | 'boss_dragon';
 export interface FoeDef extends FighterDef {
   /** how much of an attack it takes up */ worth: number; gold: number;
   /** harm to walls and buildings, times dmg */ siege: number;
@@ -119,6 +129,7 @@ export const FOES: Record<FoeKind, FoeDef> = {
   wraith: foe({ name: 'Wraiths', line: 'Walk through stone. Only magic, fire and frost truly hurt them.', hp: 170, dmg: 20, speed: 3.2, worth: 6, way: 'ghost', resist: { pierce: 0.3, heavy: 0.3, magic: 1.4 }, reach: 2.4 }),
   dark_knight: foe({ name: 'Black knights', line: 'Slow, silent, armoured to the eyes.', hp: 520, dmg: 32, speed: 2.7, worth: 10, armour: 12, siege: 1.6, size: 0.8 }),
   dark_rider: foe({ name: 'Black riders', line: 'As above, but not slow.', hp: 430, dmg: 32, speed: 6.4, worth: 10, armour: 9, clip: 'ridehit', mount: 'warhorse', reach: 3.4, size: 1.2 }),
+  boss_whelp: foe({ name: 'Crumb', line: "Gorm's little brother. A big club, and no plan at all.", hp: 1500, dmg: 34, speed: 2.1, worth: 0, gold: 120, armour: 2, siege: 1.6, clip: 'smash', every: 2.2, reach: 3.4, size: 1.5, cleave: 3, boss: true, model: 'boss_ogre', scale: 0.62 }),
   boss_ogre: foe({ name: 'Gorm the Belly', line: 'The ogre who ate the last castle here.', hp: 5200, dmg: 90, speed: 2.0, worth: 0, gold: 300, armour: 4, siege: 2.4, clip: 'smash', every: 2.4, reach: 4.4, size: 2.2, cleave: 5, boss: true }),
   boss_troll: foe({ name: 'Old Mother Weed', line: 'The river troll. Her wounds close while you watch; fire stops that.', hp: 8200, dmg: 105, speed: 2.1, worth: 0, gold: 400, armour: 4, siege: 2.4, clip: 'smash', every: 2.3, reach: 4.8, size: 2.3, cleave: 5, boss: true, resist: { fire: 1.7 } }),
   boss_rider: foe({ name: 'The Black Rider', line: 'He rides the whole wall first, looking for the gap.', hp: 9000, dmg: 120, speed: 5.4, worth: 0, gold: 500, armour: 12, siege: 1.8, clip: 'ridehit', every: 1.3, reach: 5, size: 2, cleave: 4, boss: true, model: 'dark_rider', mount: 'warhorse', scale: 1.75 }),
@@ -126,7 +137,7 @@ export const FOES: Record<FoeKind, FoeDef> = {
   boss_jarl: foe({ name: 'Hrim, Jarl of Ice', line: 'His breath stops towers mid-shot.', hp: 18500, dmg: 190, speed: 2.2, worth: 0, gold: 700, armour: 14, siege: 2.4, clip: 'smash', every: 2.3, reach: 5.2, size: 2.4, cleave: 6, boss: true, resist: { frost: 0, fire: 1.6 } }),
   boss_wyvern: foe({ name: 'Stormwing', line: 'Circles out of reach, then lightning.', hp: 17000, dmg: 150, speed: 9, worth: 0, gold: 800, armour: 8, siege: 2, way: 'fly', clip: 'breath', every: 2.0, reach: 7, size: 4, cleave: 6, boss: true }),
   boss_hydra: foe({ name: 'The Threefold', line: 'Three heads, three opinions, one appetite.', hp: 30000, dmg: 150, speed: 1.9, worth: 0, gold: 900, armour: 12, siege: 2.6, clip: 'hit', every: 1.7, reach: 7, size: 3.6, cleave: 7, boss: true, resist: { fire: 1.4 } }),
-  boss_behemoth: foe({ name: 'Behemoth', line: 'Does not go around things.', hp: 27000, dmg: 420, speed: 2.4, worth: 0, gold: 1000, armour: 18, siege: 1.5, clip: 'hit', every: 2.4, reach: 8, size: 4.6, cleave: 8, boss: true, resist: { pierce: 0.7 } }),
+  boss_behemoth: foe({ name: 'Behemoth', line: 'Does not go around things.', hp: 23800, dmg: 420, speed: 2.4, worth: 0, gold: 1000, armour: 18, siege: 1.5, clip: 'hit', every: 2.4, reach: 8, size: 4.6, cleave: 8, boss: true, resist: { pierce: 0.7 } }),
   boss_lich: foe({ name: 'Vael the Unburied', line: 'What you kill, he calls back.', hp: 34000, dmg: 240, speed: 1.9, worth: 0, gold: 1200, armour: 10, siege: 2.4, way: 'ghost', clip: 'cast', every: 2.4, reach: 16, size: 2, boss: true, shot: 'hex', resist: { pierce: 0.7, heavy: 0.8 } }),
   boss_dragon: foe({ name: 'Ashmaw', line: 'It was here first, and it has waited for a castle worth burning.', hp: 60000, dmg: 420, speed: 10, worth: 0, gold: 3000, armour: 16, siege: 2.2, way: 'fly', clip: 'breath', every: 2.0, reach: 9, size: 5, cleave: 9, boss: true, resist: { fire: 0, frost: 1.4 } }),
 };
@@ -145,7 +156,7 @@ export type StoneLook = 'ashlar' | 'rubble' | 'dark' | 'marble';
 export type RoofLook = 'slate' | 'clay' | 'thatch' | 'copper' | 'gilt';
 /** Anything a level can give. */
 export type Unlock = `tower:${TowerKind}` | `build:${FeatureKind}` | `squad:${SquadKind}` | `power:${PowerKind}` | `wall:3` | `rank:3` | `keep:4` | `keep:5` | `stone:${StoneLook}` | `roof:${RoofLook}` | 'endless';
-export const FIRST: Unlock[] = ['tower:archer', 'build:house', 'build:lumber', 'build:quarry', 'build:mine', 'build:farm', 'build:market', 'build:store', 'build:barracks', 'build:smith', 'build:well', 'build:lantern', 'build:banner', 'build:hedge', 'build:garden', 'squad:swordsman', 'power:volley', 'power:masons', 'stone:ashlar', 'stone:rubble', 'roof:slate', 'roof:clay'];
+export const FIRST: Unlock[] = ['tower:archer', 'build:house', 'build:lumber', 'build:quarry', 'build:mine', 'build:farm', 'build:market', 'build:store', 'build:barracks', 'build:archery', 'build:smith', 'build:well', 'build:lantern', 'build:banner', 'build:hedge', 'build:garden', 'squad:swordsman', 'squad:pikeman', 'squad:archer', 'power:volley', 'power:masons', 'stone:ashlar', 'stone:rubble', 'roof:slate', 'roof:clay'];
 
 export interface LevelDef {
   map: string; attacks: number; boss: FoeKind; epithet: string;
@@ -156,15 +167,19 @@ export interface LevelDef {
   fronts: [number, number][];
   start: Bag; day: number; gift: Unlock[]; splendour: number; cunning: number;
 }
+/** Castle 0, where the game is taught. Three short nights, and a keep that cannot fall. */
+export const LESSON: LevelDef = { map: 'glen', attacks: 3, boss: 'boss_whelp', epithet: 'How it is done', size: 5, grow: 1.5, strong: 0.75, pool: [['goblin', 1, 5], ['goblin_archer', 2, 2]], fronts: [[1, 1]], start: { gold: 240, wood: 400, stone: 180 }, day: 100, gift: [], splendour: 40, cunning: 0 };
+/** Castles are counted from 0, the lesson, to 10. */
+export const levelOf = (n: number): LevelDef => (n < 1 ? LESSON : LEVELS[n - 1]);
 /** Ten castles. `pool`: who, from which attack, how often. `fronts`: from this attack on, this many sides at once. */
 export const LEVELS: LevelDef[] = [
-  { map: 'vale', attacks: 6, boss: 'boss_ogre', epithet: 'First stones', size: 8, grow: 1.34, strong: 1, pool: [['goblin', 1, 5], ['goblin_archer', 2, 2], ['orc', 3, 3], ['wolf', 4, 2]], fronts: [[1, 1], [4, 2]], start: { gold: 260, wood: 480, stone: 240 }, day: 120, gift: ['tower:ballista', 'squad:pikeman', 'build:fountain'], splendour: 120, cunning: 0.3 },
-  { map: 'ford', attacks: 7, boss: 'boss_troll', epithet: 'The river remembers', size: 13, grow: 1.34, strong: 1.06, pool: [['goblin', 1, 5], ['goblin_archer', 1, 2], ['wolf', 2, 2], ['orc', 2, 3], ['sapper', 3, 1.5], ['wolf_rider', 5, 2], ['troll', 6, 1]], fronts: [[1, 1], [3, 2], [6, 3]], start: { gold: 300, wood: 520, stone: 280 }, day: 115, gift: ['tower:mangonel', 'squad:archer', 'build:statue'], splendour: 150, cunning: 0.4 },
+  { map: 'vale', attacks: 6, boss: 'boss_ogre', epithet: 'First stones', size: 8, grow: 1.34, strong: 1, pool: [['goblin', 1, 5], ['goblin_archer', 2, 2], ['orc', 3, 3], ['wolf', 4, 2]], fronts: [[1, 1], [4, 2]], start: { gold: 260, wood: 480, stone: 240 }, day: 120, gift: ['tower:ballista', 'build:fountain', 'build:topiary'], splendour: 120, cunning: 0.3 },
+  { map: 'ford', attacks: 7, boss: 'boss_troll', epithet: 'The river remembers', size: 13, grow: 1.34, strong: 1.06, pool: [['goblin', 1, 5], ['goblin_archer', 1, 2], ['wolf', 2, 2], ['orc', 2, 3], ['sapper', 3, 1.5], ['wolf_rider', 5, 2], ['troll', 6, 1]], fronts: [[1, 1], [3, 2], [6, 3]], start: { gold: 300, wood: 520, stone: 280 }, day: 115, gift: ['tower:mangonel', 'build:statue', 'build:arch'], splendour: 150, cunning: 0.4 },
   { map: 'downs', attacks: 8, boss: 'boss_rider', epithet: 'Nowhere to hide', size: 16, grow: 1.33, strong: 1.12, pool: [['goblin', 1, 4], ['wolf', 1, 3], ['wolf_rider', 2, 3], ['orc', 2, 3], ['goblin_archer', 2, 2], ['sapper', 4, 1.5], ['ram', 5, 1], ['dark_rider', 7, 1.2]], fronts: [[1, 1], [3, 2], [6, 3], [8, 4]], start: { gold: 340, wood: 580, stone: 320 }, day: 115, gift: ['build:arcanum', 'tower:mage', 'power:lightning', 'roof:thatch'], splendour: 190, cunning: 0.55 },
-  { map: 'pass', attacks: 9, boss: 'boss_golem', epithet: 'What the hill did', size: 17, grow: 1.31, strong: 1.2, pool: [['orc', 1, 4], ['goblin', 1, 3], ['goblin_archer', 1, 2], ['orc_brute', 3, 2], ['sapper', 3, 1.5], ['gargoyle', 4, 1.5], ['troll', 5, 1.2], ['ram', 5, 1], ['catapult', 7, 1]], fronts: [[1, 1], [3, 2], [7, 3]], start: { gold: 380, wood: 620, stone: 400 }, day: 115, gift: ['wall:3', 'rank:3', 'build:chapel', 'build:topiary'], splendour: 240, cunning: 0.65 },
+  { map: 'pass', attacks: 9, boss: 'boss_golem', epithet: 'What the hill did', size: 17, grow: 1.31, strong: 1.2, pool: [['orc', 1, 4], ['goblin', 1, 3], ['goblin_archer', 1, 2], ['orc_brute', 3, 2], ['sapper', 3, 1.5], ['gargoyle', 4, 1.5], ['troll', 5, 1.2], ['ram', 5, 1], ['catapult', 7, 1]], fronts: [[1, 1], [3, 2], [7, 3]], start: { gold: 380, wood: 620, stone: 400 }, day: 115, gift: ['wall:3', 'rank:3', 'build:chapel'], splendour: 240, cunning: 0.65 },
   { map: 'frost', attacks: 10, boss: 'boss_jarl', epithet: 'The long night', size: 23, grow: 1.31, strong: 1.3, pool: [['wolf', 1, 3], ['orc', 1, 3], ['goblin_archer', 1, 2], ['wolf_rider', 2, 2], ['orc_brute', 3, 2], ['shaman', 4, 1.2], ['spider', 4, 1.5], ['troll', 5, 1.5], ['ram', 6, 1], ['catapult', 8, 1]], fronts: [[1, 1], [3, 2], [6, 3], [9, 4]], start: { gold: 420, wood: 680, stone: 450 }, day: 110, gift: ['tower:frost', 'power:frost', 'keep:4', 'stone:marble'], splendour: 300, cunning: 0.75 },
   { map: 'cliff', attacks: 11, boss: 'boss_wyvern', epithet: 'The sky has teeth', size: 27, grow: 1.3, strong: 1.42, pool: [['orc', 1, 3], ['goblin', 1, 3], ['goblin_archer', 1, 2], ['gargoyle', 2, 2.5], ['sapper', 3, 1.5], ['orc_brute', 3, 2], ['shaman', 4, 1.2], ['spider', 5, 1.5], ['troll', 6, 1.2], ['catapult', 7, 1], ['ram', 7, 1]], fronts: [[1, 1], [2, 2], [6, 3], [10, 4]], start: { gold: 460, wood: 740, stone: 500 }, day: 110, gift: ['squad:knight', 'roof:copper', 'build:column'], splendour: 360, cunning: 0.85 },
-  { map: 'mire', attacks: 12, boss: 'boss_hydra', epithet: 'Something under the water', size: 30, grow: 1.285, strong: 1.56, pool: [['skeleton', 1, 4], ['skeleton_archer', 1, 2], ['spider', 2, 2], ['wraith', 3, 1.8], ['orc_brute', 4, 1.5], ['troll', 5, 1.5], ['shaman', 5, 1.2], ['gargoyle', 6, 1.5], ['catapult', 8, 1]], fronts: [[1, 1], [2, 2], [5, 3], [9, 4]], start: { gold: 500, wood: 800, stone: 560 }, day: 110, gift: ['tower:ember', 'power:meteor', 'build:arch'], splendour: 420, cunning: 0.95 },
+  { map: 'mire', attacks: 12, boss: 'boss_hydra', epithet: 'Something under the water', size: 30, grow: 1.285, strong: 1.56, pool: [['skeleton', 1, 4], ['skeleton_archer', 1, 2], ['spider', 2, 2], ['wraith', 3, 1.8], ['orc_brute', 4, 1.5], ['troll', 5, 1.5], ['shaman', 5, 1.2], ['gargoyle', 6, 1.5], ['catapult', 8, 1]], fronts: [[1, 1], [2, 2], [5, 3], [9, 4]], start: { gold: 500, wood: 800, stone: 560 }, day: 110, gift: ['tower:ember', 'power:meteor'], splendour: 420, cunning: 0.95 },
   { map: 'canyon', attacks: 13, boss: 'boss_behemoth', epithet: 'Four roads in', size: 26, grow: 1.28, strong: 1.7, pool: [['wolf_rider', 1, 3], ['orc', 1, 3], ['goblin_archer', 1, 2], ['orc_brute', 2, 2], ['ram', 4, 1.2], ['catapult', 5, 1.2], ['troll', 5, 1.6], ['dark_rider', 6, 1.6], ['gargoyle', 6, 1.5], ['shaman', 6, 1.2], ['sapper', 4, 1.5]], fronts: [[1, 2], [5, 3], [9, 4]], start: { gold: 700, wood: 900, stone: 700 }, day: 110, gift: ['keep:5', 'roof:gilt', 'stone:dark'], splendour: 480, cunning: 1.05 },
   { map: 'fork', attacks: 14, boss: 'boss_lich', epithet: 'The dead keep coming', size: 28, grow: 1.27, strong: 1.86, pool: [['skeleton', 1, 5], ['skeleton_archer', 1, 2.5], ['wraith', 2, 2], ['dark_knight', 3, 2], ['spider', 4, 1.5], ['gargoyle', 5, 2], ['dark_rider', 6, 1.6], ['troll', 7, 1.4], ['catapult', 7, 1.2], ['shaman', 6, 1.2]], fronts: [[1, 2], [4, 3], [9, 4]], start: { gold: 800, wood: 900, stone: 800 }, day: 105, gift: ['squad:guard'], splendour: 540, cunning: 1.15 },
   { map: 'crown', attacks: 15, boss: 'boss_dragon', epithet: 'A castle worth burning', size: 32, grow: 1.27, strong: 2.05, pool: [['orc', 1, 3], ['skeleton', 1, 3], ['goblin_archer', 1, 2], ['orc_brute', 2, 2], ['dark_knight', 3, 2], ['gargoyle', 3, 2], ['wraith', 4, 1.6], ['spider', 4, 1.6], ['troll', 5, 1.8], ['dark_rider', 6, 1.8], ['ram', 6, 1.2], ['catapult', 7, 1.4], ['shaman', 5, 1.4], ['sapper', 5, 1.5]], fronts: [[1, 2], [4, 3], [8, 4], [12, 5]], start: { gold: 900, wood: 900, stone: 900 }, day: 105, gift: ['endless'], splendour: 600, cunning: 1.25 },

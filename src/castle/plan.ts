@@ -51,6 +51,7 @@ export const FEATURES = {
   smith: { w: 9.4, d: 7, levels: 3, looks: 1, glow: 9, lay: (m: Mason, l: number, _v: number, d: number) => T.smith(m, l, d) },
   chapel: { w: 8.6, d: 12, levels: 3, looks: 1, glow: 10, lay: (m: Mason, l: number, _v: number, d: number) => T.chapel(m, l, d) },
   barracks: { w: 12, d: 12, levels: 3, looks: 1, glow: 10, lay: (m: Mason, l: number, _v: number, d: number) => T.barracks(m, l, d) },
+  archery: { w: 11, d: 13, levels: 3, looks: 1, glow: 9, lay: (m: Mason, l: number, _v: number, d: number) => T.archery(m, l, d) },
   store: { w: 9.6, d: 8, levels: 3, looks: 1, glow: 0, lay: (m: Mason, l: number, _v: number, d: number) => T.store(m, l, d) },
   arcanum: { w: 9.6, d: 9.6, levels: 3, looks: 1, glow: 8, lay: (m: Mason, l: number, _v: number, d: number) => T.arcanum(m, l, d) },
   fountain: { w: 7, d: 7, levels: 1, looks: 1, glow: 0, lay: (m: Mason, l: number, _v: number, d: number) => T.fountain(m, l, d) },

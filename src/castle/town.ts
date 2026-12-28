@@ -137,6 +137,27 @@ export function barracks(m: Mason, lv: number, deep: number) {
   for (const z of [2.0, 4.6]) m.at(-4.3, 0, z, Math.PI / 2, () => { m.beam(-0.9, 0, 0, -0.9, 1.3, 0, 0.1); m.beam(0.9, 0, 0, 0.9, 1.3, 0, 0.1); m.beam(-1, 1.1, 0, 1, 1.1, 0, 0.1); for (let i = 0; i < 6; i++) { m.beam(-0.7 + i * 0.28, 0, 0.35, -0.7 + i * 0.28, 2.2, -0.08, 0.05); m.beam(-0.7 + i * 0.28, 2.18, -0.08, -0.7 + i * 0.28, 2.5, -0.14, 0.07, 'iron'); } });
   fence(m, [[-5.2, 6], [5.2, 6]]); m.brazier(4.6, 0, 4.8, 0.9);
 }
+/** A shooting hall with an open gallery, and the butts it shoots at. */
+export function archery(m: Mason, lv: number, deep: number) {
+  const st = lv > 1 ? m.stone : ('rubble' as const), Z = -4.2, W = 9.6;
+  m.box(0, -deep, Z, W + 0.4, deep + 0.4, 4.4, st, m.st()); m.box(0, 0.4, Z - 0.9, W, 2.7, 2.4, lv > 1 ? st : 'plaster', lv > 1 ? m.st() : { tint: '#e8d3ac' });
+  if (lv === 1) m.at(0, 0, Z - 0.9, Math.PI, () => frame(m, W, 2.7, 6, 1.22, 0.4)); m.at(0, 0, Z - 0.9, Math.PI, () => m.windows(-W / 2 + 0.5, W / 2 - 0.5, 1.5, 1.2, 4, 0.6, 1.1, 'arch')); m.door(0, 0.4, Z + 0.32, 0, 1.3, 2.2, 0);
+  // the gallery, with bows on the wall
+  for (let i = 0; i <= 4; i++) { const x = -W / 2 + 0.15 + (i / 4) * (W - 0.3); m.beam(x, 0.4, Z + 2.0, x, 3.1, Z + 2.0, 0.24); if (i) m.beam(x, 2.3, Z + 2.0, x - 0.7, 3.1, Z + 2.0, 0.14); if (i < 4) m.beam(x, 2.3, Z + 2.0, x + 0.7, 3.1, Z + 2.0, 0.14); } m.beam(-W / 2, 3.1, Z + 2.0, W / 2, 3.1, Z + 2.0, 0.28);
+  for (const x of [-3.6, -2.5, 2.5, 3.6]) { m.beam(x, 0.9, Z + 0.42, x + 0.28, 1.6, Z + 0.42, 0.06, 'timber', { tint: '#c98a4a' }); m.beam(x + 0.28, 1.6, Z + 0.42, x, 2.3, Z + 0.42, 0.06, 'timber', { tint: '#c98a4a' }); m.beam(x, 0.9, Z + 0.42, x, 2.3, Z + 0.42, 0.025, 'cloth', { tint: '#efe6d0' }); }
+  m.at(0, 3.1, Z, Math.PI / 2, () => m.gable(0, 0, 0, 4.5, W + 0.2, lv > 1 ? 3.2 : 2.7, { timber: true, end: 'planks', roof: lv > 1 ? undefined : 'thatch' }));
+  for (const x of [-3.2, 3.2]) m.banner(x, 3.0, Z + 2.2, 0.7, 1.7);
+  if (lv > 1) { const x = 4.6, z = -3.4; m.lathe(x, z, [[1.5, -deep], [1.25, 1.2], [1.25, 6.6 + lv]], 16, m.stone, m.st()); m.crown(x, 6.6 + lv, z, 1.25, { h: 0.7 }); for (const a of [0, 1.57]) { m.window(x + Math.sin(a) * 1.25, 4.6, z + Math.cos(a) * 1.25, a, 0.4, 1.3, 'slit'); } if (lv > 2) m.spire(x, 9.6 + 1.0, z, 1.0, 3.8, { flag: true }); else m.flag(x, 6.6 + lv, z, 3.0); } else m.flag(-5.0, 0, -1.4, 5);
+  // the lanes: trodden earth, straw butts before the hall, a line to shoot from
+  m.box(0, -deep, 2.2, W, deep + 0.05, 8.0, 'cobble', { tint: '#d8bd92' }); m.beam(-W / 2 + 0.3, 0.08, 4.6, W / 2 - 0.3, 0.08, 4.6, 0.14, 'planks', { tint: '#efe0c0' });
+  for (const [i, x] of [-3.2, 0, 3.2].entries()) {
+    const z = -0.6 + (i % 2) * 0.9; for (const s of [-0.7, 0.7]) m.beam(x + s, 0, z + 0.15, x + s * 0.5, 2.5, z - 0.2, 0.13); m.beam(x, 0, z - 1.0, x, 2.3, z - 0.2, 0.13);
+    m.at(x, 1.45, z, 0, () => m.tilt('x', Math.PI / 2, () => { for (const [r, h, c] of [[1.05, 0.24, '#ffe9ad'], [0.86, 0.29, '#f4ecd8'], [0.64, 0.33, '#b8352b'], [0.42, 0.37, '#f4ecd8'], [0.2, 0.41, '#d9a441']] as [number, number, string][]) m.lathe(0, 0, [[r, 0], [r, h], [0, h]], 20, r > 1 ? 'thatch' : 'cloth', { tint: c }); }));
+    for (let k = 0; k < 3; k++) { const ax = x + (m.rnd() - 0.5) * 0.9, ay = 1.45 + (m.rnd() - 0.5) * 0.9; m.beam(ax, ay, z + 0.2, ax + 0.04, ay + 0.1, z + 1.1, 0.05, 'timber', { tint: '#e6cfa0' }); m.box(ax + 0.04, ay + 0.04, z + 1.05, 0.13, 0.13, 0.22, 'cloth', { tint: '#f4f0e4' }); }
+    if (i < 2) { for (let k = 0; k < 4; k++) m.beam(x + 1.6, 0, 0.2 + k * 1.35, x + 1.6, 0.7, 0.2 + k * 1.35, 0.1); m.beam(x + 1.6, 0.62, 0, x + 1.6, 0.62, 4.4, 0.09); }
+  }
+  for (const x of [-1.6, 1.6]) { m.barrel(x, 0.05, 5.2, 0.75); for (let k = 0; k < 5; k++) m.beam(x + (k - 2) * 0.07, 0.5, 5.2, x + (k - 2) * 0.12, 1.25, 5.25 + (k % 2) * 0.1, 0.045, 'timber', { tint: '#e6cfa0' }); } m.hay(-4.2, 0.05, 5.2, 0.6);
+}
 export function store(m: Mason, lv: number, deep: number) {
   m.box(0, -deep, 0, 7.4, deep + 0.7, 6, 'rubble'); m.box(0, 0.7, 0, 7, 2.8 + lv * 0.4, 5.6, lv > 1 ? m.stone : 'planks', lv > 1 ? m.st() : {}); const y = 3.5 + lv * 0.4;
   for (let i = 0; i < 4; i++) m.at(0, 0, 0, (i * Math.PI) / 2, () => { const W = i % 2 ? 5.6 : 7, D = (i % 2 ? 7 : 5.6) / 2; for (const s of [-1, 1]) m.beam((s * W) / 2, 0.7, D, (s * W) / 2, y, D, 0.3); if (lv > 1) m.windows(-W / 2 + 0.5, W / 2 - 0.5, 2.1, D, 3, 0.6, 1.0, 'arch'); else for (const q of [0.35, 0.8]) m.beam(-W / 2, 0.7 + q * 2.8, D + 0.03, W / 2, 0.7 + q * 2.8, D + 0.03, 0.18); });

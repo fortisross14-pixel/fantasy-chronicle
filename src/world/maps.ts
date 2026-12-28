@@ -15,7 +15,7 @@ export interface Biome {
   snow: number;
   /** height above which the mountains turn white */
   snowline: number;
-  weather: 'clear' | 'snow' | 'rain' | 'storm' | 'mist' | 'embers' | 'leaves' | 'dust';
+  weather: 'clear' | 'snow' | 'rain' | 'storm' | 'mist' | 'embers' | 'leaves' | 'petals' | 'dust';
   sky: { day: string; horizon: string; fog: string; sun: string; clouds: number; haze: number; aurora?: number };
   water: [string, string];
   ambience: 'birds' | 'wind' | 'sea' | 'swamp' | 'fire';
@@ -86,6 +86,8 @@ export interface MapDef {
   /** Where attackers can appear, roughly in the order they are used. */
   gates: Gate[];
   height: (n: Noise, x: number, z: number) => number;
+  /** set by hand instead of by chance: rock and gold, woods, and ground without trees */
+  nodes?: ['stone' | 'gold', number, number][]; groves?: [number, number][]; bare?: (x: number, z: number) => boolean;
 }
 
 type P = [number, number];
@@ -128,7 +130,26 @@ const forkL = river([[-260, -700], [-170, -260], [-104, -120], [-74, -40], [-52,
 const forkR = river([[330, -700], [190, -250], [112, -110], [82, -30], [54, 38], [12, 84], [4, 160]]);
 const lavaRing = (n: Noise, x: number, z: number) => Math.abs(Math.hypot(x, z) - (92 + 7 * n.at(x / 40, z / 40)));
 
+const BLOSSOM: Biome = {
+  ...MEADOW, tints: ['#fbffee', '#f6ffd2'], grass: { amount: 1, low: '#43602a', high: '#a3bf5c', height: 0.56, flowers: ['#ffffff', '#f6c6d6', '#f2d36b'], flowerAmount: 1.6 },
+  trees: { oak: 5, autumn: 3, birch: 2 }, leaf: ['#c76b8c', '#f3bfcd'], woods: 0.32, weather: 'petals',
+  sky: { day: '#3a7ccb', horizon: '#d6dfe8', fog: '#c3cbd8', sun: '#fff0dc', clouds: 0.4, haze: 1 }, water: ['#12454f', '#4c9a96'],
+};
+
 export const MAPS: Record<string, MapDef> = {
+  // where the trade is learned: a bowl of rock with one way in, narrow enough for one wall
+  glen: {
+    id: 'glen', name: 'Blossom Glen', line: 'A small valley with one road in. The best place to learn.', biome: BLOSSOM, liquid: 'water', seed: 7,
+    gates: [gate('south', 180, 104)], nodes: [['stone', 33, -19], ['gold', -27, -31], ['stone', 70, 58]], groves: [[34, 13], [-3, -46], [-38, -14], [-42, 32]],
+    bare: (x, z) => (z > 10 && Math.abs(x) < 18) || (z > 34 && x > -34 && x < 26),
+    height(n, x, z) {
+      const w = n.fbm(x / 40, z / 40, 4), r = Math.hypot(x, z + 4), bowl = smooth(66, 56, r + w * 13), road = smooth(24, 14, Math.abs(x - Math.sin(z / 26) * 1.6) + n.fbm(x / 15, z / 15, 3) * 4) * smooth(0, 20, z), out = smooth(70, 88, z + w * 18);
+      let h = 4.6 + n.fbm(x / 58, z / 58, 4) * 2 + dome(x, z, 0, -4, 46, 5);
+      h += (17 + 13 * n.ridge(x / 70, z / 70, 4) + smooth(80, 200, r) * 16) * (1 - Math.max(bowl, road, out));
+      h = lerp(h, -2.2, spot(x, z, -35, 11, 16));
+      return h + skyline(n, x, z, 110, 150, 560);
+    },
+  },
   vale: {
     id: 'vale', name: 'The Green Vale', line: 'Soft hills and oak woods. A kind place to lay a first stone.', biome: MEADOW, liquid: 'water', seed: 11,
     gates: [gate('south', 176), gate('east', 92), gate('north', 14)],

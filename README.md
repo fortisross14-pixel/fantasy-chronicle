@@ -1,6 +1,6 @@
 # Citadels & Legions
 
-Build a castle worth defending. A castle builder and tower defence in 3D, in the browser: raise walls and towers by day, hold them by night, and beat the monster that comes on the last one. Ten lands, each opened by winning the one before.
+Build a castle worth defending. A castle builder and tower defence in 3D, in the browser: raise walls and towers by day, hold them by night, and beat the monster that comes on the last one. A short lesson in a blossom valley (castle 0), then ten lands, each opened by winning the one before.
 
 Made for tablets (landscape) and laptops. Not for phones. It can be put on the home screen and played offline after the first visit.
 
@@ -14,11 +14,11 @@ Made for tablets (landscape) and laptops. Not for phones. It can be put on the h
 1. **Day.** Woodcutters first, among trees. Then a quarry on grey rock and a mine on a gold seam. Houses bring people, and every workplace needs them.
 2. **Look.** Press the eye. Red ground is watched by nobody, and arrows show the way they will come tonight. "Weakest point" takes you there.
 3. **Build.** Walls go wherever you draw them and climb the hills. A gate goes into a wall; a tower can stand on a corner or alone.
-4. **Night.** Place soldiers by their flag, use your powers, and watch the roads. What falls can be rebuilt in the morning.
+4. **Night.** Place your soldiers, use your powers, and watch the roads. What falls can be rebuilt in the morning.
 5. **The last night** brings the lord of that land. Win and the castle is yours to go on building, and new things are open for the next one.
 6. **Splendour.** Gardens, statues, stone and roofs make it beautiful. Enough of it is worth a crown. The camera button takes the picture.
 
-Controls: drag to move, wheel or pinch to zoom, right drag or two-finger twist to turn. Keys: WASD, Q E, Space pause, 1 2 3 speed, Tab scouts, F picture, R turn a building, U raise a level, Z X C V B powers.
+Laptop: left click chooses, left drag frames several squads (Shift adds, G takes all), right click sends them, right drag or WASD moves the view, wheel zooms, Q E or middle drag turns. Tablet: drag to move, pinch to zoom, twist to turn, tap a flag and then the ground. Keys: Space pause, 1 2 3 speed, Tab scouts, F picture, R turn a building, U raise a level, Z X C V B powers.
 
 ## Development
 

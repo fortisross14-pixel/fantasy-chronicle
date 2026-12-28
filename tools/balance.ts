@@ -1,5 +1,5 @@
 // A robot player: plays a level from first stone to boss and reports. Usage: npm run balance -- <level> [skill 0..1] [verbose]
-import { BUILDS, FIRST, LEVELS, TOWERS, WALLS, type Unlock, type SquadKind, type PowerKind } from '../src/game/data';
+import { BUILDS, FIRST, LEVELS, levelOf, TOWERS, WALLS, type Unlock, type SquadKind, type PowerKind } from '../src/game/data';
 import type { FeatureKind } from '../src/castle/plan';
 import type { TowerKind } from '../src/castle/towers';
 import { Sim } from '../src/game/sim';
@@ -9,7 +9,7 @@ import type { Struct } from '../src/game/types';
 
 const [, , lvArg = '1', skArg = '0.7', vArg = ''] = process.argv, level = Number(lvArg), skill = Number(skArg), loud = !!vArg;
 const has = new Set<Unlock>(FIRST); for (let i = 0; i < level - 1; i++) LEVELS[i].gift.forEach((u) => has.add(u));
-const land = new Land(MAPS[LEVELS[level - 1].map]), sim = new Sim(land, level, has, undefined, 1), DT = 1 / 20, t0 = Date.now();
+const land = new Land(MAPS[levelOf(level).map]), sim = new Sim(land, level, has, undefined, 1), DT = 1 / 20, t0 = Date.now();
 const angles = 10, ring: [number, number][] = [];
 for (let i = 0; i < angles; i++) { const a = (i / angles) * Math.PI * 2 + 0.3; let r = 33; for (; r > 17; r -= 1.5) { const x = Math.sin(a) * r, z = Math.cos(a) * r; if (land.buildable(x, z) && land.slope(x, z, 3) < 0.5) break; } ring.push([Math.sin(a) * r, Math.cos(a) * r]); }
 const cnt = (k: string) => [...sim.structs.values()].filter((s) => s.kind === k && !s.ruin).length;
@@ -26,7 +26,7 @@ function put(kind: FeatureKind): boolean {
 }
 function tower(front: number): boolean {
   const r = sim.routes([front])[0]; if (!r) return false;
-  const kinds = (['archer', 'ballista', 'mangonel', 'mage', 'frost', 'ember'] as TowerKind[]).filter((k) => has.has(`tower:${k}`)); const fly = LEVELS[level - 1].pool.some((p) => p[0] === 'gargoyle');
+  const kinds = (['archer', 'ballista', 'mangonel', 'mage', 'frost', 'ember'] as TowerKind[]).filter((k) => has.has(`tower:${k}`)); const fly = levelOf(level).pool.some((p) => p[0] === 'gargoyle');
   const got = kinds.map((k) => ({ k, n: cnt(k) / ({ archer: fly ? 2.4 : 1.6, ballista: 1.2, mangonel: 1, mage: 1.6, frost: 0.5, ember: 0.7 }[k]) })).sort((a, b) => a.n - b.n);
   const near = r.pts.filter(([x, z]) => Math.hypot(x, z) < 42 && Math.hypot(x, z) > 14); if (!near.length) return false;
   const [px, pz] = near[Math.floor(near.length * 0.4)];
@@ -49,17 +49,17 @@ function think() {
   const n = sim.attack, inc = sim.income, slowBuild = rnd() > skill; if (slowBuild) return;
   if (cnt('market')) { const R = ['gold', 'wood', 'stone'] as const, hi = R.reduce((a, b) => (sim.res[a] > sim.res[b] ? a : b)), lo = R.reduce((a, b) => (sim.res[a] < sim.res[b] ? a : b)); if (sim.res[hi] > 420 && sim.res[lo] < 150) sim.trade(hi, lo, 200); }
   for (const s of sim.ruins) if (sim.rebuild(s)) return;
-  const want: [FeatureKind, number][] = [['lumber', 1], ['house', 1], ['quarry', 1], ['mine', 1], ['farm', 1], ['house', 2], ['market', n > 1 ? 1 : 0], ['lumber', 2], ['quarry', n > 2 ? 2 : 1], ['mine', n > 3 ? 2 : 1], ['farm', n > 2 ? 2 : 1], ['house', 2 + Math.floor(n * 0.7)], ['arcanum', n > 1 ? 1 : 0], ['barracks', n > 2 ? 1 : 0], ['smith', n > 4 ? 1 : 0], ['store', n > 4 ? 1 : 0], ['chapel', n > 5 ? 1 : 0], ['arcanum', n > 6 ? 2 : 0], ['garden', n > 5 ? 3 : 0], ['well', 2]];
+  const want: [FeatureKind, number][] = [['lumber', 1], ['house', 1], ['quarry', 1], ['mine', 1], ['farm', 1], ['house', 2], ['market', n > 1 ? 1 : 0], ['lumber', 2], ['quarry', n > 2 ? 2 : 1], ['mine', n > 3 ? 2 : 1], ['farm', n > 2 ? 2 : 1], ['house', 2 + Math.floor(n * 0.7)], ['arcanum', n > 1 ? 1 : 0], ['barracks', n > 2 ? 1 : 0], ['archery', n > 3 ? 1 : 0], ['smith', n > 4 ? 1 : 0], ['store', n > 4 ? 1 : 0], ['chapel', n > 5 ? 1 : 0], ['arcanum', n > 6 ? 2 : 0], ['garden', n > 5 ? 3 : 0], ['well', 2]];
   const p = sim.people;
   // short of one thing while the rest piles up: more hands for that
   if (n > 1 && Math.max(sim.res.gold, sim.res.stone) > 350 && sim.res.wood < 90 && cnt('lumber') < 4) { if (p.used + 3 > p.have) { if (sim.can(BUILDS.house.cost)) put('house'); } else if (sim.can(BUILDS.lumber.cost)) put('lumber'); return; }
   const guard = sim.routes(sim.plan.fronts), weak = guard.sort((a, b) => a.grade - b.grade)[0];
   if (weak && weak.grade < (cnt('lumber') ? 2 : 1)) { if (cnt('lumber') && cnt('quarry')) { if (tower(weak.front)) return; } else if (n === 1 && sim.clock < 60 && tower(weak.front)) return; }
   for (const [k, c] of want) if (cnt(k) < c) { if ((BUILDS[k].people ?? 0) < 0 && p.used - BUILDS[k].people! > p.have) { if (sim.can(BUILDS.house.cost)) put('house'); return; } if (sim.can(BUILDS[k].cost)) { if (put(k)) return; } else if (rnd() < 0.6) break; }
-  if (sim.squadRoom().have > sim.squadRoom().used) { const ks = (['guard', 'knight', 'archer', 'pikeman', 'swordsman'] as SquadKind[]).filter((k) => has.has(`squad:${k}`)); for (const k of ks) { const q = sim.hire(k); if (q) { return; } } }
+  { const ks = (['guard', 'knight', 'archer', 'pikeman', 'swordsman'] as SquadKind[]).filter((k) => has.has(`squad:${k}`)); for (const k of ks) { const q = sim.hire(k); if (q) { return; } } }
   if (n >= 2 && walls()) return;
   if (n >= 3 && sim.keep.level < Math.min(5, 1 + Math.floor(n / 2)) && step2([sim.keep])) return;
-  if (n >= 3 && rnd() < 0.5) { const w = [...sim.structs.values()]; if (step2(w.filter((s) => s.type === 'tower').sort((a, b) => a.level - b.level))) return; if (step2(w.filter((s) => ['quarry', 'mine', 'lumber', 'farm', 'barracks', 'smith', 'arcanum', 'house'].includes(s.kind)).sort((a, b) => a.level - b.level))) return; if (step2(w.filter((s) => s.type === 'wall').sort((a, b) => a.level - b.level))) return; }
+  if (n >= 3 && rnd() < 0.5) { const w = [...sim.structs.values()]; if (step2(w.filter((s) => s.type === 'tower').sort((a, b) => a.level - b.level))) return; if (step2(w.filter((s) => ['quarry', 'mine', 'lumber', 'farm', 'barracks', 'archery', 'smith', 'arcanum', 'house'].includes(s.kind)).sort((a, b) => a.level - b.level))) return; if (step2(w.filter((s) => s.type === 'wall').sort((a, b) => a.level - b.level))) return; }
   if (weak && rnd() < 0.5) tower(sim.plan.fronts[Math.floor(rnd() * sim.plan.fronts.length)]);
   void inc; void WALLS;
 }
@@ -75,4 +75,4 @@ while (!sim.lost && sim.time < limit && !(sim.phase === 'night' && sim.since > 4
 }
 if (sim.lost && loud) console.log(log, 'boss', sim.boss ? `${Math.round(sim.boss.hp)}/${sim.boss.max} at ${Math.hypot(sim.boss.x, sim.boss.z).toFixed(0)}` : '-', 'foes', sim.foes.filter((f) => !f.dead).length);
 if (loud && !sim.won) console.log(sim.foes.filter((f) => !f.dead).slice(0, 5).map((f) => `${f.kind} ${f.x.toFixed(0)},${f.z.toFixed(0)} y${f.y.toFixed(0)} ${f.act} goal ${f.goal?.type}${f.goal?.kind} fly ${f.fly.toFixed(1)} mark ${f.mark?.kind}`).join('\n'));
-console.log(`L${level} skill ${skill}: ${sim.won ? 'WON' : sim.lost ? 'LOST' : 'TIMEOUT'} at attack ${sim.attack}/${LEVELS[level - 1].attacks}, ${(sim.time / 60).toFixed(1)} min played, keep low ${(sim.stats.lowKeep * 100).toFixed(0)}%, lost ${sim.stats.lostWalls}, splendour ${sim.splendour}/${LEVELS[level - 1].splendour}, ${((Date.now() - t0) / 1000).toFixed(1)}s real`);
+console.log(`L${level} skill ${skill}: ${sim.won ? 'WON' : sim.lost ? 'LOST' : 'TIMEOUT'} at attack ${sim.attack}/${levelOf(level).attacks}, ${(sim.time / 60).toFixed(1)} min played, keep low ${(sim.stats.lowKeep * 100).toFixed(0)}%, lost ${sim.stats.lostWalls}, splendour ${sim.splendour}/${levelOf(level).splendour}, ${((Date.now() - t0) / 1000).toFixed(1)}s real`);

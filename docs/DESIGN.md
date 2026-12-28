@@ -10,6 +10,24 @@ The scouts' view is the heart of it. It paints the ground nobody watches, draws 
 
 Some nights are different: blood moon (a third more, double tribute), fog (towers see a fifth less far), storm (lightning strikes). Some days a visitor offers a choice.
 
+## The lesson (castle 0)
+
+Blossom Glen: one road, three nights, and Crumb, Gorm's little brother. A master mason explains one thing at a time (`src/game/lesson.ts`); what to press glows, marks on the ground show where, and drawers appear only once they are explained. The sun waits until each step is done, missing materials are topped up, and the keep cannot fall. It can be skipped, and castle 1 is open to anyone who has played before.
+
+## Soldiers
+
+Trained in a building (`TRAIN` in `src/game/data.ts`):
+
+| Soldiers | Where | What must stand |
+|---|---|---|
+| Swordsmen | Barracks | nothing more |
+| Pikemen | Barracks | Smithy |
+| Bowmen | Archery range, or barracks | Archery range |
+| Knights | Barracks level 2 | Smithy level 2 (won at castle 6) |
+| Royal guard | Barracks level 3 | Smithy level 3 (won at castle 9) |
+
+Barracks hold one squad more than their level, a range one a level. Pull a building down and its squads leave.
+
 ## The ten castles
 
 | | Land | Nights | Who comes last | Won for the next castle | Splendour |

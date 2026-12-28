@@ -47,7 +47,7 @@ export class View {
   private ghostKey = ''; private ghosts: Thing[] = [];
   private lens = new Uint8Array(150 * 150); private lensTex: THREE.DataTexture;
   lensOn = 0; private lensNow = 0;
-  chosen = 0; weak = 0; squad = 0;
+  chosen = 0; weak = 0; squads = new Set<number>();
   hour = 8; private wantHour = 8; hold: number | null = null;
   slowmo = 0;
   sound: (what: string, x: number, z: number, k?: number) => void = () => {};
@@ -271,7 +271,7 @@ export class View {
     const mountStride = mounted ? this.crowd.lib.units[d.mount!].height * scale * (d.mount === 'wolf' ? (sp > 3 ? 3.6 : 1.6) : sp > 4 ? 2.1 : 0.85) : stride; p.cyc += (sp * dt) / Math.max(0.6, mountStride); if (want === 'walk' || want === 'run') t = p.cyc * clips[want].dur;
     if (want !== p.clip) { if (p.clip) { p.prev = p.clip; p.prevT = p.t; p.mix = 1; } p.clip = want; } p.t = t; p.mix = Math.max(0, p.mix - dt / (want === 'die' ? 0.1 : 0.18));
     if (u.dead && !late && (info.fly || d.way === 'fly')) { const g = Math.max(this.stage.land.floor(x, z), 0); if (p.y > g) { p.vy += 16 * dt; p.y = Math.max(g, p.y - p.vy * dt); p.py = p.y; y = p.y; if (p.y === g && p.vy > 6) { this.art.dust(x, g, z, d.boss ? 9 : 2, d.boss ? 30 : 5); if (d.boss) { this.stage.rig.shake(0.8); this.sound('boom', x, z, 2); } p.vy = 0; } } }
-    const slow = d.boss ? 3.6 : 2.6, q: Draw = { x, y, z, yaw, clip: want, t, prev: p.mix > 0 ? p.prev : undefined, prevT: p.prevT, mix: p.mix, scale, pitch: u.pitch || undefined, flash: u.flash, fade: u.dead && u.t > slow ? clamp((u.t - slow) / 2.2, 0.01, 1) : 0, seed: u.seed, state: u.freeze > 0 && !p.late ? 1 : u.burn > 0 && !u.dead ? 2 : this.squad && u.squad?.id === this.squad ? 3 : 0 };
+    const slow = d.boss ? 3.6 : 2.6, q: Draw = { x, y, z, yaw, clip: want, t, prev: p.mix > 0 ? p.prev : undefined, prevT: p.prevT, mix: p.mix, scale, pitch: u.pitch || undefined, flash: u.flash, fade: u.dead && u.t > slow ? clamp((u.t - slow) / 2.2, 0.01, 1) : 0, seed: u.seed, state: u.freeze > 0 && !p.late ? 1 : u.burn > 0 && !u.dead ? 2 : u.squad && this.squads.has(u.squad.id) ? 3 : 0 };
     if (mounted) {
       const m = d.mount!, mi = this.crowd.lib.units[m], mc = this.crowd.lib.rigs[mi.rig].clips, mw = u.dead && !late ? 'die' : sp > (m === 'wolf' ? 3 : 4) ? 'run' : sp > 0.4 ? 'walk' : 'idle', wolf = m === 'wolf', mt = mw === 'die' ? u.t : mw === 'idle' ? t : p.cyc * mc[mw].dur;
       const seat = (wolf ? 1.3 : mi.height * 0.62) * scale, bob = mw === 'run' ? Math.sin(p.cyc * 6.28) * 0.06 * seat : 0; this.crowd.draw(m, { ...q, clip: mw, t: mt, prev: undefined, mix: 0 });
@@ -338,7 +338,7 @@ export class View {
     for (const u of this.sim.men) { if (u.dead) continue; const c = new THREE.Vector3(u.x, u.y + 1.2, u.z), t = c.clone().sub(o).dot(d); if (t > 0 && t < wd && ray.ray.distanceToPoint(c) < 1.5 + t * 0.006) { wd = t; who = u; } }
     for (const s of this.sim.structs.values()) {
       const t = this.things.get(s.id); if (!t) continue; const h = s.ruin ? 3 : t.height * 0.92, y0 = t.spec.y - 0.5, near = Math.hypot(s.x - o.x, s.z - o.z);
-      for (let q = Math.max(0, near - 26); q < Math.min(bd, near + 26 + h * 2); q += 0.5) { const x = o.x + d.x * q, y = o.y + d.y * q, z = o.z + d.z * q; if (y < y0 || y > y0 + h) continue; if (this.sim.gap(s, x, z) < (s.type === 'keep' ? 0 : 0.35)) { best = s; bd = q; break; } }
+      for (let q = Math.max(0, near - 26); q < Math.min(bd, near + 26 + h * 2); q += s.type === 'build' ? 0.3 : 0.5) { const x = o.x + d.x * q, y = o.y + d.y * q, z = o.z + d.z * q; if (y < y0 || y > y0 + h) continue; if (this.sim.gap(s, x, z) < (s.type === 'keep' ? 0.01 : 0.35)) { best = s; bd = q; break; } }
     }
     return { s: best, u: who && wd < bd + 3 ? who : null, at };
   }
