@@ -143,7 +143,7 @@ export const MAPS: Record<string, MapDef> = {
     gates: [gate('south-west', 212), gate('south-east', 146), gate('north', 6), gate('east', 80)],
     height(n, x, z) {
       let h = 5.2 + n.fbm(x / 66, z / 66, 4) * 3.2 + dome(x, z, 0, -8, 56, 4.5);
-      const f = Math.max(spot(x, z, -72, 48, 17), spot(x, z, 62, 42, 17));
+      const f = Math.max(spot(x, z, -72, 48, 33), spot(x, z, 62, 42, 33));
       h = carve(h, ford(x, z), 13, 14, lerp(-3.6, -0.35, f));
       return h + skyline(n, x, z, 90);
     },
@@ -159,7 +159,7 @@ export const MAPS: Record<string, MapDef> = {
   },
   pass: {
     id: 'pass', name: 'The High Pass', line: 'Cliffs on two sides, the road on the other two. And one goat track.', biome: PASS, liquid: 'water', seed: 41,
-    gates: [gate('west', 262), gate('east', 82), gate('north', 24, 120)],
+    gates: [gate('west', 262), gate('east', 82), gate('north', 21, 116)],
     height(n, x, z) {
       const side = Math.abs(z + 6 + n.fbm(x / 60, z / 60, 3) * 22);
       const track = smooth(17, 6, Math.abs(x - 26 - (z + 60) * -0.32 + Math.sin(z / 11) * 4)) * smooth(-30, -48, z) * smooth(-175, -130, z);
@@ -225,7 +225,7 @@ export const MAPS: Record<string, MapDef> = {
     gates: [gate('north', 2), gate('west', 262), gate('east', 98), gate('south-west', 214), gate('south-east', 140)],
     height(n, x, z) {
       let h = 6 + n.fbm(x / 60, z / 60, 4) * 3.4 + dome(x, z, 0, -10, 54, 5.5);
-      const f = Math.max(spot(x, z, -66, -8, 15), spot(x, z, 72, -4, 15), spot(x, z, -36, 56, 14), spot(x, z, 36, 58, 14));
+      const f = Math.max(spot(x, z, -65, -8, 30), spot(x, z, 71, -4, 30), spot(x, z, -36, 57, 28), spot(x, z, 38, 57, 28));
       h = carve(h, Math.min(forkL(x, z), forkR(x, z)), 11, 13, lerp(-3.4, -0.35, f));
       return h + skyline(n, x, z, 170, 150, 500);
     },
