@@ -95,11 +95,11 @@ export function archMaterial(sh: Shared, state: StateTable, moss: number): { mat
       roughnessFactor = clamp(nx.z * 1.05, .06, 1.); metalnessFactor = 0.;
       if (gilt) { metalnessFactor = 1.; roughnessFactor = .24 + nx.z * .22; diffuseColor.rgb = diffuseColor.rgb * 1.25; }
       if (iron) { metalnessFactor = .75; }
-      if (glass) { roughnessFactor = .12; metalnessFactor = 0.; }
+      if (glass) { roughnessFactor = vM.y >= 3. ? .34 : .12; metalnessFactor = 0.; }
       roughnessFactor = mix(roughnessFactor, .28, uWet * .7 * step(0., gN.y + .3)); roughnessFactor = mix(roughnessFactor, .85, snowy);
       metalnessFactor *= 1. - snowy;`,
     normal: /* glsl */ `
-      { vec3 mN = vec3(nx.xy * 2. - 1., 0.); mN.xy *= 1.25 * (1. - snowy * .8); mN.z = sqrt(max(.05, 1. - dot(mN.xy, mN.xy)));
+      { vec3 mN = vec3(nx.xy * 2. - 1., 0.); mN.xy *= 1.25 * (1. - snowy * .8); if (glass && vM.y >= 3.) mN.xy = (vec2(vn(vW.xz * 6. + uTime), vn(vW.zx * 6. - uTime * 1.2)) - .5) * .22; mN.z = sqrt(max(.05, 1. - dot(mN.xy, mN.xy)));
         vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vA), s1 = dFdy(vA);
         vec3 q1p = cross(q1, normal), q0p = cross(normal, q0), T = q1p * s0.x + q0p * s1.x, B = q1p * s0.y + q0p * s1.y;
         float det = max(dot(T, T), dot(B, B)), sc = det == 0. ? 0. : inversesqrt(det);
@@ -121,7 +121,7 @@ export function archMaterial(sh: Shared, state: StateTable, moss: number): { mat
       if (mark > .5) {
         float rim = pow(1. - abs(dot(normalize(vViewPosition), normal)), 1.6), band = .5 + .5 * sin(uTime * 4. - vW.y * 1.4);
         vec3 mc = mark < 1.5 ? vec3(1., .72, .26) : mark < 2.5 ? vec3(.45, 1., .42) : mark < 3.5 ? vec3(1., .16, .08) : vec3(1., .30, .10);
-        totalEmissiveRadiance += mc * (rim * .9 + .10 + (mark > 3.5 ? band * .22 : 0.));
+        totalEmissiveRadiance += mc * (rim * (mark < 1.5 ? .34 : .8) + (mark < 1.5 ? .035 : .10) + (mark > 3.5 ? band * .22 : 0.));
         if (mark > 1.5 && mark < 3.5) { diffuseColor.rgb = mix(diffuseColor.rgb, mc * .35, .35); }
       }
       totalEmissiveRadiance += vec3(1., .85, .7) * vS.w * .8;

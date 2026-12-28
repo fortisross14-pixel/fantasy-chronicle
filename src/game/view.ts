@@ -102,8 +102,9 @@ export class View {
     for (const n of land.nodes) {
       const u = under(land, n.x, n.z, 4), gold = n.kind === 'gold';
       const t = this.art.add({ key: `node:${n.kind}:${Math.round(n.x) % 3}`, x: n.x, y: u.mid - 0.4, z: n.z, ry: n.x, w: 8, d: 8, seed: 3 + (Math.round(Math.abs(n.x)) % 3), lay: (m) => {
-        for (let i = 0; i < 6; i++) { const a = i * 1.05 + m.rnd(), r = i ? 1.6 + m.rnd() * 2 : 0, h = i ? 1 + m.rnd() * 1.6 : 2.8; m.crag(Math.cos(a) * r, -1.6, Math.sin(a) * r, 0.8 + m.rnd() * 0.7, h + 1.6, gold ? { tint: '#b8a184' } : {}); }
-        if (gold) for (let i = 0; i < 12; i++) { const a = m.rnd() * 6.28, r = 0.8 + m.rnd() * 2.2; m.lathe(Math.cos(a) * r, Math.sin(a) * r, [[0, 0.2 + m.rnd()], [0.22, 0.8 + m.rnd() * 0.4], [0, 1.7 + m.rnd() * 0.6]], 5, 'gilt', { flat: true }); }
+        for (let i = 0; i < 6; i++) { const a = i * 1.05 + m.rnd(), r = i ? 1.6 + m.rnd() * 2 : 0, h = i ? 1 + m.rnd() * 1.6 : 2.8; m.crag(Math.cos(a) * r, -1.6, Math.sin(a) * r, 0.8 + m.rnd() * 0.7, h + 1.6, { tint: gold ? '#efdcba' : '#ffffff' }); }
+        if (gold) for (let i = 0; i < 5; i++) { const a = i * 1.26 + m.rnd() * .6, r = 1.7 + m.rnd() * 1.1; m.crystal(Math.cos(a) * r, 0.1, Math.sin(a) * r, 0.2 + m.rnd() * 0.12, 1.5 + m.rnd() * 0.9, '#ffbe4d', 2 + i * 0.04); }
+        if (gold) for (let i = 0; i < 9; i++) { const a = m.rnd() * 6.28, r = 0.8 + m.rnd() * 2.2; m.lathe(Math.cos(a) * r, Math.sin(a) * r, [[0, 0.2 + m.rnd()], [0.22, 0.8 + m.rnd() * 0.4], [0, 1.7 + m.rnd() * 0.6]], 5, 'gilt', { flat: true }); }
       } });
       this.nodes.push({ x: n.x, z: n.z, t });
     }

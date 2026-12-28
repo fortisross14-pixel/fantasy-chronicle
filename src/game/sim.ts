@@ -69,7 +69,7 @@ export class Sim {
     this.nav = new Nav(land);
     this.rnd = mulberry(level * 977 + (save?.attack ?? 0) * 31 + seed);
     this.res = { gold: 0, wood: 0, stone: 0, essence: 0, ...this.def.start };
-    this.clock = this.dayLen = this.def.day + 50;
+    this.clock = this.dayLen = this.def.day + 46 + this.level * 5;
     if (save) this.load(save); else {
       this.keep = this.make('keep', '', 1, 0, 0, this.facing());
       this.keep.built = 1; this.keep.hp = this.keep.max;
@@ -103,6 +103,7 @@ export class Sim {
   /** Some of tonight's attackers never arrive. */
   thin(k: number) { const p = this.plan; for (const q of p.pulses) if (!q.units.includes(p.boss!)) q.units = q.units.filter((_, i) => (i * 7) % 10 < k * 10); p.count = {}; for (const q of p.pulses) for (const u of q.units) if (u !== p.boss) p.count[u] = (p.count[u] ?? 0) + 1; }
   makes(s: Struct): Bag {
+    if (s.type === 'keep') return { gold: 14, wood: 22, stone: 8 }; // enough never to be stuck
     const m = s.type === 'build' ? BUILDS[s.kind as FeatureKind].make : null;
     if (!m || s.ruin || s.built < 1) return {};
     const p = this.people, short = p.used > p.have ? p.have / p.used : 1;
@@ -129,7 +130,7 @@ export class Sim {
   private make(type: StructType, kind: Struct['kind'], level: number, x: number, z: number, ry: number, extra: Partial<Struct> = {}): Struct {
     const s: Struct = { id: this.nextId++, type, kind, level, look: 0, x, z, ry, a: 0, b: 0, post: 0, hp: 1, max: 1, built: 0, ruin: false, fresh: true, paid: {}, cool: 0, aim: ry, stun: 0, burn: 0, kills: 0, yield: 1, ...extra };
     s.max = this.strength(s); s.hp = s.max * 0.15;
-    if (kind === 'lumber') s.yield = clamp(this.treesNear(x, z) / 14, 0.35, 1);
+    if (kind === 'lumber') s.yield = clamp(this.treesNear(x, z) / 13, 0.4, 1);
     this.structs.set(s.id, s); if (type === 'keep') this.keep = s;
     this.stamp(s, true); this.clearTrees(s); this.dirty = true;
     this.events.push({ k: 'add', s });
@@ -158,7 +159,7 @@ export class Sim {
     const [w, d] = this.size(s), c = Math.cos(s.ry), q = Math.sin(s.ry), dx = x - s.x, dz = z - s.z, u = Math.abs(dx * c - dz * q) - w / 2, v = Math.abs(dx * q + dz * c) - d / 2;
     return Math.hypot(Math.max(0, u), Math.max(0, v));
   }
-  private treesNear(x: number, z: number) { let n = 0; for (const t of this.land.trees) if (t.alive && Math.hypot(t.x - x, t.z - z) < 24) n++; return n; }
+  treesNear(x: number, z: number) { let n = 0; for (const t of this.land.trees) if (t.alive && Math.hypot(t.x - x, t.z - z) < 24) n++; return n; }
   private clearTrees(s: Struct) {
     let n = 0;
     for (const t of this.land.trees) if (t.alive && Math.abs(t.x - s.x) < 22 && Math.abs(t.z - s.z) < 22 && this.gap(s, t.x, t.z) < (s.type === 'wall' ? 2.6 : 2)) { t.alive = false; n++; }
@@ -373,7 +374,10 @@ export class Sim {
     if (this.whyNotSquad(kind)) return null;
     const home = [...this.structs.values()].filter((s) => s.kind === 'barracks' && !s.ruin && s.built >= 1).sort((a, b) => this.squads.filter((q) => q.home === a.id).length - this.squads.filter((q) => q.home === b.id).length)[0];
     this.pay(TROOPS[kind].cost);
-    const q: Squad = { id: this.nextId++, kind, x: home.x + Math.sin(home.ry) * 9, z: home.z + Math.cos(home.ry) * 9, wall: 0, men: [], home: home.id, level: 1, ry: home.ry };
+    // a place of their own in front of the barracks: never on top of another squad
+    const c = Math.cos(home.ry), n = Math.sin(home.ry); let px = 0, pz = 0;
+    for (const [u, v] of [[0, 9], [7, 9], [-7, 9], [0, 16], [7, 16], [-7, 16], [14, 9], [-14, 9], [0, 23]]) { px = home.x + u * c + v * n; pz = home.z - u * n + v * c; const cell = this.nav.open(px, pz, 1); if (cell >= 0 && !this.squads.some((o) => Math.hypot(o.x - px, o.z - pz) < 6)) break; }
+    const q: Squad = { id: this.nextId++, kind, x: px, z: pz, wall: 0, men: [], home: home.id, level: 1, ry: home.ry };
     this.squads.push(q); this.fill(false); this.order(q, q.x, q.z); return q;
   }
   disband(q: Squad, refund = true) { if (q.kind === 'hero') return; if (refund) this.gain(times(TROOPS[q.kind].cost, 0.4)); this.squads = this.squads.filter((o) => o !== q); this.men = this.men.filter((m) => m.squad !== q); }
@@ -853,7 +857,7 @@ export class Sim {
     return { v: 1, level: this.level, attack: this.attack, res: { ...this.res }, posts: [...this.posts.values()].map((p) => ({ ...p })), structs: [...this.structs.values()].map(({ cool: _c, aim: _a, stun: _s, burn: _b, ...s }) => ({ ...s, paid: { ...s.paid } })), squads: this.squads.map((q) => ({ kind: q.kind, x: q.x, z: q.z, wall: q.wall, home: q.home })), won: this.won, free: this.free || this.won, clock: Math.max(20, this.clock), stats: { ...this.stats }, seed: this.seed, nextId: this.nextId };
   }
   private load(s: Save) {
-    this.res = { ...s.res }; this.attack = s.attack; this.won = s.won; this.free = s.free; this.clock = s.clock; this.dayLen = Math.max(s.clock, this.def.day + (s.attack === 1 ? 50 : 7)); this.stats = { ...this.stats, ...s.stats }; this.nextId = s.nextId;
+    this.res = { ...s.res }; this.attack = s.attack; this.won = s.won; this.free = s.free; this.clock = s.clock; this.dayLen = Math.max(s.clock, this.def.day + (s.attack === 1 ? 46 + this.level * 5 : 7)); this.stats = { ...this.stats, ...s.stats }; this.nextId = s.nextId;
     for (const p of s.posts) this.posts.set(p.id, { ...p });
     for (const q of s.structs) { const t: Struct = { ...q, paid: { ...q.paid }, cool: 0, aim: q.ry, stun: 0, burn: 0 }; this.structs.set(t.id, t); if (t.type === 'keep') this.keep = t; this.events.push({ k: 'add', s: t }); }
     for (const t of this.structs.values()) { if (!t.ruin) this.stamp(t, true); const b = t.built; t.built = 1; this.clearTrees(t); t.built = b; }

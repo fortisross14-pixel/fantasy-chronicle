@@ -74,6 +74,14 @@ export class Land {
         c++;
       }
     }
+    // a few groves within reach of the keep on every map, so that there is always wood to cut
+    const r2 = mulberry(map.seed * 13 + 1), groves: [number, number][] = [];
+    for (const [lo, hi, count] of [[42, 54, 3], [58, 82, 3]]) for (let c = 0, tries = 0; c < count && tries < 700; tries++) {
+      const a = r2() * Math.PI * 2, d = lerp(lo, hi, r2()), x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (!this.buildable(x, z) || this.y(x, z) < 1 || this.slope(x, z, 4) > 0.3) continue;
+      if (groves.some((q) => Math.hypot(q[0] - x, q[1] - z) < (tries < 400 ? 42 : 30)) || this.nodes.some((q) => Math.hypot(q.x - x, q.z - z) < 13) || map.gates.some((g) => Math.hypot(g.x - x, g.z - z) < 22)) continue;
+      groves.push([x, z]); c++;
+    }
     const kinds = Object.entries(b.trees) as [TreeKind, number][], sum = kinds.reduce((s, k) => s + k[1], 0);
     const cell = 4.6;
     for (let gz = -300; gz < 300; gz += cell) for (let gx = -300; gx < 300; gx += cell) {
@@ -83,7 +91,8 @@ export class Land {
       const wood = noise.fbm(x / 46 + 9, z / 46 - 4, 3) * 0.5 + 0.5;
       const cut = 1 - b.woods - far * 0.22 + smooth(58, 30, d) * 0.4;
       const dens = smooth(cut - 0.05, cut + 0.09, wood) * (0.9 - far * 0.35) + 0.02;
-      if (dice > dens) continue;
+      let grove = 0; if (d < 110) for (const [gx2, gz2] of groves) grove = Math.max(grove, smooth(18, 9, Math.hypot(x - gx2, z - gz2)) * 0.82);
+      if (dice > Math.max(dens, grove)) continue;
       const y = this.y(x, z);
       if (this.liquid && y < 0.7) continue;
       if (this.slope(x, z) > 0.85 || y > 70) continue;

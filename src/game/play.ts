@@ -56,7 +56,7 @@ export class Play {
 
   static async open(canvas: HTMLCanvasElement, store: Store, level: number, mode: 'title' | 'game', audio: Audio, from: Save | null, look: Look, alive: () => boolean): Promise<Play | null> {
     const p = new Play(canvas, store, level, mode, audio, look), tier: Tier = store.book.opts.tier === 'auto' ? guessTier() : store.book.opts.tier;
-    const [stage, lib] = await Promise.all([Stage.create(canvas, MAPS[LEVELS[level - 1].map], TIERS[tier]), loadLibrary()]);
+    const [stage, lib] = await Promise.all([Stage.create(canvas, MAPS[LEVELS[level - 1].map], import.meta.env.DEV && new URLSearchParams(location.search).has('px') ? { ...TIERS[tier], pixel: 0.4, shadow: 512 } : TIERS[tier]), loadLibrary()]);
     if (!alive()) { stage.dispose(); return null; }
     p.stage = stage; p.sim = new Sim(stage.land, level, mode === 'title' ? new Set(LEVELS.flatMap((l) => l.gift).concat(FIRST)) : unlocked(store.book.done), from ?? undefined, from?.seed ?? 1 + Math.floor(Math.random() * 1e6));
     if (mode === 'title' && !from) showcase(p.sim);
@@ -145,7 +145,7 @@ export class Play {
     else if (e.k === 'add' || e.k === 'gone' || e.k === 'change' || e.k === 'fall' || e.k === 'built') { this.planDirty = true; if (e.k === 'gone' && this.sel === e.s) { this.sel = null; } }
     else if (e.k === 'horn' && sim.phase === 'night') { const g = sim.land.map.gates[e.front], w = side(g.x, g.z); this.toast(`More of them: ${w.toLowerCase()}`, 'warn', g.x * 0.55, g.z * 0.55); }
     else if (e.k === 'boss') { const u = e.u; this.cine = { kind: 'boss', t: 0, dur: 5, u, back: { ...this.stage.rig.want } }; this.take(null); this.show(u.def.name, u.def.line, 'boss', 5); }
-    else if (e.k === 'won') { const first = !this.store.book.done[this.level]; this.fresh = first; this.store.book.done[this.level] = Math.max(this.store.book.done[this.level] ?? 0, sim.stars3); this.cine = { kind: 'won', t: 0, dur: 9, back: { ...this.stage.rig.want } }; this.audio.ui('win'); this.view.hold = null; void this.store.save(); }
+    else if (e.k === 'won') { const first = !this.store.book.done[this.level]; this.fresh = first; this.store.book.done[this.level] = Math.max(this.store.book.done[this.level] ?? 0, sim.stars3); this.cine = { kind: 'won', t: 0, dur: 9, back: { ...this.stage.rig.want } }; this.audio.ui('win'); this.view.hold = 7.1; void this.store.save(); }
     else if (e.k === 'lost') { this.cine = { kind: 'lost', t: 0, dur: 5.5, back: { ...this.stage.rig.want } }; this.audio.ui('lose'); this.take(null); }
     else if (e.k === 'phase') {
       this.planDirty = true;
@@ -204,8 +204,12 @@ export class Play {
     if (c.t > c.dur) this.cut();
   }
   /** End the scene now. */
-  cut() { const c = this.cine; if (!c) return; this.cine = null; this.stage.rig.lift = 3; if (c.kind === 'boss') Object.assign(this.stage.rig.want, c.back); else { this.over = c.kind; if (c.kind === 'won') { void this.portrait(); } } this.poke(); }
-  goOn() { this.over = null; this.toast('The castle is yours. Call an attack with the horn whenever you like.', 'good'); this.poke(); }
+  cut() { const c = this.cine; if (!c) return; this.cine = null; this.stage.rig.lift = 3; if (c.kind === 'boss') Object.assign(this.stage.rig.want, c.back); else { this.over = c.kind; if (c.kind === 'won') { this.view.hold = 7.1; }
+    if (c.kind === 'won') { void this.portrait(); } } this.poke(); }
+  goOn() {
+    // let the night run out, so that the castle is not thrown back into the dark
+    for (let i = 0; i < 400 && this.sim.phase !== 'day'; i++) this.sim.step(1 / 30);
+    this.view.hold = null; this.over = null; this.toast('The castle is yours. Call an attack with the horn whenever you like.', 'good'); this.poke(); }
 
   // ------------------------------------------------------------ camera
   private move(dt: number) {
@@ -263,9 +267,10 @@ export class Play {
     if (!this.photo && !this.cine && !this.over && !this.menu) {
       const night = sim.phase === 'night'; let bars = 0;
       for (const s of sim.structs.values()) { const f = s.hp / s.max; if (s.ruin ? !night && this.sel !== s : f > 0.985 || (!night && this.sel !== s && s.built >= 1 && f > 0.5) || s.built < 1) { if (!s.ruin) continue; } if (bars++ > 34) break; const t = this.view.things.get(s.id); if (s.ruin) { if (night) continue; tag(`r${s.id}`, 'tag tag-ruin', s.x, t ? t.spec.y + 3 : 5, s.z, () => {}, (e) => { e.title = 'Rebuild'; e.setAttribute('aria-label', 'Rebuild this'); e.onclick = () => { this.choose(s); this.mend(s); }; }); continue; } tag(`h${s.id}`, `tag tag-bar${f < 0.35 ? ' low' : ''}`, s.x, t ? t.spec.y + Math.min(t.height, 15) + 1 : 8, s.z, (e) => { e.style.setProperty('--f', f.toFixed(3)); }); }
+      let hurt = 0; for (const f of sim.foes) { if (f.dead || f === sim.boss || f.hp >= f.max * 0.995 || hurt++ > 40) continue; tag(`f${f.id}`, 'tag tag-foe', f.x, f.y + f.def.size * 1.9 + 1.7, f.z, (e) => { e.style.setProperty('--f', (f.hp / f.max).toFixed(2)); }); }
       for (const q of sim.squads) { const live = q.men.filter((m) => !m.dead); let x = q.x, z = q.z, y = stage.land.floor(q.x, q.z); if (live.length) { x = live.reduce((a, m) => a + m.x, 0) / live.length; z = live.reduce((a, m) => a + m.z, 0) / live.length; y = live.reduce((a, m) => a + m.y, 0) / live.length; } const hp = live.reduce((a, m) => a + m.hp, 0) / (TROOPS[q.kind].count * (live[0]?.max ?? 1)); tag(`q${q.id}`, `tag tag-flag${this.squad === q ? ' on' : ''}${live.length ? '' : ' gone'}`, x, y + (q.kind === 'knight' ? 5 : 3.7), z, (e) => { e.style.setProperty('--f', clamp(hp).toFixed(2)); }, (e) => { e.setAttribute('aria-label', TROOPS[q.kind].name); e.innerHTML = `<img alt="" src="${import.meta.env.BASE_URL}art/unit/${q.kind}.webp"><i></i>`; e.onclick = () => { this.touch = this.touch || matchMedia('(pointer: coarse)').matches; this.choose(null, this.squad === q ? null : q); }; }); }
       if (this.scout && sim.phase === 'day') for (const r of this.routes) { const p = r.pts.find(([x, z]) => Math.hypot(x, z) < 72) ?? r.pts[0]; if (p) tag(`w${r.front}`, `tag tag-road g${r.grade}`, p[0], stage.land.floor(p[0], p[1]) + 4, p[1], (e) => { const t = `${side(sim.land.map.gates[r.front].x, sim.land.map.gates[r.front].z)}: ${GRADE[r.grade]}`; if (e.textContent !== t) e.textContent = t; }); }
-      const g = this.ghost, t = this.tool; if (g && t && t.t !== 'power') { const c = this.cost(), txt = g.why ?? (c && (t.t !== 'wall' || this.from) ? Object.entries(c).map(([k, v]) => `<b class="r-${k}">${v}</b>`).join('') : ''); if (txt) tag('ghost', `tag tag-ghost${g.why ? ' bad' : ''}`, g.x, stage.land.floor(g.x, g.z) + (t.t === 'wall' ? 11 : t.t === 'build' ? 9 : 14), g.z, (e) => { if (e.dataset.t !== txt) { e.dataset.t = txt; e.innerHTML = txt; } }); }
+      const g = this.ghost, t = this.tool; if (g && t && t.t !== 'power') { const c = this.cost(), txt = g.why ?? (c && (t.t !== 'wall' || (this.from && Object.values(c).some((v) => v! > 4))) ? Object.entries(c).map(([k, v]) => `<b class="r-${k}">${v}</b>`).join('') : ''); if (txt) tag('ghost', `tag tag-ghost${g.why ? ' bad' : ''}`, g.x, stage.land.floor(g.x, g.z) + (t.t === 'wall' ? 11 : t.t === 'build' ? 9 : 14), g.z, (e) => { if (e.dataset.t !== txt) { e.dataset.t = txt; e.innerHTML = txt; } }); }
     }
     for (const [id, e] of this.tags) if (!seen.has(id)) { e.remove(); this.tags.delete(id); } void this.v3;
   }
