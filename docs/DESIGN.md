@@ -14,6 +14,16 @@ Some nights are different: blood moon (a third more, double tribute), fog (tower
 
 Blossom Glen: one road, three nights, and Crumb, Gorm's little brother. A master mason explains one thing at a time (`src/game/lesson.ts`); what to press glows, marks on the ground show where, and drawers appear only once they are explained. The sun waits until each step is done, missing materials are topped up, and the keep cannot fall. It can be skipped, and castle 1 is open to anyone who has played before.
 
+## The main building
+
+The keep is a core with nine places: four sides for halls, four corners for towers, and the top. Raising the keep adds a floor to the core (five at most) and opens more places: 2, 4, 6, 8, 8. No part can have more floors than the keep; halls stop at three, towers at five.
+
+- Halls: great hall (homes), storehall (stores), guard hall (soldiers), chapel (essence), treasury (gold), library (towers), royal rooms (splendour).
+- Towers: round (archers who shoot), strong (keep strength), bell (workshops), wizard (powers return sooner), lantern (splendour).
+- Tops: steep roofs, battlements, great spire, golden dome.
+
+Every floor counts, and every part adds splendour. Prices and effects are `PARTS` in `src/game/data.ts`, shapes are in `src/castle/keep.ts`, places and sizes in `src/castle/parts.ts`. A castle saved before the keep came in parts is given the finished keep of its level (`FULL`), so it never looks poorer than it was.
+
 ## Soldiers
 
 Trained in a building (`TRAIN` in `src/game/data.ts`):

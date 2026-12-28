@@ -1,3 +1,4 @@
+import type { CrownKind, PartKind, TurretKind, WingKind } from '../castle/parts';
 import type { FeatureKind } from '../castle/plan';
 import type { TowerKind } from '../castle/towers';
 
@@ -38,10 +39,42 @@ export const WALLS: Record<1 | 2 | 3, { name: string; hp: number; per: Bag; up: 
 export interface KeepLevel { hp: number; cost: Bag; people: number; store: number }
 export const KEEPS: KeepLevel[] = [
   { hp: 1500, cost: {}, people: 10, store: 900 },
-  { hp: 2600, cost: { wood: 260, stone: 220, gold: 180 }, people: 16, store: 1500 },
-  { hp: 4200, cost: { wood: 380, stone: 560, gold: 420 }, people: 24, store: 2400 },
-  { hp: 6400, cost: { wood: 520, stone: 1050, gold: 900, essence: 60 }, people: 34, store: 3600 },
-  { hp: 9500, cost: { wood: 800, stone: 2000, gold: 1900, essence: 180 }, people: 46, store: 5600 },
+  { hp: 2600, cost: { wood: 200, stone: 180, gold: 140 }, people: 16, store: 1500 },
+  { hp: 4200, cost: { wood: 280, stone: 440, gold: 320 }, people: 24, store: 2400 },
+  { hp: 6400, cost: { wood: 380, stone: 800, gold: 680, essence: 50 }, people: 34, store: 3600 },
+  { hp: 9500, cost: { wood: 600, stone: 1500, gold: 1400, essence: 140 }, people: 46, store: 5600 },
+];
+
+/** The parts of the main building. `each` is what one floor gives. */
+export interface PartDef { name: string; line: string; cost: Bag; /** keep level needed */ from: number; each: number; splendour: number; gain: (n: number) => string }
+export const PARTS: Record<PartKind, PartDef> = {
+  great: { name: 'Great hall', line: 'Long tables, warm beds.', cost: { wood: 110, stone: 90, gold: 40 }, from: 1, each: 5, splendour: 6, gain: (n) => `Homes for ${n} more` },
+  store: { name: 'Storehall', line: 'Timber lofts over a stone cellar.', cost: { wood: 100, stone: 50 }, from: 1, each: 450, splendour: 3, gain: (n) => `Room for ${n} more of everything` },
+  guard: { name: 'Guard hall', line: 'Thick walls, sharp swords.', cost: { wood: 60, stone: 130, gold: 80 }, from: 1, each: 8, splendour: 4, gain: (n) => `Soldiers hit ${n}% harder` },
+  chapel: { name: 'Chapel', line: 'Light through a rose of glass.', cost: { wood: 60, stone: 130, gold: 90 }, from: 2, each: 5, splendour: 11, gain: (n) => `${n} essence a minute` },
+  treasury: { name: 'Treasury', line: 'A golden dome over a heavy door.', cost: { wood: 40, stone: 170, gold: 120 }, from: 2, each: 13, splendour: 8, gain: (n) => `${n} gold a minute` },
+  library: { name: 'Library', line: 'Old books on how arrows fly.', cost: { wood: 110, stone: 140, gold: 130 }, from: 3, each: 4, splendour: 9, gain: (n) => `Towers hit ${n}% harder` },
+  royal: { name: 'Royal rooms', line: 'Marble arches and bay windows.', cost: { wood: 90, stone: 180, gold: 200 }, from: 3, each: 0, splendour: 24, gain: () => '' },
+  round: { name: 'Round tower', line: 'Archers under a pointed roof.', cost: { wood: 60, stone: 90, gold: 40 }, from: 1, each: 1, splendour: 5, gain: (n) => `${n} ${n === 1 ? 'archer shoots' : 'archers shoot'} from it` },
+  square: { name: 'Strong tower', line: 'The last place to fall.', cost: { wood: 30, stone: 140 }, from: 1, each: 450, splendour: 4, gain: (n) => `${n} more strength` },
+  bell: { name: 'Bell tower', line: 'It calls everyone to work.', cost: { wood: 80, stone: 110, gold: 80 }, from: 2, each: 4, splendour: 8, gain: (n) => `Workshops bring ${n}% more` },
+  wizard: { name: 'Wizard spire', line: 'Something hums at the top.', cost: { stone: 130, gold: 110, essence: 15 }, from: 2, each: 7, splendour: 9, gain: (n) => `Powers return ${n}% sooner` },
+  lantern: { name: 'Lantern tower', line: 'Its fire is seen for miles.', cost: { wood: 40, stone: 130, gold: 130 }, from: 2, each: 0, splendour: 17, gain: () => '' },
+  roof: { name: 'Steep roofs', line: 'As every keep begins.', cost: {}, from: 1, each: 0, splendour: 0, gain: () => 'Costs nothing' },
+  battle: { name: 'Battlements', line: 'Teeth, turrets and a watch fire.', cost: { wood: 40, stone: 130 }, from: 1, each: 500, splendour: 6, gain: (n) => `${n} more strength` },
+  spire: { name: 'Great spire', line: 'You will see it from every road.', cost: { wood: 160, stone: 320, gold: 260 }, from: 3, each: 0, splendour: 38, gain: () => '' },
+  dome: { name: 'Golden dome', line: 'Marble columns under gilded copper.', cost: { stone: 480, gold: 620 }, from: 4, each: 0, splendour: 58, gain: () => '' },
+};
+export const WINGS: WingKind[] = ['great', 'store', 'guard', 'chapel', 'treasury', 'library', 'royal'], TURRETS: TurretKind[] = ['round', 'square', 'bell', 'wizard', 'lantern'], CROWNS: CrownKind[] = ['roof', 'battle', 'spire', 'dome'];
+/** How many halls and corner towers a keep of each level can carry. */
+export const ROOM = [2, 4, 6, 8, 8];
+/** A finished look for each level: for show castles, and for castles built before the keep came in parts. */
+export const FULL: [slot: number, kind: PartKind, floors: number][][] = [
+  [[8, 'roof', 1]],
+  [[8, 'roof', 1], [0, 'great', 1], [1, 'store', 1], [7, 'round', 1]],
+  [[8, 'roof', 1], [0, 'great', 1], [1, 'chapel', 2], [7, 'round', 3], [5, 'square', 1], [3, 'store', 1]],
+  [[8, 'spire', 1], [0, 'great', 2], [1, 'chapel', 2], [3, 'royal', 2], [7, 'round', 3], [4, 'round', 2], [5, 'wizard', 4], [6, 'bell', 3]],
+  [[8, 'spire', 1], [0, 'royal', 3], [1, 'chapel', 3], [2, 'library', 2], [3, 'great', 3], [4, 'lantern', 3], [5, 'wizard', 5], [6, 'bell', 4], [7, 'round', 4]],
 ];
 
 export type Group = 'defend' | 'work' | 'town' | 'beauty';
@@ -133,7 +166,7 @@ export const FOES: Record<FoeKind, FoeDef> = {
   boss_ogre: foe({ name: 'Gorm the Belly', line: 'The ogre who ate the last castle here.', hp: 5200, dmg: 90, speed: 2.0, worth: 0, gold: 300, armour: 4, siege: 2.4, clip: 'smash', every: 2.4, reach: 4.4, size: 2.2, cleave: 5, boss: true }),
   boss_troll: foe({ name: 'Old Mother Weed', line: 'The river troll. Her wounds close while you watch; fire stops that.', hp: 8200, dmg: 105, speed: 2.1, worth: 0, gold: 400, armour: 4, siege: 2.4, clip: 'smash', every: 2.3, reach: 4.8, size: 2.3, cleave: 5, boss: true, resist: { fire: 1.7 } }),
   boss_rider: foe({ name: 'The Black Rider', line: 'He rides the whole wall first, looking for the gap.', hp: 9000, dmg: 120, speed: 5.4, worth: 0, gold: 500, armour: 12, siege: 1.8, clip: 'ridehit', every: 1.3, reach: 5, size: 2, cleave: 4, boss: true, model: 'dark_rider', mount: 'warhorse', scale: 1.75 }),
-  boss_golem: foe({ name: 'The Quarry King', line: 'A hill that got up. Throws pieces of itself at towers.', hp: 15500, dmg: 190, speed: 1.7, worth: 0, gold: 600, armour: 22, siege: 2.6, clip: 'smash', every: 2.8, reach: 5.4, size: 2.8, cleave: 6, boss: true, resist: { pierce: 0.6, magic: 1.3 } }),
+  boss_golem: foe({ name: 'The Quarry King', line: 'A hill that got up. Throws pieces of itself at towers.', hp: 10000, dmg: 190, speed: 1.7, worth: 0, gold: 600, armour: 16, siege: 2.6, clip: 'smash', every: 2.8, reach: 5.4, size: 2.8, cleave: 6, boss: true, resist: { pierce: 0.6, magic: 1.3 } }),
   boss_jarl: foe({ name: 'Hrim, Jarl of Ice', line: 'His breath stops towers mid-shot.', hp: 18500, dmg: 190, speed: 2.2, worth: 0, gold: 700, armour: 14, siege: 2.4, clip: 'smash', every: 2.3, reach: 5.2, size: 2.4, cleave: 6, boss: true, resist: { frost: 0, fire: 1.6 } }),
   boss_wyvern: foe({ name: 'Stormwing', line: 'Circles out of reach, then lightning.', hp: 17000, dmg: 150, speed: 9, worth: 0, gold: 800, armour: 8, siege: 2, way: 'fly', clip: 'breath', every: 2.0, reach: 7, size: 4, cleave: 6, boss: true }),
   boss_hydra: foe({ name: 'The Threefold', line: 'Three heads, three opinions, one appetite.', hp: 30000, dmg: 150, speed: 1.9, worth: 0, gold: 900, armour: 12, siege: 2.6, clip: 'hit', every: 1.7, reach: 7, size: 3.6, cleave: 7, boss: true, resist: { fire: 1.4 } }),

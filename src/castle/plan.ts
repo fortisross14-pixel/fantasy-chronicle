@@ -1,6 +1,7 @@
 import type { Land } from '../world/land';
 import type { Spec } from './art';
-import { keep } from './keep';
+import { core, corner, crown, wing } from './keep';
+import { BASE, FLOOR, HALL, slotAt, slotType, type CrownKind, type PartKind, type TurretKind, type WingKind } from './parts';
 import * as T from './town';
 import { tower, type TowerKind } from './towers';
 import type { Mason } from './mason';
@@ -37,7 +38,15 @@ export function towerSpec(land: Land, kind: TowerKind, level: number, x: number,
 }
 export function keepSpec(land: Land, level: number, x: number, z: number, ry: number): Spec {
   const u = under(land, x, z, 10);
-  return { key: `keep:${level}:${u.deep}`, x, y: u.mid, z, ry, w: 18, d: 18, seed: 5, glow: 22, lay: (m) => keep(m, level, u.deep) };
+  return { key: `keep:${level}:${u.deep}`, x, y: u.mid, z, ry, w: 11, d: 11, seed: 5, glow: 16, lay: (m) => core(m, level, u.deep) };
+}
+/** A hall, corner tower or crown of the keep that stands at x, z. */
+export function partSpec(land: Land, level: number, p: { slot: number; kind: PartKind; floors: number }, x: number, z: number, ry: number): Spec {
+  const u = under(land, x, z, 10), q = slotAt(p.slot), c = Math.cos(ry), s = Math.sin(ry), base = BASE[level - 1], type = slotType(p.slot);
+  const spec = { x: x + q.x * c + q.z * s, z: z - q.x * s + q.z * c, ry: ry + q.ry, seed: 7 + p.slot, glow: 9 };
+  if (type === 'crown') return { ...spec, key: `crown:${p.kind}:${level}`, y: u.mid + base + level * FLOOR, w: 9, d: 9, lay: (m) => crown(m, p.kind as CrownKind, level) };
+  if (type === 'wing') return { ...spec, key: `wing:${p.kind}:${p.floors}:${base}:${p.slot === 0}`, y: u.mid, w: HALL.w, d: HALL.d, lay: (m) => wing(m, p.kind as WingKind, p.floors, base, p.slot === 0) };
+  return { ...spec, key: `corner:${p.kind}:${p.floors}:${base}`, y: u.mid, w: 5.2, d: 5.2, lay: (m) => corner(m, p.kind as TurretKind, p.floors, base) };
 }
 
 /** Everything that is neither wall, tower, gate nor keep: size on the ground, levels, looks. */

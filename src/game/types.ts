@@ -15,6 +15,7 @@ export interface Struct {
   /** built this day: full price back */ fresh: boolean; paid: import('./data').Bag;
   cool: number; aim: number; stun: number; burn: number; kills: number;
   /** output share for woodcutters among trees */ yield: number;
+  /** the keep only: its halls, corner towers and crown */ parts?: import('../castle/parts').Part[];
 }
 export type Act = 'idle' | 'walk' | 'run' | 'attack' | 'roar' | 'stomp' | 'cast' | 'die' | 'cheer';
 export interface Unit {
@@ -44,7 +45,7 @@ export type Ev =
   | { k: 'bolt'; pts: [number, number, number][] }
   | { k: 'pulse'; what: 'frost' | 'stomp' | 'roar' | 'heal' | 'raise' | 'masons'; x: number; y: number; z: number; r: number }
   | { k: 'flame'; x: number; y: number; z: number; tx: number; ty: number; tz: number; w: number; blue?: boolean }
-  | { k: 'die'; u: Unit } | { k: 'struck'; s: Struct; x: number; z: number; big: number } | { k: 'fall'; s: Struct } | { k: 'built'; s: Struct } | { k: 'add'; s: Struct } | { k: 'gone'; s: Struct } | { k: 'change'; s: Struct } | { k: 'posts' } | { k: 'trees' }
+  | { k: 'die'; u: Unit } | { k: 'struck'; s: Struct; x: number; z: number; big: number } | { k: 'fall'; s: Struct } | { k: 'built'; s: Struct } | { k: 'add'; s: Struct } | { k: 'gone'; s: Struct } | { k: 'change'; s: Struct } | { k: 'part'; slot: number; done?: boolean } | { k: 'posts' } | { k: 'trees' }
   | { k: 'coin'; x: number; y: number; z: number; n: number }
   | { k: 'phase'; phase: Phase } | { k: 'horn'; front: number } | { k: 'boss'; u: Unit } | { k: 'bossdown'; u: Unit } | { k: 'won' } | { k: 'lost' }
   | { k: 'say'; text: string; tone: 'warn' | 'good' | 'info'; x?: number; z?: number; id?: string }

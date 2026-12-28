@@ -1,7 +1,7 @@
 // Checks the rules without a screen: npm test
-import { BUILDS, FIRST, LEVELS, levelOf, TOWERS, TROOPS, POWERS, type Unlock } from '../src/game/data';
+import { BUILDS, FIRST, FULL, PARTS, LEVELS, levelOf, TOWERS, TROOPS, POWERS, type Unlock } from '../src/game/data';
 import type { FeatureKind } from '../src/castle/plan';
-import { Sim } from '../src/game/sim';
+import { Sim, type Save } from '../src/game/sim';
 import { showcase } from '../src/game/showcase';
 import { Land } from '../src/world/land';
 import { MAPS } from '../src/world/maps';
@@ -43,6 +43,19 @@ for (let lv = 0; lv <= LEVELS.length; lv++) {
   const r = put('archery'); ok('a range trains bowmen and nobody else', !!s.whyNotSquad('swordsman', r) && !!s.hire('archer', r) && !s.hire('archer', r));
   b.level = 2; ok('with a range the barracks train bowmen too', s.hire('archer', b)?.home === b.id); b.level = 3; f.level = 2; ok('a better smithy adds knights', !s.whyNotSquad('knight', b) && !!s.whyNotSquad('guard', b)); f.level = 3; ok('the best smithy adds the royal guard', !!s.hire('guard', b));
   const n = s.squads.length; s.sell(r); ok('pull a range down and its bowmen leave', s.squads.length === n - 1 && /archery range/.test(s.whyNotSquad('archer', b) ?? ''));
+}
+{ // the main building, part by part
+  const mk = (save?: Save) => new Sim(new Land(MAPS.vale), 1, all, save, 1), s = mk(); s.res = { gold: 9e4, wood: 9e4, stone: 9e4, essence: 9e4 }; const run = (n: number) => { s.clock = 1e4; for (let i = 0; i < n * 30; i++) s.step(1 / 30); s.res = { gold: 5000, wood: 5000, stone: 5000, essence: 500 }; };
+  s.res = { gold: 800, wood: 800, stone: 800, essence: 0 };
+  ok('halls go on sides, towers on corners', !s.addPart(0, 'round') && !s.addPart(4, 'great') && !s.addPart(0, 'spire')); ok('a chapel needs a bigger keep', /level 2/.test(s.whyNotPart(0, 'chapel') ?? ''));
+  const people = s.people.have, hall = s.addPart(0, 'great')!, tw = s.addPart(7, 'square')!; ok('a new hall is empty until it stands', s.people.have === people); ok('a small keep carries two', /Raise the keep/.test(s.whyNotPart(1, 'store') ?? '')); const hp = s.keep.max; run(20);
+  ok('a great hall gives homes', s.people.have === people + PARTS.great.each && hall.built === 1); ok('a strong tower gives strength', s.keep.max === hp + PARTS.square.each && Math.abs(s.keep.hp - s.keep.max) < 1); ok('no part is taller than the keep', /level 2/.test(s.nextFloor(hall)?.why ?? ''));
+  ok('the keep can be raised', s.upgrade(s.keep)); run(60); ok('then the hall gets a second floor', s.raisePart(hall) && s.people.have === people + PARTS.great.each + 6); run(30); ok('which has room as well', s.people.have === people + PARTS.great.each * 2 + 6);
+  ok('a chapel makes essence', !!s.addPart(1, 'chapel')); run(20); ok('  once it stands', s.income.essence === PARTS.chapel.each); ok('battlements replace the roof', !!s.addPart(8, 'battle') && s.parts.filter((p) => p.slot === 8).length === 1 && !s.addPart(8, 'battle')); run(20);
+  const a = JSON.parse(JSON.stringify(s.save())) as Save, t = mk(a); ok('the parts are saved', JSON.stringify(t.parts) === JSON.stringify(s.parts) && t.keep.max === s.keep.max);
+  s.res.gold = 0; s.dropPart(tw); ok('pulled down, the place is free again', !s.partAt(7) && s.keep.max === t.keep.max - PARTS.square.each);
+  for (const q of a.structs) if (q.type === 'keep') { delete q.parts; q.level = 4; } const old = mk(a); ok('castles from before get a finished keep', old.parts.length === FULL[3].length && old.keep.hp <= old.keep.max);
+  s.keep.parts = [{ slot: 7, kind: 'round', floors: 2, built: 1, fresh: false, paid: {} }]; s.attack = 1; s.clock = 0.01; let shots = 0; for (let i = 0; i < 6000 && !s.lost; i++) { s.step(1 / 30); shots += s.shots.filter((q) => q.kind === 'arrow' && !q.foe).length; } ok('round towers shoot at night', shots > 0);
 }
 { // a gate in a new wall, a ruin, and rebuilding it
   const land = new Land(MAPS.vale), s = new Sim(land, 1, all, undefined, 1); s.res = { gold: 5000, wood: 5000, stone: 5000, essence: 500 };

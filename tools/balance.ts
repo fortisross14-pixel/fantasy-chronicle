@@ -1,4 +1,5 @@
 // A robot player: plays a level from first stone to boss and reports. Usage: npm run balance -- <level> [skill 0..1] [verbose]
+import type { PartKind } from '../src/castle/parts';
 import { BUILDS, FIRST, LEVELS, levelOf, TOWERS, WALLS, type Unlock, type SquadKind, type PowerKind } from '../src/game/data';
 import type { FeatureKind } from '../src/castle/plan';
 import type { TowerKind } from '../src/castle/towers';
@@ -59,7 +60,14 @@ function think() {
   { const ks = (['guard', 'knight', 'archer', 'pikeman', 'swordsman'] as SquadKind[]).filter((k) => has.has(`squad:${k}`)); for (const k of ks) { const q = sim.hire(k); if (q) { return; } } }
   if (n >= 2 && walls()) return;
   if (n >= 3 && sim.keep.level < Math.min(5, 1 + Math.floor(n / 2)) && step2([sim.keep])) return;
+  // halls and towers on the keep, the useful ones first
+  if (n >= 2 && !process.env.NOPARTS) {
+    const like: [number, PartKind][] = [[7, 'round'], [0, 'guard'], [4, 'round'], [1, 'treasury'], [5, 'square'], [2, 'library'], [6, 'bell'], [3, 'great']];
+    for (const [i, k] of like) { const p = sim.partAt(i); if (!p && !sim.whyNotPart(i, k)) { sim.addPart(i, k); return; } if (p && rnd() < 0.3 && sim.raisePart(p)) return; }
+  }
   if (n >= 3 && rnd() < 0.5) { const w = [...sim.structs.values()]; if (step2(w.filter((s) => s.type === 'tower').sort((a, b) => a.level - b.level))) return; if (step2(w.filter((s) => ['quarry', 'mine', 'lumber', 'farm', 'barracks', 'archery', 'smith', 'arcanum', 'house'].includes(s.kind)).sort((a, b) => a.level - b.level))) return; if (step2(w.filter((s) => s.type === 'wall').sort((a, b) => a.level - b.level))) return; }
+  // stores full: more towers where the big one will come
+  if (weak && Math.min(sim.res.gold, sim.res.stone, sim.res.wood) > 1500 && cnt('archer') + cnt('ballista') + cnt('mangonel') < 26 && tower(sim.plan.fronts[0])) return;
   if (weak && rnd() < 0.5) tower(sim.plan.fronts[Math.floor(rnd() * sim.plan.fronts.length)]);
   void inc; void WALLS;
 }

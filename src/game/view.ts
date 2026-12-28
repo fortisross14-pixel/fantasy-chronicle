@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { CastleArt, type Mark, type Spec, type Thing } from '../castle/art';
 import type { Style } from '../castle/mason';
-import { featureSpec, gateSpec, keepSpec, postSpec, towerSpec, under, wallSpec, type FeatureKind } from '../castle/plan';
+import { partHeight, slotAt, slotOf, slotType, TOP, type Part, type PartKind } from '../castle/parts';
+import { featureSpec, gateSpec, keepSpec, partSpec, postSpec, towerSpec, under, wallSpec, type FeatureKind } from '../castle/plan';
 import type { TowerKind } from '../castle/towers';
 import { Crowd, type Draw, type Library } from '../units/crowd';
 import { F } from '../world/fx';
@@ -78,7 +79,23 @@ export class View {
     if (s.type === 'tower') return towerSpec(l, s.kind as TowerKind, s.level, s.x, s.z, s.ry);
     return featureSpec(l, s.kind as FeatureKind, s.level, s.x, s.z, s.ry, s.look);
   }
+  /** The halls, towers and crown of the keep, each a thing of its own. */
+  readonly parts = new Map<number, Thing>();
+  /** the part of the chosen keep that is looked at, or null for all of it */
+  part: number | null = null;
+  private partGhost: { key: string; t: Thing | null; slot: number } = { key: '', t: null, slot: -1 };
+  private layPart(slot: number) {
+    const old = this.parts.get(slot); if (old) { this.art.remove(old); this.parts.delete(slot); }
+    const k = this.sim.keep, p = this.sim.partAt(slot); if (!p) return; const t = this.art.add(partSpec(this.stage.land, k.level, p, k.x, k.z, k.ry)); this.parts.set(slot, t);
+    this.art.set(t, { built: k.ruin ? 0.24 : Math.max(0.02, p.built), damage: k.ruin ? 1 : 0, ruin: k.ruin });
+  }
+  /** Shows a part before it is paid for. */
+  tryPart(slot: number, kind: PartKind | null, floors = 1) {
+    const g = this.partGhost, key = kind ? `${slot}${kind}${floors}` : ''; if (key === g.key) return; if (g.t) this.art.remove(g.t); g.t = null; g.key = key; const was = this.parts.get(g.slot); if (was) was.group.visible = true; g.slot = slot; if (!kind) return;
+    const k = this.sim.keep; g.t = this.art.add(partSpec(this.stage.land, k.level, { slot, kind, floors }, k.x, k.z, k.ry)); g.t.flames = []; g.t.smokes = []; this.art.set(g.t, { mark: 2 }); const now = this.parts.get(slot); if (now) now.group.visible = false;
+  }
   private raise(s: Struct) {
+    if (s.type === 'keep') { this.tryPart(0, null); for (let i = 0; i <= TOP; i++) this.layPart(i); }
     this.lower(s.id, false); const t = this.art.add(this.spec(s)); this.things.set(s.id, t);
     this.art.set(t, { built: s.ruin ? 0.24 : s.built, damage: s.ruin ? 1 : 0, ruin: s.ruin });
     if (s.kind === 'quarry' || s.kind === 'mine') for (const n of this.nodes) if (Math.hypot(n.x - s.x, n.z - s.z) < 3) n.t.group.visible = false;
@@ -178,6 +195,11 @@ export class View {
       case 'change': if (!sim.structs.has(e.s.id)) break; this.raise(e.s); this.postsDirty = true; this.sound('place', e.s.x, e.s.z); break;
       case 'gone': this.lower(e.s.id, !e.s.ruin && e.s.built >= 1); this.postsDirty = true; this.repaint = 0.4; if (e.s.kind === 'quarry' || e.s.kind === 'mine') for (const n of this.nodes) if (Math.hypot(n.x - e.s.x, n.z - e.s.z) < 3) n.t.group.visible = true; break;
       case 'posts': this.postsDirty = true; break;
+      case 'part': {
+        const k = sim.keep, p = sim.partAt(e.slot), old = this.parts.get(e.slot); this.tryPart(0, null);
+        if (e.done && old) { art.dust(old.spec.x, old.spec.y + 1, old.spec.z, 6, 10); sparks.motes(old.spec.x, old.spec.y + old.height * 0.6, old.spec.z, 4, 34, [3.2, 2.2, 0.9]); sparks.ring(old.spec.x, stage.land.y(k.x, k.z), old.spec.z, 8, [1.6, 1.1, 0.4], 0.7); art.set(old, { hit: 0.6 }); this.sound('lovely', old.spec.x, old.spec.z, 1.4); break; }
+        if (!p && old) { art.dust(old.spec.x, old.spec.y + 2, old.spec.z, 6, 16); art.chips(old.spec.x, old.spec.y + 5, old.spec.z, 20, 6); } this.layPart(e.slot); if (p) this.sound('place', k.x, k.z); break;
+      }
       case 'trees': stage.forest.touch(); break;
       case 'built': {
         const t = this.things.get(e.s.id); if (!t) break; const big = e.s.type === 'keep' ? 3 : e.s.type === 'tower' || e.s.type === 'gate' ? 1.6 : 1, beauty = ['garden', 'fountain', 'statue', 'column', 'chapel', 'arch', 'topiary', 'hedge'].includes(e.s.kind);
@@ -234,7 +256,7 @@ export class View {
   /** Stone gives way: the top slides down in dust and a stump is left. */
   private collapse(s: Struct) {
     const t = this.things.get(s.id); if (!t) return; const big = s.type === 'keep' ? 4 : s.type === 'tower' ? 2 : 1;
-    this.falls.push({ t, f: 0 }); this.postsDirty = true; const y = t.spec.y, w = Math.max(4, t.spec.w), wood = s.level === 1 && s.type !== 'keep';
+    this.falls.push({ t, f: 0 }); if (s.type === 'keep') for (const q of this.parts.values()) this.falls.push({ t: q, f: -Math.random() * 0.6 }); this.postsDirty = true; const y = t.spec.y, w = Math.max(4, t.spec.w), wood = s.level === 1 && s.type !== 'keep';
     for (let i = 0; i < 5 * big; i++) this.art.dust(t.spec.x + (Math.random() - 0.5) * w, y + Math.random() * t.height * 0.7, t.spec.z + (Math.random() - 0.5) * Math.min(w, t.spec.d + 2), 3 + big, 5); this.art.chips(t.spec.x, y + t.height * 0.4, t.spec.z, 26 * big, 7 + big * 2, wood ? [0.3, 0.2, 0.12] : undefined);
     if (s.type === 'keep') for (let i = 0; i < 6; i++) this.sparks.explode(t.spec.x + (Math.random() - 0.5) * 16, y + Math.random() * 12, t.spec.z + (Math.random() - 0.5) * 16, 6);
     this.stage.rig.shake(0.3 + big * 0.18); this.slowmo = Math.max(this.slowmo, big > 1 ? 0.5 : 0.18); this.sound('collapse', s.x, s.z, big);
@@ -312,6 +334,7 @@ export class View {
     for (const s of sim.structs.values()) {
       const t = this.things.get(s.id); if (!t) continue; const dmg = clamp(1 - s.hp / s.max), mark: Mark = s.id === this.chosen ? 1 : s.id === this.weak ? 4 : 0;
       if (!s.ruin) { art.set(t, { built: Math.max(0.02, s.built), damage: s.built < 1 ? 0 : dmg < 0.04 ? 0 : dmg * 0.95, mark }); } else if (mark !== t.mark) art.set(t, { mark });
+      if (s.type === 'keep') for (const [i, q] of this.parts) { const p = sim.partAt(i); if (p && !s.ruin) art.set(q, { built: i === TOP && s.built < 1 ? 0.01 : Math.max(0.02, p.built), damage: dmg < 0.04 || p.built < 1 ? 0 : dmg * 0.95, mark: mark === 1 && this.part !== null && this.part !== i ? 0 : mark }); if (i === TOP && p) q.group.visible = s.built >= 1 && this.partGhost.slot !== TOP; }
       if (s.type === 'tower' && (s.kind === 'ballista' || s.kind === 'mangonel') && s.built >= 1 && !s.ruin) {
         const aim = t.part('aim'), arm = t.part('arm'); let v = this.aims.get(s.id) ?? s.aim; v += mod(v, s.aim) * Math.min(1, dt * 9); this.aims.set(s.id, v); if (aim) aim.rotation.y = v - s.ry;
         if (arm) { const q = this.arms.get(s.id) ?? 9; this.arms.set(s.id, q + simDt); arm.rotation.x = q < 0.16 ? lerp(-1.3, 0.28, (q / 0.16) ** 2) : q < 0.5 ? lerp(0.28, 0, (q - 0.16) / 0.34) : lerp(0, -1.3, clamp((q - 0.5) / 2.2)); }
@@ -320,7 +343,7 @@ export class View {
       if (s.burn > 0 && this.tick > 0.09) { const [w] = sim.size(s); sparks.burn(s.x, s.z, stage.land.y(s.x, s.z) + t.height * (0.3 + Math.random() * 0.4), Math.max(2, w * 0.4), 0.8); } if (s.burn > 0) L.add(s.x, stage.land.y(s.x, s.z) + 5, s.z, 16, 2.2, 0.8, 0.2);
       if (s.stun > 0 && s.type === 'tower' && this.tick > 0.09) sparks.motes(s.x, stage.land.y(s.x, s.z) + 5 + Math.random() * 6, s.z, 3.4, 2, [1.2, 2.2, 3.4]);
     }
-    for (const f of this.falls) { f.f += simDt * 1.5; art.set(f.t, { built: lerp(1, 0.24, Math.min(1, f.f) ** 2), damage: 1, ruin: true }); } this.falls = this.falls.filter((f) => f.f < 1);
+    for (const f of this.falls) { f.f += simDt * 1.5; art.set(f.t, { built: lerp(1, 0.24, clamp(f.f) ** 2), damage: 1, ruin: true }); } this.falls = this.falls.filter((f) => f.f < 1);
     if (this.tick > 0.09) { this.tick = 0; for (const z of sim.zones) { const y = stage.land.floor(z.x, z.z); if (z.kind !== 'frost') sparks.burn(z.x, z.z, y, z.r, 0.7, z.kind === 'acid'); } }
     for (const z of sim.zones) if (z.kind !== 'frost') { const y = stage.land.floor(z.x, z.z) + 1, g = z.kind === 'acid'; L.add(z.x, y, z.z, 6 + z.r * 2, g ? 0.5 : 2, g ? 1.9 : 0.75, 0.2); }
     art.update(simDt);
@@ -333,14 +356,14 @@ export class View {
     sparks.update(simDt); this.bolts.update(simDt); this.missiles.end(); crowd.end(); void night;
   }
   /** Which thing is under a point on the ground, roughly as tall as it looks. */
-  pick(px: number, py: number): { s: Struct | null; u: Unit | null; at: THREE.Vector3 | null } {
-    const at = this.stage.pick(px, py), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(px * 2 - 1, 1 - py * 2), this.stage.rig.cam); const o = ray.ray.origin, d = ray.ray.direction, far = at ? at.distanceTo(o) + 1 : 600; let best: Struct | null = null, bd = far, who: Unit | null = null, wd = far;
+  pick(px: number, py: number): { slot: number; s: Struct | null; u: Unit | null; at: THREE.Vector3 | null } {
+    const at = this.stage.pick(px, py), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(px * 2 - 1, 1 - py * 2), this.stage.rig.cam); const o = ray.ray.origin, d = ray.ray.direction, far = at ? at.distanceTo(o) + 1 : 600; let slot = -1, best: Struct | null = null, bd = far, who: Unit | null = null, wd = far;
     for (const u of this.sim.men) { if (u.dead) continue; const c = new THREE.Vector3(u.x, u.y + 1.2, u.z), t = c.clone().sub(o).dot(d); if (t > 0 && t < wd && ray.ray.distanceToPoint(c) < 1.5 + t * 0.006) { wd = t; who = u; } }
     for (const s of this.sim.structs.values()) {
-      const t = this.things.get(s.id); if (!t) continue; const h = s.ruin ? 3 : t.height * 0.92, y0 = t.spec.y - 0.5, near = Math.hypot(s.x - o.x, s.z - o.z);
-      for (let q = Math.max(0, near - 26); q < Math.min(bd, near + 26 + h * 2); q += s.type === 'build' ? 0.3 : 0.5) { const x = o.x + d.x * q, y = o.y + d.y * q, z = o.z + d.z * q; if (y < y0 || y > y0 + h) continue; if (this.sim.gap(s, x, z) < (s.type === 'keep' ? 0.01 : 0.35)) { best = s; bd = q; break; } }
+      const t = this.things.get(s.id); if (!t) continue; const kp = s.type === 'keep' && !s.ruin, kc = Math.cos(s.ry), ks = Math.sin(s.ry), h = s.ruin ? 3 : kp ? Math.max(t.height, ...[...this.sim.parts].map((p) => partHeight(p, s.level))) : t.height * 0.92, y0 = t.spec.y - 0.5, near = Math.hypot(s.x - o.x, s.z - o.z);
+      for (let q = Math.max(0, near - 26); q < Math.min(bd, near + 26 + h * 2); q += s.type === 'build' ? 0.3 : 0.5) { const x = o.x + d.x * q, y = o.y + d.y * q, z = o.z + d.z * q; if (y < y0 || y > y0 + h) continue; if (this.sim.gap(s, x, z) < (s.type === 'keep' ? 0.01 : 0.35)) { if (kp) { const c = slotOf((x - s.x) * kc - (z - s.z) * ks, (x - s.x) * ks + (z - s.z) * kc), p = this.sim.partAt(c); if (y > t.spec.y + (p ? partHeight(p, s.level) : 2.4)) continue; slot = c; } best = s; bd = q; break; } }
     }
-    return { s: best, u: who && wd < bd + 3 ? who : null, at };
+    return { slot: best?.type === 'keep' ? slot : -1, s: best, u: who && wd < bd + 3 ? who : null, at };
   }
   dispose() { this.missiles.dispose(); this.bolts.dispose(); this.routes.dispose(); this.crowd.dispose(); this.art.dispose(); this.lensTex.dispose(); LENS.uLensOn.value = 0; for (const v of LENS.uRings.value) v.z = 0; }
 }
