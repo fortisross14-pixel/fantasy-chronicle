@@ -11,15 +11,19 @@
     "check": "npm run typecheck && npm run build"
   },
   "dependencies": {
+    "@fontsource/alegreya-sans": "^6.0.1",
+    "@fontsource/grenze-gotisch": "^6.0.1",
     "lucide-react": "^0.468.0",
+    "n8ao": "^2.1.2",
+    "postprocessing": "^6.39.6",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-    "three": "^0.170.0"
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/react": "^19.0.3",
     "@types/react-dom": "^19.0.2",
-    "@types/three": "^0.170.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.7.2",
     "vite": "^6.0.5"

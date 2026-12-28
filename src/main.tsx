@@ -1,15 +1,4 @@
-import React from 'react';
-import ReactDOM from 'react-dom/client';
-import { App } from './App';
-import './styles.css';
-
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
-
-// Lets the game be installed to a home screen and played offline.
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => { void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`); });
-}
+import { createRoot } from 'react-dom/client';
+const root = document.getElementById('root')!;
+if (import.meta.env.DEV && location.search.includes('lab')) void import('./lab').then((m) => m.lab(root));
+else createRoot(root).render(<div />);
