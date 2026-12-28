@@ -20,9 +20,3 @@ Square. Start each with:
 | `boss_behemoth` | A colossal horned beast with stone plates on its back, small angry eyes, dust around it. |
 | `boss_lich` | A skeletal king in torn violet robes, crown fused to the skull, green fire in his hands. |
 | `boss_dragon` | An ancient black and red dragon over a volcano, embers rising, one eye half closed. |
-
-## Textures (only if you want real stone instead of painted stone)
-
-Square, seen straight on, even light, no shadows, edges that repeat. Ask for: *seamless tileable photographic texture of ...*
-
-`ashlar` grey castle wall of cut stone blocks. `rubble` rough fieldstone wall with mortar. `slate` blue slate roof tiles. `clay` old red clay roof tiles. `cobble` rounded cobblestones. `grass` short meadow grass from above.

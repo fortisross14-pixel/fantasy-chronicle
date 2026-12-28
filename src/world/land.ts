@@ -273,11 +273,14 @@ export function groundMaterial(map: MapDef, tex: Layers, surf: Surface): THREE.M
       if (cl > .004) {
         vec3 aw = pow(abs(wn), vec3(5.)); aw /= aw.x + aw.y + aw.z;
         float s = .058;
-        vec2 ux = vec2(vW.z, vW.y), uz = vec2(vW.x, vW.y);
+        vec2 ux = vec2(vW.z, vW.y), uz = vec2(vW.x, vW.y), xx = dFdx(ux), xy = dFdy(ux), zx = dFdx(uz), zy = dFdy(uz);
         vec3 tint = mix(vec3(1.), uTintB, .55);
         vec3 bc = gCol, bn = gNor; float br = gRough;
-        vec3 c = textureGrad(tC, vec3(ux * s, 3.), dFdx(ux) * s, dFdy(ux) * s).rgb * aw.x + textureGrad(tC, vec3(uz * s, 3.), dFdx(uz) * s, dFdy(uz) * s).rgb * aw.z + textureGrad(tC, vec3(P * s, 3.), dPx * s, dPy * s).rgb * aw.y;
-        vec3 na = textureGrad(tN, vec3(ux * s, 3.), dFdx(ux) * s, dFdy(ux) * s).rgb * 2. - 1., nb = textureGrad(tN, vec3(uz * s, 3.), dFdx(uz) * s, dFdy(uz) * s).rgb * 2. - 1., nc = textureGrad(tN, vec3(P * s, 3.), dPx * s, dPy * s).rgb * 2. - 1.;
+        // two sizes of the same rock, traded against each other, so that no cliff shows a pattern
+        vec3 c = vec3(0.), na = vec3(0.), nb = vec3(0.), nc = vec3(0.); float tw = smoothstep(.36, .64, vn(vW.xz * .035 + vW.y * .045 + 4.));
+        for (int i = 0; i < 2; i++) { float w = i == 0 ? 1. - tw : tw; if (w < .01) continue; float q = i == 0 ? s : s * .43; vec2 o = i == 0 ? vec2(0.) : vec2(.37, .61);
+          c += w * (textureGrad(tC, vec3(ux * q + o, 3.), xx * q, xy * q).rgb * aw.x + textureGrad(tC, vec3(uz * q + o, 3.), zx * q, zy * q).rgb * aw.z + textureGrad(tC, vec3(P * q + o, 3.), dPx * q, dPy * q).rgb * aw.y);
+          na += w * (textureGrad(tN, vec3(ux * q + o, 3.), xx * q, xy * q).rgb * 2. - 1.); nb += w * (textureGrad(tN, vec3(uz * q + o, 3.), zx * q, zy * q).rgb * 2. - 1.); nc += w * (textureGrad(tN, vec3(P * q + o, 3.), dPx * q, dPy * q).rgb * 2. - 1.); }
         vec3 no = vec3(0., na.y, na.x) * aw.x + vec3(nb.x, nb.y, 0.) * aw.z + (X * nc.x + Z * nc.y) * aw.y;
         c *= tint * (.85 + .3 * vn(vec2(vW.y * .35, n1 * 3.)));
         gCol = mix(gCol, c, cl); gNor = mix(gNor, no * 1.25, cl); gRough = mix(gRough, .92, cl);
@@ -299,7 +302,7 @@ export function groundMaterial(map: MapDef, tex: Layers, surf: Surface): THREE.M
     emissive: /* glsl */ `
       for (int i = 0; i < 4; i++) { vec4 q = uRings[i]; if (q.z > 0.) { float d = length(vW.xz - q.xy); if (d < q.z + 1.) { vec3 k = q.w < 1.5 ? vec3(.25,.9,.45) : q.w < 2.5 ? vec3(1.,.16,.08) : q.w < 3.5 ? vec3(1.,.72,.25) : vec3(.35,.8,1.); float a = atan(vW.z - q.y, vW.x - q.x); float dash = smoothstep(.2, .35, abs(fract(a * q.z * .16 + uTime * .12) - .5));
         totalEmissiveRadiance += k * (smoothstep(.55, .0, abs(d - q.z)) * dash * .8 + smoothstep(q.z, q.z * .55, d) * .015 + smoothstep(q.z * .8, q.z, d) * step(d, q.z) * .05) * mix(1., .55, uNight); } } }` + (map.liquid === 'lava' ? `
-      { float ck = textureGrad(tN, vec3(P * .06, 0.), dPx * .06, dPy * .06).b; float cr = smoothstep(.86, .9, ck) * smoothstep(.55, .75, vn(vW.xz * .05 + 9.)) * (1. - cl);
-      totalEmissiveRadiance += vec3(1.8,.32,.04) * cr * (.6 + .4 * sin(uTime * .8 + n1 * 12.)) * (1. - sf.g); }` : ''),
+      { float ck = textureGrad(tN, vec3(P * .062, 0.), dPx * .062, dPy * .062).b; float hot = smoothstep(.48, .78, vn(vW.xz * .045 + 9.)); float cr = smoothstep(.87, .99, ck) * hot * (1. - cl) * (1. - smoothstep(.2, .6, sf.r));
+      totalEmissiveRadiance += mix(vec3(1.1,.10,.01), vec3(2.6,.75,.12), cr * hot) * cr * (.7 + .3 * sin(uTime * .8 + n1 * 12.)) * (1. - sf.g); }` : ''),
   });
 }

@@ -50,7 +50,7 @@ Wood, stone, gold, essence. The keep gives a little of each, so nobody can be st
 
 ## Look
 
-Everything is built by code from one set of stone, wood, tile and ground textures (`tools/textures.py`). Torches light the walls at night. The picture setting picks itself for the device, and drops by itself when the game runs slowly.
+Everything is built by code. Stone, roofs, wood, earth and rock are photo scans from Poly Haven (CC0), tuned and packed by `tools/scans.py`; marble, gold, glass, cloth, meadow and snow are painted by `tools/textures.py`. Torches light the walls at night. The picture setting picks itself for the device, and drops by itself when the game runs slowly.
 
 Panels are midnight enamel in a thin gold line. The arch at the top is the day: the sun walks over it, then the moon. Red always comes with a word or a pattern, never alone. Shaking and bright flashes can be turned off.
 

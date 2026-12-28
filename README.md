@@ -37,7 +37,7 @@ src/
   world/    land, water, sky, trees, light, picture quality
   units/    soldiers and monsters
   ui/       screens, sound
-tools/      textures, models, robot player, checks
+tools/      textures (scans, painted), models, robot player, checks
 ```
 
-Built with React, TypeScript, Vite and three.js. MIT licensed. Soldiers are built from the owner's `3d-assets` library; buildings, monsters, textures, music and sounds were made for this game.
+Built with React, TypeScript, Vite and three.js. MIT licensed. Soldiers are built from the owner's `3d-assets` library; buildings, monsters, music and sounds were made for this game. Stone, roofs, wood and ground come from photo scans by [Poly Haven](https://polyhaven.com) (CC0), prepared with `tools/scans.py`.

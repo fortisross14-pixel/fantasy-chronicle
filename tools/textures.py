@@ -611,7 +611,7 @@ def t_ash():
     crack = ss(0.016, 0.002, e)
     h = 0.4 + 0.18 * rope + 0.3 * fbm(8, 795, 6, 0.6) - 0.5 * crack + per(i, n, 796, -0.08, 0.08)
     c = ramp(fbm(9, 797, 6, 0.6), '#1d1a1b', '#322d2d', '#474040', '#5b5250')
-    save('ash', mix(c, hexc('#0c0909') * np.ones((N, N, 1)), crack), h, 0.88 - 0.25 * rope, 7)
+    save('ash', mix(c, hexc('#0c0909') * np.ones((N, N, 1)), crack), h, 0.82 - 0.22 * rope + (0.18 + 0.22 * rope) * ss(0.012, 0.003, e), 7)
 
 
 def t_mud():
