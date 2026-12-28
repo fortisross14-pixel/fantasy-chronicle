@@ -68,10 +68,10 @@ const DESERT: Biome = {
   sky: { day: '#3f7fc0', horizon: '#f0d9b3', fog: '#ddbf94', sun: '#ffe2b0', clouds: 0.2, haze: 1.6 }, water: ['#155058', '#58b0a2'], ambience: 'wind',
 };
 const ASH: Biome = {
-  ...MEADOW, layers: ['ash', 'gravel', 'ash', 'ash', 'ash', 'ash', 'cobble'], tints: ['#ffffff', '#8d8280'],
+  ...MEADOW, layers: ['ash', 'gravel', 'ash', 'ash', 'ash', 'ash', 'cobble'], tints: ['#c9d2e2', '#8b93a6'],
   grass: { amount: 0.05, low: '#4a3c32', high: '#8a7560', height: 0.4, flowers: [], flowerAmount: 0 },
   trees: { dead: 1 }, leaf: ['#3a2a22', '#5a4030'], woods: 0.12, weather: 'embers', snowline: 999,
-  sky: { day: '#5a4a50', horizon: '#c98a5c', fog: '#8a6250', sun: '#ffc48a', clouds: 0.8, haze: 2.3 }, water: ['#ff4a08', '#ffb03a'], ambience: 'fire',
+  sky: { day: '#3c4458', horizon: '#d07a4c', fog: '#6a5c62', sun: '#ffd9b0', clouds: 0.75, haze: 1.7 }, water: ['#ff4a08', '#ffb03a'], ambience: 'fire',
 };
 
 export interface Gate { name: string; x: number; z: number }

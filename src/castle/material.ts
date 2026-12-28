@@ -95,20 +95,20 @@ export function archMaterial(sh: Shared, state: StateTable, moss: number): { mat
       roughnessFactor = clamp(nx.z * 1.05, .06, 1.); metalnessFactor = 0.;
       if (gilt) { metalnessFactor = 1.; roughnessFactor = .24 + nx.z * .22; diffuseColor.rgb = diffuseColor.rgb * 1.25; }
       if (iron) { metalnessFactor = .75; }
-      if (glass) { roughnessFactor = vM.y >= 3. ? .34 : .12; metalnessFactor = 0.; }
+      if (glass) { roughnessFactor = vM.y >= 2.9 ? .34 : .12; metalnessFactor = 0.; }
       roughnessFactor = mix(roughnessFactor, .28, uWet * .7 * step(0., gN.y + .3)); roughnessFactor = mix(roughnessFactor, .85, snowy);
       metalnessFactor *= 1. - snowy;`,
     normal: /* glsl */ `
-      { vec3 mN = vec3(nx.xy * 2. - 1., 0.); mN.xy *= 1.25 * (1. - snowy * .8); if (glass && vM.y >= 3.) mN.xy = (vec2(vn(vW.xz * 6. + uTime), vn(vW.zx * 6. - uTime * 1.2)) - .5) * .22; mN.z = sqrt(max(.05, 1. - dot(mN.xy, mN.xy)));
+      { vec3 mN = vec3(nx.xy * 2. - 1., 0.); mN.xy *= 1.25 * (1. - snowy * .8); if (glass && vM.y >= 2.9) mN.xy = (vec2(vn(vW.xz * 6. + uTime), vn(vW.zx * 6. - uTime * 1.2)) - .5) * .22; mN.z = sqrt(max(.05, 1. - dot(mN.xy, mN.xy)));
         vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vA), s1 = dFdy(vA);
         vec3 q1p = cross(q1, normal), q0p = cross(normal, q0), T = q1p * s0.x + q0p * s1.x, B = q1p * s0.y + q0p * s1.y;
         float det = max(dot(T, T), dot(B, B)), sc = det == 0. ? 0. : inversesqrt(det);
         normal = normalize(T * mN.x * sc + B * mN.y * sc + normal * mN.z); }`,
     emissive: /* glsl */ `
       if (glass) {
-        if (vM.y >= 3.) { // water
+        if (vM.y >= 2.9) { // water
           float r = vn(vW.xz * 5. + uTime * vec2(.9, .6)) * vn(vW.xz * 7. - uTime * vec2(.5, .8)); diffuseColor.rgb = mix(vec3(.02,.07,.09), vec3(.6,.75,.8), smoothstep(.34,.55,r) * .8); }
-        else if (vM.y >= 2.) { // crystals
+        else if (vM.y >= 1.9) { // crystals
           float f = pow(1. - abs(dot(normalize(vViewPosition), normal)), 2.); float pulse = .8 + .2 * sin(uTime * 2.2 + vW.y * 1.5);
           totalEmissiveRadiance += vColor.rgb * (0.9 + f * 2.4 + (vM.y - 2.) * 2.) * pulse * mix(.75, 1.7, uNight); }
         else {
@@ -124,7 +124,7 @@ export function archMaterial(sh: Shared, state: StateTable, moss: number): { mat
         totalEmissiveRadiance += mc * (rim * (mark < 1.5 ? .34 : .8) + (mark < 1.5 ? .035 : .10) + (mark > 3.5 ? band * .22 : 0.));
         if (mark > 1.5 && mark < 3.5) { diffuseColor.rgb = mix(diffuseColor.rgb, mc * .35, .35); }
       }
-      totalEmissiveRadiance += vec3(1., .85, .7) * vS.w * .8;
+      totalEmissiveRadiance += vec3(1., .80, .62) * vS.w * mix(.55, .10, uNight);
 `,
   };
   const mat = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }), patch);

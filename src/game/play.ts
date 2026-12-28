@@ -56,7 +56,7 @@ export class Play {
 
   static async open(canvas: HTMLCanvasElement, store: Store, level: number, mode: 'title' | 'game', audio: Audio, from: Save | null, look: Look, alive: () => boolean): Promise<Play | null> {
     const p = new Play(canvas, store, level, mode, audio, look), tier: Tier = store.book.opts.tier === 'auto' ? guessTier() : store.book.opts.tier;
-    const [stage, lib] = await Promise.all([Stage.create(canvas, MAPS[LEVELS[level - 1].map], import.meta.env.DEV && new URLSearchParams(location.search).has('px') ? { ...TIERS[tier], pixel: 0.4, shadow: 512 } : TIERS[tier]), loadLibrary()]);
+    const [stage, lib] = await Promise.all([Stage.create(canvas, MAPS[LEVELS[level - 1].map], import.meta.env.DEV && new URLSearchParams(location.search).has('px') ? { ...TIERS[tier], pixel: Number(new URLSearchParams(location.search).get('px')) } : TIERS[tier]), loadLibrary()]);
     if (!alive()) { stage.dispose(); return null; }
     p.stage = stage; p.sim = new Sim(stage.land, level, mode === 'title' ? new Set(LEVELS.flatMap((l) => l.gift).concat(FIRST)) : unlocked(store.book.done), from ?? undefined, from?.seed ?? 1 + Math.floor(Math.random() * 1e6));
     if (mode === 'title' && !from) showcase(p.sim);

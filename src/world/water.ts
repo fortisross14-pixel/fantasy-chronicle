@@ -83,7 +83,7 @@ export class Water {
                 al = clamp(d * 1.7 + .25, 0., .97) * smoothstep(-.02, .1, vDepth);
               #else
                 vec3 foam = vec3(.85,.92,.95) * (amb + sunCol * .3 * shade) + tl * .5;
-                col = mix(col, foam, clamp(fo * .36 + line * .32, 0., .7) * (.4 + .6 * vn(vW.xz * 4.)));
+                col = mix(col, foam, clamp(fo * .36 + line * .32, 0., .7) * (1. - uNight * .6) * (.4 + .6 * vn(vW.xz * 4.)));
                 al = clamp(1. - exp(-d * 1.9) + fr * .4 + fo * .35, 0., 1.) * smoothstep(-.02, .07, vDepth);
               #endif
             #endif

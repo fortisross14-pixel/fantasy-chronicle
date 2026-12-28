@@ -11,6 +11,8 @@ export interface Mood {
 const C = (s: string) => new THREE.Color(s);
 const NIGHT = { top: C('#060c1c'), horizon: C('#1c2c4a'), fog: C('#141f36'), moon: C('#a9c1f2') };
 const GOLD = C('#ffb066'), RED = C('#ff6a34'), ROSE = C('#d98a7a');
+// what the moonlit sky sends into the shadows: never black, so that nobody can creep up unseen
+const MOONLIT = C('#6f80a8'), MOONLOW = C('#3a4256');
 const MOON_DIR = new THREE.Vector3(-0.46, 0.62, -0.38).normalize();
 
 /** Light at an hour of the day (0 to 24) for one kind of country. `gloom` 0..1 darkens it for storms and boss nights. */
@@ -36,7 +38,7 @@ export function moodAt(hour: number, b: Biome, gloom = 0, blood = 0): Mood {
   return {
     sunDir: dir, light, power, top, horizon, glow: light.clone().lerp(GOLD, 0.3), fog,
     fogSun: fog.clone().lerp(light, 0.65).multiplyScalar(lerp(1.15, 1.0, night)),
-    density: 0.0011 * sky.haze * lerp(1, 1.5, night) * (1 + gloom * 0.5), ambient: lerp(1.25, 1.6, night), night, exposure: lerp(1.28, 1.75, night) * lerp(1, 0.80, b.snow),
+    density: 0.0011 * sky.haze * lerp(1, 1.5, night) * (1 + gloom * 0.5), ambient: lerp(1.25, 2.7, night), night, exposure: lerp(1.28, 1.8, night) * lerp(1, 0.80, b.snow),
   };
 }
 
@@ -134,7 +136,7 @@ export class Sky {
     u.cover.value = clamp(this.biome.sky.clouds + this.gloom * 0.4); u.aurora.value = this.biome.sky.aurora ?? 0; u.blood.value = this.blood;
     this.sun.color.copy(m.light); this.sun.intensity = m.power;
     this.fill.color.copy(m.top).lerp(m.horizon, 0.5); this.fill.groundColor.copy(m.fog).multiplyScalar(0.45);
-    this.fill.intensity = lerp(0.55, 5.2, m.night);
+    this.fill.color.lerp(MOONLIT, m.night); this.fill.groundColor.lerp(MOONLOW, m.night); this.fill.intensity = lerp(0.55, 3.1, m.night);
     if (force || Math.abs(this.hour - this.envHour) > 0.22) this.reflect();
   }
   private reflect() {
