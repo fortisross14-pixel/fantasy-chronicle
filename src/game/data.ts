@@ -228,7 +228,7 @@ export const RANKS: { name: string; line: string }[] = [
   { name: 'Legend', line: 'An old enemy comes halfway. If the keep falls, you start over.' },
 ];
 /** Per castle: how many times harder the attacks are as Knight and as Legend, half by number and half by strength. Found with the robot player, see docs/DESIGN.md. */
-export const HARDER: [number, number][] = [[3, 3.9], [2, 4.2], [1.6, 3.2], [1.4, 2.9], [2, 2.9], [2, 2.3], [1.65, 1.95], [1.5, 1.8], [1.2, 1.4], [1.5, 2.2]];
+export const HARDER: [number, number][] = [[3, 5.2], [2, 4.2], [1.6, 3.2], [1.4, 2.9], [2, 2.9], [2, 2.3], [1.65, 1.95], [1.5, 1.8], [1.2, 1.4], [1.5, 2.2]];
 /** The castle as it is met at this rank. */
 export function ranked(level: number, rank: Rank): LevelDef {
   const d = levelOf(level); if (!rank || level < 1) return d;

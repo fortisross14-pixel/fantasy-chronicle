@@ -91,6 +91,8 @@ Every castle but the lesson can be held as Squire, Knight and Legend. Winning on
 
 `npm run balance -- <castle> <skill>` lets a robot play a whole castle in seconds. The aim: skill 0.7 wins most castles with the keep hurt in the later ones; skill 0.2 loses some of the last four. Prices, waves and gifts are all in `src/game/data.ts`.
 
+For the ranks add `- <rank> <seed>`, for example `npm run balance -- 8 1 - 2 7` for castle 8 as Legend; `HARD=2.5` in front tries another number. Measured in December 2026: as Knight, skill 0.8 wins about nine games in ten, often with a hurt keep. As Legend, skill 1 with every gift wins about half, and each castle was won at least once in its last four games.
+
 ## Look
 
 Everything is built by code. Stone, roofs, wood, earth and rock are photo scans from Poly Haven (CC0), tuned and packed by `tools/scans.py`; marble, gold, glass, cloth, meadow and snow are painted by `tools/textures.py`. Torches light the walls at night. The picture setting picks itself for the device, and drops by itself when the game runs slowly.
