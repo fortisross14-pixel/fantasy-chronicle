@@ -1,3 +1,4 @@
+import { Flame, Shield, Swords } from 'lucide-react';
 import { useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { BUILDS, KEEPS, LEVELS, POWERS, RES, RES_NAME, TOWERS, TROOPS, type Bag, type Res, type Unlock } from '../game/data';
 import { ROOFS, STONES } from '../game/look';
@@ -47,4 +48,5 @@ export function gift(u: Unlock): { name: string; line: string; pic?: string; swa
 export const givenBy = (u: Unlock) => { const i = LEVELS.findIndex((l) => l.gift.includes(u)); return i < 0 ? '' : MAPS[LEVELS[i].map].name; };
 export function nameOf(s: Struct): string { return s.type === 'keep' ? 'The keep' : s.type === 'wall' ? ['', 'Palisade', 'Stone wall', 'Great wall'][s.level] : s.type === 'gate' ? 'Gate' : s.type === 'tower' ? TOWERS[s.kind as TowerKind].name : BUILDS[s.kind as FeatureKind].name; }
 export function picOf(s: Struct): string { return s.type === 'keep' ? `keep/${s.level}` : s.type === 'wall' ? `wall/${s.level}` : s.type === 'gate' ? `wall/gate${s.level}` : s.type === 'tower' ? `tower/${s.kind}${s.level}` : `build/${s.kind}`; }
+export const RANK_ICON = [Shield, Swords, Flame];
 export const Stars = ({ n, size = 22 }: { n: number; size?: number }) => <span className="stars" role="img" aria-label={`${n} of 3 crowns`}>{[0, 1, 2].map((i) => <span key={i} className={i < n ? 'on' : ''}><ResIcon r="splendour" size={size} /></span>)}</span>;

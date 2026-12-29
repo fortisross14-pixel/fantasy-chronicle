@@ -1,6 +1,6 @@
-// A robot player: plays a level from first stone to boss and reports. Usage: npm run balance -- <level> [skill 0..1] [verbose]
+// A robot player: plays a level from first stone to boss and reports. Usage: npm run balance -- <level> [skill 0..1] [verbose or -] [rank 0..2] [seed]. A Legend is played with every gift of the game
 import { tidy, units, type PartKind } from '../src/castle/parts';
-import { BUILDS, FIRST, LEVELS, levelOf, TOWERS, WALLS, type Unlock, type SquadKind, type PowerKind } from '../src/game/data';
+import { BUILDS, FIRST, HARDER, LEVELS, ranked, type Rank, TOWERS, WALLS, type Unlock, type SquadKind, type PowerKind } from '../src/game/data';
 import type { FeatureKind } from '../src/castle/plan';
 import type { TowerKind } from '../src/castle/towers';
 import { Sim } from '../src/game/sim';
@@ -8,13 +8,13 @@ import { Land } from '../src/world/land';
 import { MAPS } from '../src/world/maps';
 import type { Struct } from '../src/game/types';
 
-const [, , lvArg = '1', skArg = '0.7', vArg = ''] = process.argv, level = Number(lvArg), skill = Number(skArg), loud = !!vArg;
-const has = new Set<Unlock>(FIRST); for (let i = 0; i < level - 1; i++) LEVELS[i].gift.forEach((u) => has.add(u));
-const land = new Land(MAPS[levelOf(level).map]), sim = new Sim(land, level, has, undefined, 1), DT = 1 / 20, t0 = Date.now();
+const [, , lvArg = '1', skArg = '0.7', vArg = '', rkArg = '0', seedArg = '1'] = process.argv, level = Number(lvArg), skill = Number(skArg), loud = !!vArg && vArg !== '-', rank = Number(rkArg) as Rank, levelOf = (n: number) => ranked(n, rank); if (process.env.HARD && rank) HARDER[level - 1][rank - 1] = Number(process.env.HARD);
+const has = new Set<Unlock>(FIRST); for (let i = 0; i < (rank > 1 ? 10 : rank ? level : level - 1); i++) LEVELS[i].gift.forEach((u) => has.add(u));
+const land = new Land(MAPS[levelOf(level).map]), sim = new Sim(land, level, has, undefined, Number(seedArg), rank), DT = 1 / 20, t0 = Date.now();
 const angles = 10, ring: [number, number][] = [];
 for (let i = 0; i < angles; i++) { const a = (i / angles) * Math.PI * 2 + 0.3; let r = 33; for (; r > 17; r -= 1.5) { const x = Math.sin(a) * r, z = Math.cos(a) * r; if (land.buildable(x, z) && land.slope(x, z, 3) < 0.5) break; } ring.push([Math.sin(a) * r, Math.cos(a) * r]); }
 const cnt = (k: string) => [...sim.structs.values()].filter((s) => s.kind === k && !s.ruin).length;
-let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+let seed = 4 + Number(seedArg); const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 function put(kind: FeatureKind): boolean {
   if (!has.has(`build:${kind}` as Unlock)) return false;
   for (let i = 0; i < 160; i++) {
@@ -83,4 +83,4 @@ while (!sim.lost && sim.time < limit && !(sim.phase === 'night' && sim.since > 4
 }
 if (sim.lost && loud) console.log(log, 'boss', sim.boss ? `${Math.round(sim.boss.hp)}/${sim.boss.max} at ${Math.hypot(sim.boss.x, sim.boss.z).toFixed(0)}` : '-', 'foes', sim.foes.filter((f) => !f.dead).length);
 if (loud && !sim.won) console.log(sim.foes.filter((f) => !f.dead).slice(0, 5).map((f) => `${f.kind} ${f.x.toFixed(0)},${f.z.toFixed(0)} y${f.y.toFixed(0)} ${f.act} goal ${f.goal?.type}${f.goal?.kind} fly ${f.fly.toFixed(1)} mark ${f.mark?.kind}`).join('\n'));
-console.log(`L${level} skill ${skill}: ${sim.won ? 'WON' : sim.lost ? 'LOST' : 'TIMEOUT'} at attack ${sim.attack}/${levelOf(level).attacks}, ${(sim.time / 60).toFixed(1)} min played, keep low ${(sim.stats.lowKeep * 100).toFixed(0)}%, lost ${sim.stats.lostWalls}, splendour ${sim.splendour}/${levelOf(level).splendour}, ${((Date.now() - t0) / 1000).toFixed(1)}s real`);
+console.log(`L${level} rank ${rank} seed ${seedArg} skill ${skill}: ${sim.won ? 'WON' : sim.lost ? 'LOST' : 'TIMEOUT'} at attack ${sim.attack}/${levelOf(level).attacks}, ${(sim.time / 60).toFixed(1)} min played, keep low ${(sim.stats.lowKeep * 100).toFixed(0)}%, lost ${sim.stats.lostWalls}, splendour ${sim.splendour}/${levelOf(level).splendour}, ${((Date.now() - t0) / 1000).toFixed(1)}s real`);

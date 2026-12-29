@@ -52,6 +52,6 @@ export type Ev =
   | { k: 'power'; what: string; x: number; z: number; r: number } | { k: 'strike'; x: number; y: number; z: number } | { k: 'star'; x: number; y: number; z: number };
 export type Phase = 'day' | 'dusk' | 'night' | 'dawn';
 export interface Pulse { at: number; front: number; units: FoeKind[] }
-export interface Plan { n: number; fronts: number[]; hidden: number; pulses: Pulse[]; count: Partial<Record<FoeKind, number>>; boss: FoeKind | null; night: import('./data').NightKind }
+export interface Plan { n: number; fronts: number[]; hidden: number; pulses: Pulse[]; count: Partial<Record<FoeKind, number>>; boss: FoeKind | null; /** the night that decides the castle */ last: boolean; night: import('./data').NightKind }
 export interface Route { front: number; pts: [number, number][]; guard: number; need: number; grade: 0 | 1 | 2 | 3; breach: Struct | null }
 export type { FoeDef };

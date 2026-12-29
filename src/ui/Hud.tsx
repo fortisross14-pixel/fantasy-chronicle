@@ -1,6 +1,6 @@
 import { Bell, Camera, Eye, FastForward, Flame, Hammer, Lock, Menu, Pause, Play as Go, RotateCw, Snowflake, Target, X, Zap, Check, Moon, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BUILDS, FOES, NIGHTS, POWERS, RES, RES_NAME, TOWERS, WALLS, type FoeKind, type Group, type PowerKind, type Res, type Unlock } from '../game/data';
+import { BUILDS, FOES, NIGHTS, POWERS, RANKS, RES, RES_NAME, TOWERS, WALLS, type FoeKind, type Group, type PowerKind, type Res, type Unlock } from '../game/data';
 import { GRADE, type Play, type Tool } from '../game/play';
 import { side } from '../game/sim';
 import type { FeatureKind } from '../castle/plan';
@@ -44,7 +44,7 @@ function Arch({ play }: { play: Play }) {
         <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}>{day || sim.phase === 'dawn' ? <g className="sun">{Array.from({ length: 12 }, (_, i) => <path key={i} d="M-2.1 -9.6 0 -16.5 2.1 -9.6z" transform={`rotate(${i * 30})`} />)}<circle r="8.6" /></g> : <path className="moon" d="M4.5 -9.8A10.4 10.4 0 1 0 4.5 9.8 8.2 8.2 0 0 1 4.5 -9.8z" />}</g>
       </svg>
       <div className="words">
-        {day && (sim.free ? <><h2>Peace</h2><p>{sim.stats.nights} nights held</p></> : <><h2>{sim.plan.boss ? 'Last night' : `Night ${sim.attack}`}{!sim.held && <b>{clock(sim.clock)}</b>}</h2><p>{sim.plan.boss ? FOES[sim.plan.boss].name : `${sim.attack} of ${sim.def.attacks}`}{sim.plan.night !== 'clear' ? `, ${NIGHTS[sim.plan.night].name.toLowerCase()}` : ''}</p></>)}
+        {day && (sim.free ? <><h2>Peace</h2><p>{sim.stats.nights} nights held</p></> : <><h2>{sim.plan.last ? 'Last night' : `Night ${sim.attack}`}{!sim.held && <b>{clock(sim.clock)}</b>}</h2><p>{sim.plan.boss ? FOES[sim.plan.boss].name : `${sim.attack} of ${sim.def.attacks}`}{sim.rank && !sim.plan.boss ? `, ${RANKS[sim.rank].name}` : ''}{sim.plan.night !== 'clear' ? `, ${NIGHTS[sim.plan.night].name.toLowerCase()}` : ''}</p></>)}
         {sim.phase === 'dusk' && <><h2>The sun is down</h2><p>They come from the {play.words(known)}</p></>}
         {night && <><h2>{foes}<b>at the walls</b></h2><p>{Math.min(all, sim.stats.kills)} fallen this siege</p></>}
         {sim.phase === 'dawn' && <><h2>Dawn</h2><p>You held</p></>}

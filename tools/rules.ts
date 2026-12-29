@@ -1,8 +1,9 @@
 import { buried, cling, joined, tidy, TOP, units, type PartKind, type Shape } from '../src/castle/parts';
 // Checks the rules without a screen: npm test
-import { BUILDS, FIRST, FULL, PARTS, LEVELS, levelOf, TOWERS, TROOPS, POWERS, type Unlock } from '../src/game/data';
+import { BUILDS, FIRST, FULL, PARTS, LEVELS, levelOf, ranked, TOWERS, TROOPS, POWERS, type Unlock } from '../src/game/data';
 import type { FeatureKind } from '../src/castle/plan';
 import { full, Sim, type Save } from '../src/game/sim';
+import { fromKey, keyOf } from '../src/game/store';
 import { showcase } from '../src/game/showcase';
 import { cellAt } from '../src/game/nav';
 import { Land } from '../src/world/land';
@@ -72,5 +73,17 @@ for (let lv = 0; lv <= LEVELS.length; lv++) {
   ok('a wall goes up', !!s.addWall(-14, 26, 14, 26, 1)); const n = s.structs.size; ok('a gate splits it', !!s.addGate(0, 26) && s.structs.size > n);
   const w = [...s.structs.values()].find((q) => q.type === 'wall')!; w.built = 1; w.hp = 0; w.ruin = true; ok('a ruin can be rebuilt', !!s.rebuild(w) && !w.ruin);
   s.res = { gold: 500, wood: 500, stone: 500, essence: 0 }; const gold = s.res.gold, t = s.addBuild('garden' as FeatureKind, 18, 0, 0); ok('a garden costs', !!t && s.res.gold < gold); if (t) { s.sell(t); ok('undo gives it all back', s.res.gold === gold); }
+}
+{ // the three ranks
+  ok('Squire is the castle as told', LEVELS.every((_, i) => ranked(i + 1, 0) === LEVELS[i]) && ranked(0, 2) === levelOf(0));
+  ok('each rank is harder than the last', LEVELS.every((l, i) => { const [k, g] = [ranked(i + 1, 1), ranked(i + 1, 2)]; return l.size < k.size && k.size < g.size && l.strong < k.strong && k.strong < g.strong && g.pool.length === l.pool.length && g.fronts[0][0] === 1; }));
+  ok('keys go both ways', ['0', '3', '10', '3r1', '10r2'].every((k) => keyOf(...fromKey(k)) === k));
+  for (const lv of [1, 4, 10]) {
+    const land = new Land(MAPS[levelOf(lv).map]), mk = (save?: Save) => new Sim(land, lv, all, save, 1, save ? undefined : 2), s = mk(), g = s.def.guest!, p = s.makePlan(g.at), l = s.makePlan(s.def.attacks);
+    ok(`castle ${lv}: an old enemy halfway`, p.boss === g.boss && !p.last && l.last && l.boss === s.def.boss && !s.makePlan(1).boss);
+    ok(`castle ${lv}: the rank is saved`, mk(JSON.parse(JSON.stringify(s.save())) as Save).rank === 2);
+    const slay = (n: number) => { s.attack = n; s.plan = s.makePlan(n); s.horn(); for (let i = 0; i < 6000 && !s.boss; i++) { s.keep.hp = s.keep.max; for (const f of s.foes) if (!f.boss) s.hurt(f, 1e6, 'magic'); s.step(0.05); } const b = s.boss; if (b) s.hurt(b, 1e7, 'magic'); return b; };
+    const b = slay(g.at); ok(`castle ${lv}: beating the guest wins nothing yet`, !!b && !s.won); for (let i = 0; i < 400 && s.phase !== 'day'; i++) s.step(0.05); ok(`castle ${lv}: the day comes after`, s.phase === 'day' && s.attack === g.at + 1); slay(s.def.attacks); ok(`castle ${lv}: the last boss wins it`, s.won);
+  }
 }
 console.log(bad ? `${bad} wrong` : 'all right'); process.exit(bad ? 1 : 0);

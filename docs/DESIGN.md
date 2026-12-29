@@ -77,6 +77,16 @@ Height gives reach. Walls make them walk where you want. Each kind of enemy has 
 
 Wood, stone, gold, essence. The keep gives a little of each, so nobody can be stuck for good. Every land has stone, gold and at least three groves within reach; `npm test` checks that.
 
+## Three ranks
+
+Every castle but the lesson can be held as Squire, Knight and Legend. Winning one opens the next for that castle; the road to the next castle needs Squire only. Each rank has its own save, so trying Legend never touches the castle built as Squire.
+
+- **Squire**: the castle as listed above.
+- **Knight**: more and stronger enemies, who come a night sooner, from more sides, and look harder for the weak one.
+- **Legend**: all of that again, two nights sooner. The boss of the castle before comes halfway, weakened; beating it wins nothing but the night. No way back to the morning: if the keep falls, the castle is gone. It is measured with every gift in the game, so it may be out of reach until later castles are won.
+
+`HARDER` in `src/game/data.ts` has one number per castle and rank, `ranked()` turns it into attacks: a bit over half goes into numbers, the rest into strength, so the last nights do not grow too crowded to draw.
+
 ## Balance
 
 `npm run balance -- <castle> <skill>` lets a robot play a whole castle in seconds. The aim: skill 0.7 wins most castles with the keep hurt in the later ones; skill 0.2 loses some of the last four. Prices, waves and gifts are all in `src/game/data.ts`.

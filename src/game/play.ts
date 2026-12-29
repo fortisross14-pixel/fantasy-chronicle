@@ -7,13 +7,13 @@ import { U } from '../world/shared';
 import { loadLibrary } from '../units/crowd';
 import { Audio, type Mood } from '../ui/audio';
 import { CHANCES, type Chance } from './chance';
-import { BUILDS, FIRST, FOES, LEVELS, levelOf, POWERS, TOWERS, TROOPS, WALLS, times, type Bag, type PowerKind, type SquadKind, type Unlock } from './data';
+import { BUILDS, FIRST, FOES, LEVELS, levelOf, POWERS, TOWERS, TROOPS, WALLS, times, type Bag, type PowerKind, type Rank, type SquadKind, type Unlock } from './data';
 import { styleOf } from './look';
 import { showcase } from './showcase';
 import { Sim, side, type Save } from './sim';
 import { BASE, cling, heightOf, HALL, off, outline, tidy, TOP, TOWER, typeOf, type Part, type PartKind, type Shape } from '../castle/parts';
 import { Lesson } from './lesson';
-import type { Look, Store } from './store';
+import { keyOf, type Look, type Store } from './store';
 import type { Ev, Route, Squad, Struct, Unit } from './types';
 import { View, type Ghost, type GhostInfo } from './view';
 
@@ -60,13 +60,14 @@ export class Play {
   private tags = new Map<string, HTMLElement>(); private off: (() => void)[] = [];
   private v3 = new THREE.Vector3(); private beat = 0;
 
-  private constructor(readonly canvas: HTMLCanvasElement, readonly store: Store, readonly level: number, readonly mode: 'title' | 'game', audio: Audio, public look: Look) { this.audio = audio; }
+  private constructor(readonly canvas: HTMLCanvasElement, readonly store: Store, readonly level: number, readonly mode: 'title' | 'game', audio: Audio, public look: Look, readonly rank: Rank = 0) { this.audio = audio; this.key = keyOf(level, rank); }
+  /** under which this castle is kept */ readonly key: string;
 
-  static async open(canvas: HTMLCanvasElement, store: Store, level: number, mode: 'title' | 'game', audio: Audio, from: Save | null, look: Look, alive: () => boolean): Promise<Play | null> {
-    const p = new Play(canvas, store, level, mode, audio, look), tier: Tier = store.book.opts.tier === 'auto' ? guessTier() : store.book.opts.tier;
+  static async open(canvas: HTMLCanvasElement, store: Store, level: number, mode: 'title' | 'game', audio: Audio, from: Save | null, look: Look, alive: () => boolean, rank: Rank = 0): Promise<Play | null> {
+    const p = new Play(canvas, store, level, mode, audio, look, rank), tier: Tier = store.book.opts.tier === 'auto' ? guessTier() : store.book.opts.tier;
     const [stage, lib] = await Promise.all([Stage.create(canvas, MAPS[levelOf(level).map], import.meta.env.DEV && new URLSearchParams(location.search).has('px') ? { ...TIERS[tier], pixel: Number(new URLSearchParams(location.search).get('px')) } : TIERS[tier]), loadLibrary()]);
     if (!alive()) { stage.dispose(); return null; }
-    p.stage = stage; p.sim = new Sim(stage.land, level, mode === 'title' ? new Set(LEVELS.flatMap((l) => l.gift).concat(FIRST)) : unlocked(store.book.done), from ?? undefined, from?.seed ?? 1 + Math.floor(Math.random() * 1e6));
+    p.stage = stage; p.sim = new Sim(stage.land, level, mode === 'title' ? new Set(LEVELS.flatMap((l) => l.gift).concat(FIRST)) : unlocked(store.book.done), from ?? undefined, from?.seed ?? 1 + Math.floor(Math.random() * 1e6), rank);
     if (mode === 'title' && !from) showcase(p.sim);
     p.view = new View(stage, p.sim, lib, styleOf(look)); p.view.sound = (w, x, z, k) => audio.at(w, x, z, k);
     p.start(); return p;
@@ -212,10 +213,10 @@ export class Play {
   async portrait() { const b = await this.grab(640); if (!b) return; const s = await new Promise<string>((r) => { const f = new FileReader(); f.onload = () => r(f.result as string); f.readAsDataURL(b); }); await this.store.pic(this.level, s); }
 
   // ------------------------------------------------------------ keeping it
-  keep() { if (this.mode !== 'game' || this.sim.lost) return; const old = this.store.book.slots[this.level]; if (this.sim.phase === 'day' || this.sim.phase === 'dusk' || !old) this.store.book.slots[this.level] = { last: this.sim.save(), dawn: old?.dawn ?? null, at: Date.now(), look: this.look }; else old.look = this.look; const b = this.store.book, s = this.sim.splendour; if (s > (b.best[this.level] ?? 0)) b.best[this.level] = s; }
+  keep() { if (this.mode !== 'game' || this.sim.lost) return; const old = this.store.book.slots[this.key]; if (this.sim.phase === 'day' || this.sim.phase === 'dusk' || !old) this.store.book.slots[this.key] = { last: this.sim.save(), dawn: old?.dawn ?? null, at: Date.now(), look: this.look }; else old.look = this.look; const b = this.store.book, s = this.sim.splendour; if (s > (b.best[this.key] ?? 0)) b.best[this.key] = s; }
   /** The shelf was replaced by a file: do not write this castle over it. */
   forget() { this.dead = true; for (const f of this.off) f(); this.off = []; }
-  private dawnSave() { const s = this.sim.save(); this.store.book.slots[this.level] = { last: s, dawn: s, at: Date.now(), look: this.look }; void this.store.save(); }
+  private dawnSave() { const s = this.sim.save(); this.store.book.slots[this.key] = { last: s, dawn: s, at: Date.now(), look: this.look }; void this.store.save(); }
 
   // ------------------------------------------------------------ what happened
   private flush() { const l = this.sim.events.splice(0); if (!l.length) return; this.view.handle(l); for (const e of l) this.hear(e); }
@@ -225,13 +226,13 @@ export class Play {
     else if (e.k === 'add' || e.k === 'gone' || e.k === 'change' || e.k === 'fall' || e.k === 'built') { this.planDirty = true; if (e.k === 'gone' && this.sel === e.s) { this.sel = null; } }
     else if (e.k === 'horn' && sim.phase === 'night') { const g = sim.land.map.gates[e.front], w = side(g.x, g.z); this.toast(`More of them: ${w.toLowerCase()}`, 'warn', g.x * 0.55, g.z * 0.55); }
     else if (e.k === 'boss') { const u = e.u; this.cine = { kind: 'boss', t: 0, dur: 5, u, back: { ...this.stage.rig.want } }; this.take(null); this.show(u.def.name, u.def.line, 'boss', 5); }
-    else if (e.k === 'won') { const first = !this.store.book.done[this.level]; this.fresh = first; this.store.book.done[this.level] = Math.max(this.store.book.done[this.level] ?? 0, sim.stars3); this.cine = { kind: 'won', t: 0, dur: 9, back: { ...this.stage.rig.want } }; this.audio.ui('win'); this.view.hold = 7.1; void this.store.save(); }
-    else if (e.k === 'lost') { this.cine = { kind: 'lost', t: 0, dur: 5.5, back: { ...this.stage.rig.want } }; this.audio.ui('lose'); this.take(null); }
+    else if (e.k === 'won') { const first = !this.store.book.done[this.key]; this.fresh = first; this.store.book.done[this.key] = Math.max(this.store.book.done[this.key] ?? 0, sim.stars3); this.cine = { kind: 'won', t: 0, dur: 9, back: { ...this.stage.rig.want } }; this.audio.ui('win'); this.view.hold = 7.1; void this.store.save(); }
+    else if (e.k === 'lost') { this.cine = { kind: 'lost', t: 0, dur: 5.5, back: { ...this.stage.rig.want } }; this.audio.ui('lose'); this.take(null); if (this.rank > 1 && !sim.won) { delete this.store.book.slots[this.key]; void this.store.save(); } }
     else if (e.k === 'phase') {
       this.planDirty = true;
-      if (e.phase === 'dusk') { this.letGo(); this.keep(); void this.store.save(); this.chance = null; this.view.goodbye(); this.killsAt = sim.stats.kills; this.lostAt = sim.stats.lostWalls; this.look3(false); if (this.tool && this.tool.t !== 'power') this.take(null); this.audio.ui('horn'); this.show(sim.plan.boss ? 'The last night' : `Night ${sim.attack}`, sim.plan.boss ? `${FOES[sim.plan.boss].name} is coming.` : `From the ${this.words(sim.plan.fronts.slice(0, sim.plan.fronts.length - sim.plan.hidden))}${sim.nightKind !== 'clear' ? `. ${{ blood: 'Blood moon', fog: 'Fog', storm: 'Storm' }[sim.nightKind]}.` : '.'}`, 'night', 5); }
+      if (e.phase === 'dusk') { this.letGo(); this.keep(); void this.store.save(); this.chance = null; this.view.goodbye(); this.killsAt = sim.stats.kills; this.lostAt = sim.stats.lostWalls; this.look3(false); if (this.tool && this.tool.t !== 'power') this.take(null); this.audio.ui('horn'); this.show(sim.plan.last ? 'The last night' : `Night ${sim.attack}`, sim.plan.boss ? `${FOES[sim.plan.boss].name} is coming.` : `From the ${this.words(sim.plan.fronts.slice(0, sim.plan.fronts.length - sim.plan.hidden))}${sim.nightKind !== 'clear' ? `. ${{ blood: 'Blood moon', fog: 'Fog', storm: 'Storm' }[sim.nightKind]}.` : '.'}`, 'night', 5); }
       if (e.phase === 'dawn') { this.audio.ui('dawn'); this.report = { n: sim.attack - 1, tribute: sim.tribute, kills: sim.stats.kills - this.killsAt, lost: sim.stats.lostWalls - this.lostAt, until: performance.now() + 9000 }; if (this.speed > 1) this.speed = 1; }
-      if (e.phase === 'day') { this.dawnSave(); this.chanceAt = this.level > 0 && !sim.free && sim.attack > 1 && !sim.plan.boss && Math.random() < 0.55 ? sim.time + 14 + Math.random() * 16 : 0; if (sim.plan.boss && !sim.won) this.show('Tonight, the last of them', `${FOES[sim.plan.boss].name}. ${FOES[sim.plan.boss].line}`, 'boss', 7); }
+      if (e.phase === 'day') { this.dawnSave(); this.chanceAt = this.level > 0 && !sim.free && sim.attack > 1 && !sim.plan.boss && Math.random() < 0.55 ? sim.time + 14 + Math.random() * 16 : 0; if (sim.plan.boss && !sim.won) this.show(sim.plan.last ? 'Tonight, the last of them' : 'An old enemy, tonight', `${FOES[sim.plan.boss].name}. ${FOES[sim.plan.boss].line}`, 'boss', 7); }
       this.poke();
     }
   }

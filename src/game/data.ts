@@ -199,6 +199,8 @@ export interface LevelDef {
   pool: [FoeKind, number, number][];
   fronts: [number, number][];
   start: Bag; day: number; gift: Unlock[]; splendour: number; cunning: number;
+  /** harder ranks only: how much more the bosses take and deal */ might?: number;
+  /** Legend only: an earlier boss comes halfway */ guest?: { at: number; boss: FoeKind };
 }
 /** Castle 0, where the game is taught. Three short nights, and a keep that cannot fall. */
 export const LESSON: LevelDef = { map: 'glen', attacks: 3, boss: 'boss_whelp', epithet: 'How it is done', size: 5, grow: 1.5, strong: 0.75, pool: [['goblin', 1, 5], ['goblin_archer', 2, 2]], fronts: [[1, 1]], start: { gold: 240, wood: 400, stone: 180 }, day: 100, gift: [], splendour: 40, cunning: 0 };
@@ -217,6 +219,25 @@ export const LEVELS: LevelDef[] = [
   { map: 'fork', attacks: 14, boss: 'boss_lich', epithet: 'The dead keep coming', size: 28, grow: 1.27, strong: 1.86, pool: [['skeleton', 1, 5], ['skeleton_archer', 1, 2.5], ['wraith', 2, 2], ['dark_knight', 3, 2], ['spider', 4, 1.5], ['gargoyle', 5, 2], ['dark_rider', 6, 1.6], ['troll', 7, 1.4], ['catapult', 7, 1.2], ['shaman', 6, 1.2]], fronts: [[1, 2], [4, 3], [9, 4]], start: { gold: 800, wood: 900, stone: 800 }, day: 105, gift: ['squad:guard'], splendour: 540, cunning: 1.15 },
   { map: 'crown', attacks: 15, boss: 'boss_dragon', epithet: 'A castle worth burning', size: 32, grow: 1.27, strong: 2.05, pool: [['orc', 1, 3], ['skeleton', 1, 3], ['goblin_archer', 1, 2], ['orc_brute', 2, 2], ['dark_knight', 3, 2], ['gargoyle', 3, 2], ['wraith', 4, 1.6], ['spider', 4, 1.6], ['troll', 5, 1.8], ['dark_rider', 6, 1.8], ['ram', 6, 1.2], ['catapult', 7, 1.4], ['shaman', 5, 1.4], ['sapper', 5, 1.5]], fronts: [[1, 2], [4, 3], [8, 4], [12, 5]], start: { gold: 900, wood: 900, stone: 900 }, day: 105, gift: ['endless'], splendour: 600, cunning: 1.25 },
 ];
+
+/** Every castle but the lesson can be held three times over: 0 as told above, 1 Knight, 2 Legend. */
+export type Rank = 0 | 1 | 2;
+export const RANKS: { name: string; line: string }[] = [
+  { name: 'Squire', line: 'A fair fight, while you learn the land.' },
+  { name: 'Knight', line: 'More of them, sooner, from more sides. Plan every day.' },
+  { name: 'Legend', line: 'An old enemy comes halfway. If the keep falls, you start over.' },
+];
+/** Per castle: how many times harder the attacks are as Knight and as Legend, half by number and half by strength. Found with the robot player, see docs/DESIGN.md. */
+export const HARDER: [number, number][] = [[1.6, 2.4], [1.5, 2.2], [1.45, 2.1], [1.3, 1.8], [1.4, 2], [1.4, 2], [1.4, 2], [1.35, 1.9], [1.35, 1.9], [1.25, 1.6]];
+/** The castle as it is met at this rank. */
+export function ranked(level: number, rank: Rank): LevelDef {
+  const d = levelOf(level); if (!rank || level < 1) return d;
+  const sooner = <T extends [unknown, number, ...number[]]>(l: T[], by: number) => l.map((p) => [p[0], Math.max(1, p[1] - by), ...p.slice(2)] as unknown as T);
+  const hard = HARDER[level - 1][rank - 1];
+  return { ...d, size: d.size * hard ** 0.55, strong: d.strong * hard ** 0.45, cunning: d.cunning + rank * 0.25, might: hard ** 0.6,
+    pool: sooner(d.pool, rank), fronts: d.fronts.map(([n, c]) => [c === d.fronts[0][1] ? n : Math.max(2, n - rank), c]),
+    ...(rank > 1 ? { guest: { at: Math.ceil(d.attacks / 2), boss: level > 1 ? LEVELS[level - 2].boss : 'boss_whelp' } } : {}) };
+}
 
 export type NightKind = 'clear' | 'blood' | 'fog' | 'storm';
 export const NIGHTS: Record<NightKind, { name: string; line: string }> = {
