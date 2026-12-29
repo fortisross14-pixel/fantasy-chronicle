@@ -1,10 +1,12 @@
 import { Bell, Camera, Eye, FastForward, Flame, Hammer, Lock, Menu, Pause, Play as Go, RotateCw, Snowflake, Target, X, Zap, Undo2, Check, Moon, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BUILDS, crewOf, FOES, NIGHTS, POWERS, RANKS, RES, RES_NAME, TOWERS, WALLS, type FoeKind, type Group, type PowerKind, type Res, type Unlock } from '../game/data';
+import { BUILDS, FOES, NIGHTS, POWERS, RANKS, RES, RES_NAME, TOWERS, WALLS, type FoeKind, type Group, type PowerKind, type Res, type Unlock } from '../game/data';
 import { GRADE, type Play, type Tool } from '../game/play';
 import { side } from '../game/sim';
 import type { FeatureKind } from '../castle/plan';
 import type { TowerKind } from '../castle/towers';
+import { ANSWERS, GUESTS, PLANS } from '../game/loop';
+import { Dawn, Omens } from './Dawn';
 import { art, Btn, clock, Cost, givenBy, many, ResIcon, SHIELD } from './bits';
 
 export const POWER_ICON: Record<PowerKind, ReactNode> = { volley: <Target />, masons: <Hammer />, lightning: <Zap />, frost: <Snowflake />, meteor: <Flame /> };
@@ -26,7 +28,8 @@ function Stores({ play }: { play: Play }) {
         <button type="button" className={`res small${pp.used > pp.have ? ' short' : ''}`} onClick={() => setOpen(open === 'people' ? null : 'people')}><ResIcon r="people" size={21} /><b>{pp.have - pp.used}</b><small>free of {pp.have}</small></button>
         <button type="button" className="res small" onClick={() => setOpen(open === 'splendour' ? null : 'splendour')}><ResIcon r="splendour" size={21} /><b>{sp}</b><small>{sp >= want ? 'splendid' : `of ${want}`}</small><i className="meter"><i style={{ width: `${Math.min(100, (sp / want) * 100)}%` }} /></i></button>
       </div>
-      {open && <p className="note panel" onClick={() => setOpen(null)}>{open === 'people' ? 'Towers, workshops and soldiers need people. Houses and a bigger keep bring them.' : open === 'splendour' ? `How fine the castle looks. More splendour, more gold at dawn. Reach ${want} for a crown.` : `${RES_NAME[open as Res]}: room for ${cap}. A storehouse or a bigger keep makes more room.`}</p>}
+      {(sim.guests.length > 0 || sim.plans.length > 0) && <div className="friends">{sim.guests.map((g) => <button key={g} type="button" title={`${GUESTS[g].name}. ${GUESTS[g].line}`} onClick={() => setOpen(open === g ? null : g)}><img src={art(GUESTS[g].pic)} alt={GUESTS[g].name} /></button>)}{sim.plans.map((g) => <button key={g} type="button" className="plan" title={`${PLANS[g].name}. ${PLANS[g].line} ${PLANS[g].but}`} onClick={() => setOpen(open === g ? null : g)}><img src={art(PLANS[g].pic)} alt={PLANS[g].name} /></button>)}</div>}
+      {open && <p className="note panel" onClick={() => setOpen(null)}>{GUESTS[open] ? `${GUESTS[open].name}. ${GUESTS[open].line}` : PLANS[open] ? `${PLANS[open].name}. ${PLANS[open].line} ${PLANS[open].but}` : open === 'people' ? 'Towers, workshops and soldiers need people. Houses and a bigger keep bring them.' : open === 'splendour' ? `How fine the castle looks. More splendour, more gold at dawn. Reach ${want} for a crown.${sim.mark !== null ? ` At ${sim.mark}, somebody asks to stay.` : ''}` : `${RES_NAME[open as Res]}: room for ${cap}. A storehouse or a bigger keep makes more room.`}</p>}
     </div>
   );
 }
@@ -58,7 +61,7 @@ function Arch({ play }: { play: Play }) {
 /** One shield for each road they will use tonight, and how well it is watched. */
 function Roads({ play }: { play: Play }) {
   const { sim, routes } = play; if (sim.phase !== 'day' || sim.free || !routes.length || play.lesson?.has('roads') === false) return null; const g = sim.land.map.gates;
-  return <div className="roads">{routes.map((r) => <button key={r.front} type="button" className={`road g${r.grade}`} onClick={() => { const q = play.routes.find((o) => o.front === r.front)!, p = q.pts.find(([x, z]) => Math.hypot(x, z) < 46) ?? q.pts[0]; if (p) play.goto(p[0], p[1], 92); if (!play.scout) play.look3(true); }}><b>{side(g[r.front].x, g[r.front].z)}</b><span>{GRADE[r.grade]}</span></button>)}{sim.plan.hidden > 0 && <span className="road hid"><b>?</b><span>one more road</span></span>}</div>;
+  return <div className="roads">{routes.map((r) => <button key={r.front} type="button" className={`road g${r.grade}`} onClick={() => { const q = play.routes.find((o) => o.front === r.front)!, p = q.pts.find(([x, z]) => Math.hypot(x, z) < 46) ?? q.pts[0]; if (p) play.goto(p[0], p[1], 92); if (!play.scout) play.look3(true); }}><b>{side(g[r.front].x, g[r.front].z)}</b><span>{GRADE[r.grade]}</span></button>)}{!sim.free && sim.plan.answers.length > 0 && <button type="button" className="road learnt" title="What they learned from you" onClick={() => !play.scout && play.look3(true)}><b>{sim.plan.answers.length > 1 && !sim.plan.veiled ? `${sim.plan.answers.length} answers` : ANSWERS[sim.plan.answers[0]].name}</b><span>they learned</span></button>}{sim.plan.hidden > 0 && <span className="road hid"><b>?</b><span>one more road</span></span>}</div>;
 }
 
 /** Glows while the lesson waits for it. */
@@ -82,7 +85,7 @@ const TABS: [Tab, string, string][] = [['walls', 'Walls', 'wall/2'], ['towers', 
 function cards(tab: Tab, play: Play): Card[] {
   const { sim } = play, build = (g: (k: FeatureKind) => boolean) => (Object.keys(BUILDS) as FeatureKind[]).filter(g).map((k): Card => { const d = BUILDS[k], n = [...sim.structs.values()].filter((s) => s.kind === k && !s.ruin).length; return { id: k, name: d.name, line: `${d.line}`, pic: `build/${k}`, cost: d.cost, crew: Math.max(0, -(d.people ?? 0)), need: `build:${k}`, tool: { t: 'build', kind: k, ry: 0, look: 0 }, left: d.max ? `${n} of ${d.max}` : undefined }; });
   if (tab === 'walls') return [...([1, 2, 3] as const).map((l): Card => ({ id: `w${l}`, name: WALLS[l].name, line: l === 1 ? 'Quick and cheap. Click where it starts, then where it ends.' : l === 2 ? 'Real masonry. Bowmen can stand on it.' : 'As high as a house, with stones the size of oxen.', pic: `wall/${l}`, cost: Object.fromEntries(Object.entries(WALLS[l].per).map(([k, v]) => [k, v * 10])), per: true, need: l === 3 ? 'wall:3' : undefined, tool: { t: 'wall', level: l } })), { id: 'gate', name: 'Gate', line: 'Set it into a straight wall. Closed at night. They will aim for it.', pic: 'wall/gate2', cost: WALLS[1].gate, tool: { t: 'gate' } }];
-  if (tab === 'towers') return (Object.keys(TOWERS) as TowerKind[]).map((k) => ({ id: k, name: TOWERS[k].name, line: TOWERS[k].line, pic: `tower/${k}1`, cost: TOWERS[k].levels[0].cost, crew: crewOf(k), need: `tower:${k}`, tool: { t: 'tower', kind: k } }));
+  if (tab === 'towers') return (Object.keys(TOWERS) as TowerKind[]).map((k) => ({ id: k, name: TOWERS[k].name, line: TOWERS[k].line, pic: `tower/${k}1`, cost: TOWERS[k].levels[0].cost, crew: play.sim.crew(k), need: `tower:${k}`, tool: { t: 'tower', kind: k } }));
   if (tab === 'men') return build((k) => BUILDS[k].group === 'defend');
   return build((k) => BUILDS[k].group === tab);
 }
@@ -148,12 +151,12 @@ function Teacher({ play }: { play: Play }) {
     </div></div>;
 }
 function Report({ play }: { play: Play }) {
-  const { sim, routes } = play, [who, setWho] = useState<FoeKind | null>(null); if (!play.scout || sim.phase !== 'day') return null; const list = (Object.entries(sim.plan.count) as [FoeKind, number][]).sort((a, b) => FOES[b[0]].worth - FOES[a[0]].worth), n = list.reduce((a, [, c]) => a + c, 0), weak = play.weakest(), g = sim.land.map.gates, nk = sim.plan.night;
+  const { sim, routes } = play, [who, setWho] = useState<FoeKind | null>(null); if (!play.scout || sim.phase !== 'day') return null; const list = (Object.entries(sim.plan.count) as [FoeKind, number][]).sort((a, b) => FOES[b[0]].worth - FOES[a[0]].worth), n = list.reduce((a, [, c]) => a + c, 0), weak = play.weakest(), g = sim.land.map.gates;
   return (
     <aside className="report panel">
       <header><h3>{play.yard ? 'The roads' : sim.free ? 'If you sound the horn' : 'Tonight'}</h3><button type="button" className="x" onClick={() => play.look3(false)} aria-label="Close"><X size={20} /></button></header>
       {play.yard ? <p className="lead">How an army would come, and where you would see it.</p> : <p className="lead">{n} of them, from the {play.words(sim.plan.fronts.slice(0, sim.plan.fronts.length - sim.plan.hidden))}{sim.plan.hidden ? '. And someone we did not see.' : '.'}</p>}
-      {nk !== 'clear' && <p className="omen"><Moon size={18} />{NIGHTS[nk].name}: {NIGHTS[nk].line}</p>}
+      {!play.yard && <Omens play={play} />}
       <div className="who">{sim.plan.boss && <button type="button" className={`face boss${who === sim.plan.boss ? ' on' : ''}`} onClick={() => setWho(who === sim.plan.boss ? null : sim.plan.boss)}><img src={art(`foe/${sim.plan.boss}`)} alt={FOES[sim.plan.boss].name} /></button>}{list.map(([k, c]) => <button key={k} type="button" className={`face${who === k ? ' on' : ''}`} onClick={() => setWho(who === k ? null : k)}><img src={art(`foe/${k}`)} alt={FOES[k].name} /><b>{c}</b></button>)}</div>
       {who && <p className="line"><b>{FOES[who].name}.</b> {FOES[who].line}</p>}
       <ul>{routes.map((r) => <li key={r.front} className={`g${r.grade}`}><span>{side(g[r.front].x, g[r.front].z)}</span><i><i style={{ width: `${Math.min(100, (r.guard / r.need) * 62)}%` }} /></i><em>{GRADE[r.grade]}</em></li>)}</ul>
@@ -168,7 +171,7 @@ function Chancer({ play }: { play: Play }) {
   return <div className="chance panel"><img src={art(face === 'goblin' ? 'foe/goblin' : face === 'hero' ? 'unit/hero' : face === 'horse' ? 'unit/knight' : 'build/house')} alt="" /><div><h3>{q.done ? q.done : q.c.title}</h3>{!q.done && <><p>{q.c.text}</p><div className="pair">{[q.c.a, q.c.b].map((o, i) => <Btn key={i} tone={i ? 'blue' : 'gold'} disabled={!!o.cost && !play.sim.can(o.cost)} onClick={() => play.answer(!i)}><b>{o.label}</b><small>{o.note}</small></Btn>)}</div></>}</div></div>;
 }
 function Tally({ play }: { play: Play }) {
-  const r = play.report; if (!r || play.cine) return null;
+  const r = play.report; if (!r || play.cine || play.dawn) return null;
   if (play.sel || play.squad) return null; // never over an open panel
   return <div className="tally panel" onClick={() => { play.report = null; play.poke(); }}><h3>Night {r.n} is over</h3><p>{r.kills} of them stayed. {r.lost ? `You lost ${many(r.lost, 'stretch of wall', 'stretches of wall')}.` : 'Not one stone fell.'}{r.hero ? ` Your new ${r.hero.name} felled ${r.hero.kills}.` : ''}</p><div className="gain"><Sparkles size={18} /><Cost bag={r.tribute} size={20} /></div></div>;
 }
@@ -191,12 +194,12 @@ export function Hud({ play, children }: { play: Play; children?: ReactNode }) {
   const quiet = !!play.cine || !!play.over || !!play.photo;
   return <>
     <div className="tags" ref={tags} />
-    {!quiet && <div className={`hud${play.touch ? ' touch' : ''}${play.sel || play.squad ? ' side' : ''}${play.yard ? ' yard' : ''}`}>
+    {!quiet && <div className={`hud${play.touch ? ' touch' : ''}${play.sel || play.squad ? ' side' : ''}${play.yard ? ' yard' : ''}${play.dawn?.open ? ' morning' : ''}`}>
       <div className="topleft">{play.yard ? <YardNote play={play} /> : <Stores play={play} />}{play.lesson && <Teacher play={play} />}{play.scout && play.lesson?.has('report') !== false ? <Report play={play} /> : <Tip play={play} />}</div>
-      <div className="topmid">{!play.yard && <Arch play={play} />}<Roads play={play} />{sim.phase === 'day' && !play.tool && (!sim.held || play.lesson?.press === 'horn') && <button type="button" className={`horn${hot(play, 'horn')}`} onClick={() => play.horn()}><Bell size={18} />{sim.held ? 'Sound the horn' : sim.free ? 'Call an attack' : sim.clock > 8 ? `Start now: ${sim.dare} stone at dawn` : 'Here they come'}</button>}<Toasts play={play} /></div>
+      <div className="topmid">{!play.yard && <Arch play={play} />}<Roads play={play} />{sim.phase === 'day' && !play.tool && (!sim.held || play.lesson?.press === 'horn') && <button type="button" className={`horn${hot(play, 'horn')}`} onClick={() => play.horn()}><Bell size={18} />{sim.held ? 'Sound the horn' : sim.free ? 'Call an attack' : sim.clock > 8 ? `Start now: ${sim.dare} ${sim.bold ? 'stone, 1 more spoil' : 'stone at dawn'}` : 'Here they come'}</button>}{play.dawn && !play.dawn.open && (sim.offer.length > 0 || sim.asking.length > 0) && <Btn tone="gold" className="claim" onClick={() => play.openDawn()}><Sparkles size={18} />{sim.offer.length ? 'Choose your spoils' : 'A guest is waiting'}</Btn>}<Toasts play={play} /></div>
       <div className="topright"><Controls play={play} /></div>
       <div className="bottom"><Hand play={play} /><Builder play={play} /></div>
-      {children}<Chancer play={play} /><Tally play={play} />
+      {children}<Chancer play={play} /><Tally play={play} /><Dawn play={play} />
       {sim.ruins.length > 1 && sim.phase === 'day' && !play.sel && !play.tool && !play.scout && <Btn tone="gold" className="mendall" onClick={() => play.mendAll()}><Hammer size={18} />Rebuild {sim.ruins.length} ruins<Cost bag={sim.ruins.reduce((a, s) => { for (const [k, v] of Object.entries(sim.rebuildCost(s))) a[k as Res] = (a[k as Res] ?? 0) + v; return a; }, {} as Record<Res, number>)} play={play} size={15} /></Btn>}
     </div>}
   </>;

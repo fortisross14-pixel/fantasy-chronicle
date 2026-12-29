@@ -7,7 +7,8 @@ import { U } from '../world/shared';
 import { loadLibrary } from '../units/crowd';
 import { Audio, type Mood } from '../ui/audio';
 import { CHANCES, type Chance } from './chance';
-import { crewOf, BUILDS, FIRST, FOES, LEVELS, levelOf, POWERS, TOWERS, TROOPS, WALLS, times, type Bag, type PowerKind, type Rank, type SquadKind, type Unlock } from './data';
+import { crowns, handSize, PLANS, type Mastery } from './loop';
+import { BUILDS, FIRST, FOES, LEVELS, levelOf, POWERS, TOWERS, TROOPS, WALLS, times, type Bag, type PowerKind, type Rank, type SquadKind, type Unlock } from './data';
 import { styleOf } from './look';
 import { showcase } from './showcase';
 import { Sim, side, type Save } from './sim';
@@ -31,6 +32,10 @@ let toastId = 1;
 /** What a player may build, from the castles finished so far. */
 export function unlocked(done: Record<string, number>): Set<Unlock> { const s = new Set<Unlock>(FIRST); LEVELS.forEach((l, i) => { if (done[i + 1]) l.gift.forEach((g) => s.add(g)); }); return s; }
 
+/** The plans that come along to a new castle: owned, and no more than can be carried. */
+export const handOf = (b: Store['book']) => b.hand.filter((p) => b.plans.includes(p) && PLANS[p]).slice(0, handSize(b.done));
+export const purse = (b: Store['book']) => crowns(b.done, b.plans);
+
 /** One castle being played: time, camera, hand and ear. The interface only looks at this. */
 export class Play {
   stage!: Stage; sim!: Sim; view!: View;
@@ -42,6 +47,8 @@ export class Play {
   scout = false; routes: Route[] = []; grade: 0 | 1 | 2 | 3 = 3;
   toasts: Toast[] = []; banner: Banner | null = null;
   report: { n: number; tribute: Bag; kills: number; lost: number; until: number; /** what was built that day and did most */ hero?: { name: string; kills: number } } | null = null;
+  /** the morning's card: what the night left and the choices it brings; `chapter` on every third */ dawn: { n: number; kills: number | null; lost: number; tribute?: Bag; hero?: { name: string; kills: number }; chapter: number; open: boolean } | null = null;
+  onRest: () => void = () => {};
   chance: { c: Chance; until: number; done?: string } | null = null;
   over: 'won' | 'lost' | null = null; fresh = false;
   photo: { hour: number; blur: number; lift: number; clean: boolean } | null = null;
@@ -74,7 +81,7 @@ export class Play {
     const p = new Play(canvas, store, level, mode, audio, look, rank, yard), tier: Tier = store.book.opts.tier === 'auto' ? guessTier() : store.book.opts.tier;
     const [stage, lib] = await Promise.all([Stage.create(canvas, MAPS[levelOf(level).map], import.meta.env.DEV && new URLSearchParams(location.search).has('px') ? { ...TIERS[tier], pixel: Number(new URLSearchParams(location.search).get('px')) } : TIERS[tier]), loadLibrary()]);
     if (!alive()) { stage.dispose(); return null; }
-    p.stage = stage; p.sim = new Sim(stage.land, level, mode === 'title' ? new Set(LEVELS.flatMap((l) => l.gift).concat(FIRST)) : unlocked(store.book.done), from ?? undefined, from?.seed ?? 1 + Math.floor(Math.random() * 1e6), rank, yard);
+    p.stage = stage; p.sim = new Sim(stage.land, level, mode === 'title' ? new Set(LEVELS.flatMap((l) => l.gift).concat(FIRST)) : unlocked(store.book.done), from ?? undefined, from?.seed ?? 1 + Math.floor(Math.random() * 1e6), rank, yard, from || mode === 'title' ? [] : handOf(store.book));
     if (mode === 'title' && !from) showcase(p.sim);
     p.view = new View(stage, p.sim, lib, styleOf(look)); p.view.sound = (w, x, z, k) => audio.at(w, x, z, k);
     p.start(); return p;
@@ -84,7 +91,7 @@ export class Play {
     const { rig } = this.stage, k = this.sim.keep; this.killsAt = this.sim.stats.kills; this.lostAt = this.sim.stats.lostWalls;
     rig.want = { x: k.x, z: k.z, dist: 74, yaw: k.ry + 0.42, pitch: 0.56 }; rig.jump(); rig.shakeScale = this.store.book.opts.shake;
     if (this.mode === 'title') { this.stage.shift = 0.17; this.view.hold = 17.1; rig.want.dist = 104; rig.want.pitch = 0.2; rig.lift = 11; rig.jump(); this.sim.phase = 'day'; this.sim.clock = 1e9; }
-    else { this.listen(); if (!this.level && !this.sim.won) this.lesson = new Lesson(this); if (this.yard) { if (this.sim.structs.size < 2) this.show('The Yard', 'Everything is free, and nobody comes.', 'day', 5); } else if (this.level && this.sim.time === 0 && this.sim.attack === 1 && !this.sim.won) this.show('The first day', 'Build a woodcutter first, then something with arrows.', 'day', 7); }
+    else { this.listen(); if (this.level && !this.yard && (this.sim.offer.length || this.sim.asking.length)) this.dawn = { n: this.sim.attack - 1, kills: null, lost: 0, chapter: 0, open: true }; if (!this.level && !this.sim.won) this.lesson = new Lesson(this); if (this.yard) { if (this.sim.structs.size < 2) this.show('The Yard', 'Everything is free, and nobody comes.', 'day', 5); } else if (this.level && this.sim.time === 0 && this.sim.attack === 1 && !this.sim.won) this.show('The first day', 'Build a woodcutter first, then something with arrows.', 'day', 7); }
     const size = () => this.stage.resize(this.canvas.clientWidth || innerWidth, this.canvas.clientHeight || innerHeight), ro = new ResizeObserver(size); ro.observe(this.canvas); size(); this.off.push(() => ro.disconnect());
     this.stage.onSlow = () => this.poke(); this.stage.renderer.domElement.addEventListener('webglcontextlost', this.lost); this.off.push(() => this.stage.renderer.domElement.removeEventListener('webglcontextlost', this.lost));
     this.last = performance.now(); if (!this.store.book.opts.flash) U.uFlash.value = 0; this.raf = requestAnimationFrame(this.loop);
@@ -204,7 +211,19 @@ export class Play {
   back() { if (this.photo) this.shoot(false); else if (this.tool?.t === 'wall' && this.from) { this.from = null; this.hover(); this.poke(); } else if (this.tool) this.take(null); else if (this.draft) { this.letGo(); this.poke(); } else if (this.sel || this.squad) this.choose(null); else if (this.scout) this.look3(false); else { this.menu = !this.menu; this.poke(); } }
   menu = false;
   look3(on: boolean) { this.scout = on; this.planDirty = true; this.audio.ui('open'); if (on && this.sim.phase === 'day') { const r = this.stage.rig; if (r.want.dist < 110) r.want.dist = 128; r.want.pitch = Math.max(r.want.pitch, 0.86); this.hint('scout'); } this.poke(); }
-  upgrade(list: Struct[]) { let n = 0, why = ''; this.sim.remember(() => { for (const s of list) { const q = this.sim.next(s); if (!q) continue; if (q.why) { why = q.why; continue; } if (this.sim.upgrade(s)) n++; } }); if (!n && why) this.nope(why); this.planDirty = true; this.flush(); this.poke(); }
+  // ---- the morning's choices
+  spoil(id: string) { if (!this.sim.spoil(id)) return; this.audio.ui('coin'); this.planDirty = true; this.flush(); this.keep(); this.settleDawn(); }
+  welcome(id: string) { if (!this.sim.welcome(id)) return; this.audio.ui('lovely'); this.planDirty = true; this.keep(); this.settleDawn(); }
+  private settleDawn() { void this.store.save(); this.poke(); }
+  closeDawn() { const d = this.dawn; if (!d) return; if (this.sim.offer.length || this.sim.asking.length) d.open = false; else this.dawn = null; this.audio.ui('click'); this.poke(); }
+  openDawn() { if (!this.dawn) return; this.dawn.open = true; this.take(null); this.choose(null); this.audio.ui('open'); this.poke(); }
+  /** Raises a tower to its third level the chosen way, or teaches it the other one. */
+  master(s: Struct, way: Mastery) {
+    const q = s.level === 2 ? this.sim.next(s) : null; if (q?.why) { this.nope(q.why); return; }
+    if (!this.sim.remember(() => (s.level === 2 ? this.sim.upgrade(s, way) : this.sim.learn(s, way)))) { this.nope(`Not enough ${this.sim.lacks(this.sim.relearnCost(s))}`); return; }
+    this.audio.ui('lovely'); this.planDirty = true; this.flush(); this.poke();
+  }
+  upgrade(list: Struct[]) { if (list.length === 1 && list[0].type === 'tower' && list[0].level === 2) { this.nope('Choose one of the two'); return; } let n = 0, why = ''; this.sim.remember(() => { for (const s of list) { const q = this.sim.next(s); if (!q) continue; if (q.why) { why = q.why; continue; } if (this.sim.upgrade(s)) n++; } }); if (!n && why) this.nope(why); this.planDirty = true; this.flush(); this.poke(); }
   sell(s: Struct) { this.sim.remember(() => this.sim.sell(s)); this.sel = null; this.audio.ui('coin'); this.planDirty = true; this.flush(); this.poke(); }
   mend(s: Struct) { if (!this.sim.remember(() => this.sim.rebuild(s))) this.nope('Not enough'); this.planDirty = true; this.flush(); this.poke(); }
   mendAll() { let n = 0; this.sim.remember(() => { for (const s of this.sim.ruins) if (this.sim.rebuild(s)) n++; }); if (!n) this.nope('Not enough'); this.planDirty = true; this.flush(); this.poke(); }
@@ -242,8 +261,8 @@ export class Play {
     else if (e.k === 'lost') { this.cine = { kind: 'lost', t: 0, dur: 5.5, back: { ...this.stage.rig.want } }; this.audio.ui('lose'); this.take(null); if (this.rank > 1 && !sim.won) { delete this.store.book.slots[this.key]; void this.store.save(); } }
     else if (e.k === 'phase') {
       this.planDirty = true;
-      if (e.phase === 'dusk') { this.letGo(); this.keep(); void this.store.save(); this.chance = null; this.view.goodbye(); this.killsAt = sim.stats.kills; this.lostAt = sim.stats.lostWalls; this.look3(false); if (this.tool && this.tool.t !== 'power') this.take(null); this.audio.ui('horn'); this.show(sim.plan.last ? 'The last night' : `Night ${sim.attack}`, sim.plan.boss ? `${FOES[sim.plan.boss].name} is coming.` : `From the ${this.words(sim.plan.fronts.slice(0, sim.plan.fronts.length - sim.plan.hidden))}${sim.nightKind !== 'clear' ? `. ${{ blood: 'Blood moon', fog: 'Fog', storm: 'Storm' }[sim.nightKind]}.` : '.'}`, 'night', 5); }
-      if (e.phase === 'dawn') { this.audio.ui('dawn'); this.report = { n: sim.attack - 1, tribute: sim.tribute, kills: sim.stats.kills - this.killsAt, lost: sim.stats.lostWalls - this.lostAt, until: performance.now() + 9000 }; const h = this.today.sort((a, b) => b.kills - a.kills)[0]; if (h && h.kills > 1) this.report.hero = { name: TOWERS[h.kind as 'archer'].name.toLowerCase(), kills: h.kills }; if (this.speed > 1) this.speed = 1; }
+      if (e.phase === 'dusk') { this.dawn = null; this.letGo(); this.keep(); void this.store.save(); this.chance = null; this.view.goodbye(); this.killsAt = sim.stats.kills; this.lostAt = sim.stats.lostWalls; this.look3(false); if (this.tool && this.tool.t !== 'power') this.take(null); this.audio.ui('horn'); this.show(sim.plan.last ? 'The last night' : `Night ${sim.attack}`, sim.plan.boss ? `${FOES[sim.plan.boss].name} is coming.` : `From the ${this.words(sim.plan.fronts.slice(0, sim.plan.fronts.length - sim.plan.hidden))}${sim.nightKind !== 'clear' ? `. ${{ blood: 'Blood moon', fog: 'Fog', storm: 'Storm' }[sim.nightKind]}.` : '.'}`, 'night', 5); }
+      if (e.phase === 'dawn') { this.audio.ui('dawn'); this.report = { n: sim.attack - 1, tribute: sim.tribute, kills: sim.stats.kills - this.killsAt, lost: sim.stats.lostWalls - this.lostAt, until: performance.now() + 9000 }; const h = this.today.sort((a, b) => b.kills - a.kills)[0]; if (h && h.kills > 1) this.report.hero = { name: TOWERS[h.kind as 'archer'].name.toLowerCase(), kills: h.kills }; const n = sim.attack - 1, chapter = this.level && !sim.free && !sim.won && n % 3 === 0 ? n / 3 : 0; if (chapter || sim.offer.length || sim.asking.length) { this.dawn = { ...this.report, chapter, open: true }; this.take(null); this.choose(null); } if (this.speed > 1) this.speed = 1; }
       if (e.phase === 'day') { this.today = []; this.dawnSave(); this.chanceAt = this.level > 0 && !sim.free && sim.attack > 1 && !sim.plan.boss && Math.random() < 0.55 ? sim.time + 14 + Math.random() * 16 : 0; if (sim.plan.boss && !sim.won) this.show(sim.plan.last ? 'Tonight, the last of them' : 'An old enemy, tonight', `${FOES[sim.plan.boss].name}. ${FOES[sim.plan.boss].line}`, 'boss', 7); }
       this.poke();
     }
@@ -257,7 +276,7 @@ export class Play {
   /** One frame of `dt` seconds; also called by the test bench. */
   frame(dt: number) {
     const { sim, view, stage } = this, rig = stage.rig; this.fps = lerp(this.fps, 1 / dt, 0.05);
-    let k = this.mode === 'title' ? 0 : this.paused || this.menu || this.photo || this.over ? 0 : this.speed; if (this.cine?.kind === 'boss') k = 0.45; else if (this.cine) k = Math.min(1, k || 1); else if (this.lesson) k *= this.lesson.slow; if (view.slowmo > 0) { view.slowmo -= dt; k *= 0.3; }
+    let k = this.mode === 'title' ? 0 : this.paused || this.menu || this.photo || this.over || (this.dawn?.open && sim.phase === 'day') ? 0 : this.speed; if (this.cine?.kind === 'boss') k = 0.45; else if (this.cine) k = Math.min(1, k || 1); else if (this.lesson) k *= this.lesson.slow; if (view.slowmo > 0) { view.slowmo -= dt; k *= 0.3; }
     const sd = dt * k; if (this.mode === 'title') sim.time += dt;
     if (sd > 0) { this.acc += sd; let n = 0; while (this.acc >= STEP && n++ < 12) { view.before(); sim.step(STEP); view.after(); this.acc -= STEP; this.flush(); } if (n > 11) this.acc = 0; } else this.flush();
     this.move(dt); if (this.cine) this.film(dt);
@@ -414,7 +433,7 @@ export class Play {
       for (const q of sim.squads) { const live = q.men.filter((m) => !m.dead); let x = q.x, z = q.z, y = stage.land.floor(q.x, q.z); if (live.length) { x = live.reduce((a, m) => a + m.x, 0) / live.length; z = live.reduce((a, m) => a + m.z, 0) / live.length; y = live.reduce((a, m) => a + m.y, 0) / live.length; } const hp = live.reduce((a, m) => a + m.hp, 0) / (TROOPS[q.kind].count * (live[0]?.max ?? 1)); tag(`q${q.id}`, `tag tag-flag${this.picked.includes(q) ? ' on' : ''}${q.kind === 'hero' && this.lesson?.press === 'flag' ? ' hot' : ''}${live.length ? '' : ' gone'}`, x, y + (q.kind === 'knight' ? 5 : 3.7), z, (e) => { e.style.setProperty('--f', clamp(hp).toFixed(2)); }, (e) => { e.setAttribute('aria-label', TROOPS[q.kind].name); e.innerHTML = `<img alt="" src="${import.meta.env.BASE_URL}art/unit/${q.kind}.webp"><i></i>`; e.onclick = (ev) => { this.touch = this.touch || matchMedia('(pointer: coarse)').matches; if (ev.shiftKey) this.add(q); else this.choose(null, this.picked.length === 1 && this.squad === q ? null : q); }; }); }
       const aiming = this.scout || this.tool?.t === 'tower' || this.tool?.t === 'wall', now = performance.now(); if (sim.phase === 'day' && !this.lesson || this.scout && sim.phase === 'day') for (const r of this.routes) { const up = this.rises.get(r.front), pop = !!up && now - up.at < 2600; if (!aiming && !pop) continue; const was = this.base.find((q) => q.front === r.front), more = was && r.grade !== was.grade; const p = r.pts.find(([x, z]) => Math.hypot(x, z) < 72) ?? r.pts[0]; if (p) tag(`w${r.front}`, `tag tag-road g${r.grade}${pop ? ' pop' : ''}`, p[0], stage.land.floor(p[0], p[1]) + 4, p[1], (e) => { const t = `${side(sim.land.map.gates[r.front].x, sim.land.map.gates[r.front].z)}${more ? `: ${GRADE[was.grade]} → ${GRADE[r.grade]}` : `: ${GRADE[r.grade]}`}`; if (e.textContent !== t) e.textContent = t; }); }
       const g = this.ghost, t = this.tool; if (g && t?.t === 'power' && t.kind === 'masons') { const m = sim.mending(g.x, g.z), txt = m.list.length ? `Mends ${m.list.length}<b class="r-wood">${m.wood}</b>` : 'Nothing is broken here'; tag('ghost', 'tag tag-ghost', g.x, stage.land.floor(g.x, g.z) + 9, g.z, (e) => { if (e.dataset.t !== txt) { e.dataset.t = txt; e.innerHTML = txt; } }); }
-      if (g && t && t.t !== 'power') { const crew = t.t === 'tower' && !this.yard && !g.why ? `<b class="r-people">${crewOf(t.kind)}</b>` : '', c = this.cost(), txt = g.why ?? (c && !this.yard && (t.t !== 'wall' || (this.from && Object.values(c).some((v) => v! > 4))) ? Object.entries(c).map(([k, v]) => `<b class="r-${k}">${v}</b>`).join('') + crew : ''); if (txt) tag('ghost', `tag tag-ghost${g.why ? ' bad' : ''}`, g.x, stage.land.floor(g.x, g.z) + (t.t === 'wall' ? 11 : t.t === 'build' ? 9 : 14), g.z, (e) => { if (e.dataset.t !== txt) { e.dataset.t = txt; e.innerHTML = txt; } }); }
+      if (g && t && t.t !== 'power') { const crew = t.t === 'tower' && !this.yard && !g.why ? `<b class="r-people">${this.sim.crew(t.kind)}</b>` : '', c = this.cost(), txt = g.why ?? (c && !this.yard && (t.t !== 'wall' || (this.from && Object.values(c).some((v) => v! > 4))) ? Object.entries(c).map(([k, v]) => `<b class="r-${k}">${v}</b>`).join('') + crew : ''); if (txt) tag('ghost', `tag tag-ghost${g.why ? ' bad' : ''}`, g.x, stage.land.floor(g.x, g.z) + (t.t === 'wall' ? 11 : t.t === 'build' ? 9 : 14), g.z, (e) => { if (e.dataset.t !== txt) { e.dataset.t = txt; e.innerHTML = txt; } }); }
     }
     // the marks of the lesson
     if (this.lesson && !this.photo && !this.cine && !this.over && !this.menu) {

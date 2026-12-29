@@ -5,12 +5,12 @@ import type { Tier } from '../world/quality';
 export interface Look { stone: StoneLook; roof: RoofLook; cloth: string }
 export interface Opts { tier: Tier | 'auto'; music: number; sfx: number; shake: number; flash: boolean; hints: boolean }
 export interface Slot { last: Save; dawn: Save | null; at: number; look: Look }
-export interface Book { v: 1; rev: number; at: number; done: Record<string, number>; best: Record<string, number>; slots: Record<string, Slot>; opts: Opts; seen: string[]; /** the Yard, kept apart from the castles */ yard?: Slot }
+export interface Book { v: 1; rev: number; at: number; done: Record<string, number>; best: Record<string, number>; slots: Record<string, Slot>; opts: Opts; seen: string[]; /** the Yard, kept apart from the castles */ yard?: Slot; /** plans bought with crowns, and those that come along to the next castle */ plans: string[]; hand: string[] }
 /** Castles, wins and best scores are kept by castle and rank: '3' as Squire, '3r1' as Knight, '3r2' as Legend. */
 export const keyOf = (level: number, rank: Rank = 0) => (rank ? `${level}r${rank}` : `${level}`);
 export const fromKey = (key: string): [number, Rank] => { const [l, r] = key.split('r'); return [Number(l), Number(r ?? 0) as Rank]; };
 export const LOOK: Look = { stone: 'ashlar', roof: 'slate', cloth: '#1f4f9c' };
-export const newBook = (): Book => ({ v: 1, rev: 0, at: 0, done: {}, best: {}, slots: {}, opts: { tier: 'auto', music: 0.55, sfx: 0.75, shake: 1, flash: true, hints: true }, seen: [] });
+export const newBook = (): Book => ({ v: 1, rev: 0, at: 0, done: {}, best: {}, slots: {}, opts: { tier: 'auto', music: 0.55, sfx: 0.75, shake: 1, flash: true, hints: true }, seen: [], plans: [], hand: [] });
 
 const DB = 'citadels-castles', KEY = 'citadels-castles-book', CACHE = 'citadels-legions-saves';
 export type SaveState = { at: number; ok: boolean; text: string };

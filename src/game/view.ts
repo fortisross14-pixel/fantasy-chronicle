@@ -326,6 +326,11 @@ export class View {
     }
     if (u.up && !u.foe) q.y += 0.02;
     this.crowd.draw(kind, q);
+    if (u.foe && !u.dead) {
+      const h = info.height * scale + (mounted ? this.crowd.lib.units[d.mount!].height * 0.5 * scale : 0), f = this.fwd.set(Math.sin(yaw), 0, Math.cos(yaw));
+      if (u.guard === 'shields') this.missiles.put('shield', this.at.set(x + f.x * (u.def.size * 0.8 + 0.3), y + h * 0.5, z + f.z * (u.def.size * 0.8 + 0.3)), f, 0.6 + h * 0.3); else if (u.guard === 'loose') this.missiles.put('pennant', this.at.set(x, y + h + 0.7, z), f, 1.2 + h * 0.12); else if (u.guard === 'hexed') this.missiles.put('iron', this.at.set(x, y + h + 0.6, z), f, 1.2 + h * 0.15);
+      if ((u.lit ?? 0) > this.sim.time) { this.stage.lights.add(x, y + h + 1, z, 6, 1.3, 0.5, 0.14); this.missiles.put('fire', this.at.set(x, y + h + 1 + Math.sin(this.t * 9) * 0.15, z), f, 0.6); }
+    }
     this.trim(u, d, q, info.height * scale, dt);
   }
   /** Torches, magic and breath that people carry with them. */
@@ -369,8 +374,8 @@ export class View {
       if (s.stun > 0 && s.type === 'tower' && this.tick > 0.09) sparks.motes(s.x, stage.land.y(s.x, s.z) + 5 + Math.random() * 6, s.z, 3.4, 2, [1.2, 2.2, 3.4]);
     }
     for (const f of this.falls) { f.f += simDt * 1.5; art.set(f.t, { built: lerp(1, 0.24, clamp(f.f) ** 2), damage: 1, ruin: true }); } this.falls = this.falls.filter((f) => f.f < 1);
-    if (this.tick > 0.09) { this.tick = 0; for (const z of sim.zones) { const y = stage.land.floor(z.x, z.z); if (z.kind !== 'frost') sparks.burn(z.x, z.z, y, z.r, 0.7, z.kind === 'acid'); } }
-    for (const z of sim.zones) if (z.kind !== 'frost') { const y = stage.land.floor(z.x, z.z) + 1, g = z.kind === 'acid'; L.add(z.x, y, z.z, 6 + z.r * 2, g ? 0.5 : 2, g ? 1.9 : 0.75, 0.2); }
+    if (this.tick > 0.09) { this.tick = 0; for (const z of sim.zones) { const y = stage.land.floor(z.x, z.z); if (z.kind !== 'frost' && z.kind !== 'rubble') sparks.burn(z.x, z.z, y, z.r, 0.7, z.kind === 'acid'); } }
+    for (const z of sim.zones) if (z.kind === 'rubble') { for (let i = 0; i < 6; i++) { const a = i * 2.4 + z.x, r = z.r * Math.sqrt((i + 0.4) / 6) * 0.85, x = z.x + Math.sin(a) * r, q = z.z + Math.cos(a) * r; this.missiles.put('stone', this.at.set(x, stage.land.floor(x, q) + 0.1, q), this.fwd.set(Math.sin(a * 3), 0.3, Math.cos(a * 3)).normalize(), 0.5 + (i % 3) * 0.28); } } else if (z.kind !== 'frost') { const y = stage.land.floor(z.x, z.z) + 1, g = z.kind === 'acid'; L.add(z.x, y, z.z, 6 + z.r * 2, g ? 0.5 : 2, g ? 1.9 : 0.75, 0.2); }
     art.update(simDt);
     for (const l of [sim.foes, sim.men]) for (const u of l) { const p = this.poses.get(u.id); if (p) { p.seen = true; this.one(u, p, simDt, a); } }
     if (this.poses.size > sim.foes.length + sim.men.length + 60) { for (const p of this.poses.values()) p.seen = false; for (const l of [sim.foes, sim.men]) for (const u of l) { const p = this.poses.get(u.id); if (p) p.seen = true; } for (const [id, p] of this.poses) if (!p.seen) this.poses.delete(id); }
@@ -390,5 +395,6 @@ export class View {
     }
     return { part: best?.type === 'keep' ? part : -1, s: best, u: who && wd < bd + 3 ? who : null, at };
   }
+  private at = new THREE.Vector3(); private fwd = new THREE.Vector3();
   dispose() { this.missiles.dispose(); this.bolts.dispose(); this.routes.dispose(); this.crowd.dispose(); this.art.dispose(); this.lensTex.dispose(); LENS.uLensOn.value = 0; for (const v of LENS.uRings.value) v.z = 0; }
 }

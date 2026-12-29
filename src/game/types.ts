@@ -15,6 +15,7 @@ export interface Struct {
   /** built this day: full price back */ fresh: boolean; paid: import('./data').Bag;
   cool: number; aim: number; stun: number; burn: number; kills: number;
   /** output share for woodcutters among trees */ yield: number;
+  /** level 3 towers: the way it has learned */ mastery?: import('./loop').Mastery;
   /** the keep only: its halls, corner towers and crown */ parts?: import('../castle/parts').Part[];
 }
 export type Act = 'idle' | 'walk' | 'run' | 'attack' | 'roar' | 'stomp' | 'cast' | 'die' | 'cheer';
@@ -26,6 +27,7 @@ export interface Unit {
   slow: number; slowT: number; freeze: number; burn: number; burnD: number; rage: number; flash: number; shield: number;
   squad: Squad | null; slot: number; up: number; fly: number; pitch: number;
   dead: boolean; seed: number; front: number; worth: number; dmgK: number;
+  /** what it carries against you */ guard?: import('./loop').Answer; /** marked by a flare, pulled down by a net, pinned by a chain: until then */ lit?: number; netted?: number; pinned?: number;
   boss: BossState | null; inside: boolean; stuck: number;
 }
 export interface BossState { sp: number; sp2: number; phase: string; pt: number; a: number; n: number; tx: number; tz: number; ty: number; vx: number; vz: number; called: number }
@@ -36,7 +38,7 @@ export interface Shot {
   mark: Unit | null; goal: Struct | null; dmg: number; hurt: Hurt; splash: number; pierce: number; from: Struct | null; fire: boolean;
 }
 /** Burning ground, acid pools, frost. */
-export interface Zone { kind: 'fire' | 'acid' | 'frost'; x: number; z: number; r: number; t: number; dps: number; foe: boolean }
+export interface Zone { kind: 'fire' | 'acid' | 'frost' | 'rubble'; x: number; z: number; r: number; t: number; dps: number; foe: boolean }
 
 /** What just happened, for pictures and sound. */
 export type Ev =
@@ -52,6 +54,7 @@ export type Ev =
   | { k: 'power'; what: string; x: number; z: number; r: number } | { k: 'strike'; x: number; y: number; z: number } | { k: 'star'; x: number; y: number; z: number };
 export type Phase = 'day' | 'dusk' | 'night' | 'dawn';
 export interface Pulse { at: number; front: number; units: FoeKind[] }
-export interface Plan { n: number; fronts: number[]; hidden: number; pulses: Pulse[]; count: Partial<Record<FoeKind, number>>; boss: FoeKind | null; /** the night that decides the castle */ last: boolean; night: import('./data').NightKind }
+export interface Plan { n: number; fronts: number[]; hidden: number; pulses: Pulse[]; count: Partial<Record<FoeKind, number>>; boss: FoeKind | null; /** the night that decides the castle */ last: boolean; night: import('./data').NightKind; /** what they learned from you */ answers: import('./loop').Answer[]; /** the last of these is not known */ veiled: boolean; /** the night that ends a chapter */ set: SetPiece | null }
+export type SetPiece = 'rush' | 'siege' | 'sky';
 export interface Route { front: number; pts: [number, number][]; guard: number; need: number; grade: 0 | 1 | 2 | 3; breach: Struct | null }
 export type { FoeDef };

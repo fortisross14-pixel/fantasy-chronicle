@@ -10,23 +10,23 @@ export const times = (b: Bag, k: number): Bag => { const o: Bag = {}; for (const
 export const plus = (a: Bag, b: Bag): Bag => { const o: Bag = { ...a }; for (const r of RES) if (b[r]) o[r] = (o[r] ?? 0) + b[r]!; return o; };
 
 /** What strikes: arrows and blades are blunted by armour, magic is not. */
-export type Hurt = 'pierce' | 'heavy' | 'magic' | 'fire' | 'frost';
+export type Hurt = 'blade' | 'pierce' | 'heavy' | 'magic' | 'fire' | 'frost';
 
 export interface TowerLevel { range: number; min?: number; every: number; dmg: number; shots?: number; splash?: number; hp: number; cost: Bag }
 export interface TowerDef { name: string; line: string; hurt: Hurt; air: boolean; ground: boolean; shotY: [number, number, number]; levels: [TowerLevel, TowerLevel, TowerLevel] }
 export const TOWERS: Record<TowerKind, TowerDef> = {
   archer: { name: 'Archer tower', line: 'Quick arrows at anything, on the ground or in the air.', hurt: 'pierce', air: true, ground: true, shotY: [8, 11, 14], levels: [
-    { range: 27, every: 1.0, dmg: 13, shots: 2, hp: 480, cost: { wood: 50, stone: 40, gold: 40 } }, { range: 31, every: 0.85, dmg: 17, shots: 3, hp: 900, cost: { wood: 60, stone: 110, gold: 90 } }, { range: 35, every: 0.75, dmg: 24, shots: 4, hp: 1500, cost: { wood: 90, stone: 230, gold: 200 } }] },
+    { range: 27, every: 1.0, dmg: 13, shots: 2, hp: 480, cost: { wood: 50, stone: 40, gold: 40 } }, { range: 31, every: 0.85, dmg: 17, shots: 3, hp: 900, cost: { wood: 60, stone: 110, gold: 90 } }, { range: 35, every: 0.75, dmg: 24, shots: 4, hp: 1500, cost: { wood: 90, stone: 230, gold: 270 } }] },
   ballista: { name: 'Ballista', line: 'One great bolt that goes through a whole line. Made for trolls.', hurt: 'heavy', air: true, ground: true, shotY: [8, 10, 12], levels: [
-    { range: 38, every: 3.0, dmg: 95, hp: 520, cost: { wood: 80, stone: 60, gold: 100 } }, { range: 42, every: 2.7, dmg: 165, hp: 950, cost: { wood: 100, stone: 130, gold: 170 } }, { range: 47, every: 2.4, dmg: 270, hp: 1600, cost: { wood: 140, stone: 260, gold: 300 } }] },
+    { range: 38, every: 3.0, dmg: 95, hp: 520, cost: { wood: 80, stone: 60, gold: 100 } }, { range: 42, every: 2.7, dmg: 165, hp: 950, cost: { wood: 100, stone: 130, gold: 170 } }, { range: 47, every: 2.4, dmg: 270, hp: 1600, cost: { wood: 140, stone: 260, gold: 400 } }] },
   mangonel: { name: 'Mangonel', line: 'Hurls stone into crowds. Cannot hit what is close, or what flies.', hurt: 'heavy', air: false, ground: true, shotY: [8, 9, 10], levels: [
-    { range: 46, min: 13, every: 5.2, dmg: 62, splash: 5.5, hp: 560, cost: { wood: 100, stone: 110, gold: 110 } }, { range: 50, min: 13, every: 4.8, dmg: 108, splash: 6.2, hp: 1000, cost: { wood: 120, stone: 190, gold: 190 } }, { range: 55, min: 13, every: 4.3, dmg: 180, splash: 7, hp: 1700, cost: { wood: 170, stone: 330, gold: 330 } }] },
+    { range: 46, min: 13, every: 5.2, dmg: 62, splash: 5.5, hp: 560, cost: { wood: 100, stone: 110, gold: 110 } }, { range: 50, min: 13, every: 4.8, dmg: 108, splash: 6.2, hp: 1000, cost: { wood: 120, stone: 190, gold: 190 } }, { range: 55, min: 13, every: 4.3, dmg: 180, splash: 7, hp: 1700, cost: { wood: 170, stone: 330, gold: 450 } }] },
   mage: { name: 'Mage tower', line: 'Lightning that leaps from one foe to the next. Armour does not help them.', hurt: 'magic', air: true, ground: true, shotY: [11, 14, 17], levels: [
-    { range: 29, every: 2.0, dmg: 46, shots: 3, hp: 440, cost: { stone: 110, gold: 90, essence: 40 } }, { range: 32, every: 1.8, dmg: 72, shots: 4, hp: 820, cost: { stone: 190, gold: 160, essence: 70 } }, { range: 36, every: 1.6, dmg: 112, shots: 5, hp: 1350, cost: { stone: 330, gold: 290, essence: 130 } }] },
+    { range: 29, every: 2.0, dmg: 46, shots: 3, hp: 440, cost: { stone: 110, gold: 90, essence: 40 } }, { range: 32, every: 1.8, dmg: 72, shots: 4, hp: 820, cost: { stone: 190, gold: 160, essence: 70 } }, { range: 36, every: 1.6, dmg: 112, shots: 5, hp: 1350, cost: { stone: 330, gold: 390, essence: 130 } }] },
   frost: { name: 'Frost spire', line: 'Does little harm but slows everything near it to a crawl.', hurt: 'frost', air: true, ground: true, shotY: [10, 13, 16], levels: [
-    { range: 24, every: 2.2, dmg: 12, splash: 24, hp: 460, cost: { stone: 90, gold: 80, essence: 40 } }, { range: 27, every: 2.0, dmg: 20, splash: 27, hp: 860, cost: { stone: 160, gold: 140, essence: 70 } }, { range: 31, every: 1.8, dmg: 32, splash: 31, hp: 1400, cost: { stone: 290, gold: 250, essence: 120 } }] },
+    { range: 24, every: 2.2, dmg: 12, splash: 24, hp: 460, cost: { stone: 90, gold: 80, essence: 40 } }, { range: 27, every: 2.0, dmg: 20, splash: 27, hp: 860, cost: { stone: 160, gold: 140, essence: 70 } }, { range: 31, every: 1.8, dmg: 32, splash: 31, hp: 1400, cost: { stone: 290, gold: 340, essence: 120 } }] },
   ember: { name: 'Ember tower', line: 'A furnace that sprays fire over the ground below. Short reach, terrible heat.', hurt: 'fire', air: false, ground: true, shotY: [7, 8, 9], levels: [
-    { range: 18, every: 0.5, dmg: 13, splash: 4, hp: 620, cost: { wood: 90, stone: 120, gold: 110, essence: 20 } }, { range: 20, every: 0.45, dmg: 20, splash: 4.5, hp: 1100, cost: { wood: 110, stone: 210, gold: 190, essence: 40 } }, { range: 23, every: 0.4, dmg: 30, splash: 5, hp: 1850, cost: { wood: 150, stone: 340, gold: 320, essence: 80 } }] },
+    { range: 18, every: 0.5, dmg: 13, splash: 4, hp: 620, cost: { wood: 90, stone: 120, gold: 110, essence: 20 } }, { range: 20, every: 0.45, dmg: 20, splash: 4.5, hp: 1100, cost: { wood: 110, stone: 210, gold: 190, essence: 40 } }, { range: 23, every: 0.4, dmg: 30, splash: 5, hp: 1850, cost: { wood: 150, stone: 340, gold: 430, essence: 80 } }] },
 };
 
 /** Who stands in a tower: heavy engines and magic take more hands, and every level one more. */

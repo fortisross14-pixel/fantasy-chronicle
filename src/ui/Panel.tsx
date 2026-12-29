@@ -1,7 +1,8 @@
 import { ArrowLeft, ArrowUp, Check, Hammer, Lock, Minus, Palette, Plus, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { typeOf, units, type PartKind, type Shape } from '../castle/parts';
-import { crewOf, BUILDS, CROWNS, KEEPS, PARTS, RES, RES_NAME, TOWERS, SQUADS, TRAIN, TURRETS, WINGS, TROOPS, WALLS, plus, type Bag, type Res, type Unlock } from '../game/data';
+import { FORK, MASTERY } from '../game/loop';
+import { BUILDS, CROWNS, KEEPS, PARTS, RES, RES_NAME, TOWERS, SQUADS, TRAIN, TURRETS, WINGS, TROOPS, WALLS, plus, type Bag, type Res, type Unlock } from '../game/data';
 import { CLOTHS, ROOFS, STONES } from '../game/look';
 import type { Play } from '../game/play';
 import type { Struct } from '../game/types';
@@ -14,7 +15,7 @@ const Head = ({ play, pic, name, sub, level, top }: { play: Play; pic: string; n
 
 function facts(play: Play, s: Struct): [string, string][] {
   const { sim } = play, hp: [string, string] = ['Strength', `${Math.round(s.hp)} of ${Math.round(s.max)}`];
-  if (s.type === 'tower') { const l = TOWERS[s.kind as TowerKind].levels[s.level - 1]; return [['Each strike', `${Math.round(l.dmg * sim.power)}${l.shots ? ` x ${l.shots}` : ''}`], ['Reach', `${Math.round(sim.reach(s, 5))} m`], hp, ['Crew', String(crewOf(s.kind as TowerKind, s.level))], ['Fallen to it', String(s.kills)]]; }
+  if (s.type === 'tower') { const l = TOWERS[s.kind as TowerKind].levels[s.level - 1]; return [['Each strike', `${Math.round(l.dmg * sim.power)}${l.shots ? ` x ${l.shots}` : ''}`], ['Reach', `${Math.round(sim.reach(s, 5))} m`], hp, ['Crew', String(sim.crew(s.kind as TowerKind, s.level))], ['Fallen to it', String(s.kills)]]; }
   if (s.type === 'keep') return [hp, ['Homes', String(KEEPS[s.level - 1].people + sim.part('great'))], ['Stores', String(sim.cap)]];
   if (s.type === 'build') { const m = sim.makes(s), out: [string, string][] = RES.filter((r) => m[r]).map((r) => [`${RES_NAME[r]} a minute`, `+${Math.round(m[r]!)}`]); if (s.kind === 'lumber' && s.yield < 0.75) out.push(['Trees around', 'too few']); return [...out, hp]; }
   return [hp];
@@ -55,6 +56,11 @@ export function StylePanel({ play, close }: { play: Play; close: () => void }) {
   return <aside className="sel panel stylepanel"><header><div><h3>Stone, roofs and colours</h3></div><button type="button" className={`x${hot(play, 'styled')}`} onClick={close} aria-label="Close"><X size={20} /></button></header><Sw list={STONES} now={look.stone} pre="stone" set={(stone) => play.restyle({ stone })} /><Sw list={ROOFS} now={look.roof} pre="roof" set={(roof) => play.restyle({ roof })} /><div className="cloths">{CLOTHS.map((c) => <button key={c} type="button" className={look.cloth === c ? 'on' : ''} style={{ background: c }} onClick={() => play.restyle({ cloth: c })} aria-label={`Banner colour ${c}`} />)}</div></aside>;
 }
 
+/** The third level is a fork: one way or the other. */
+function Fork({ play, s }: { play: Play; s: Struct }) {
+  const { sim } = play, up = s.level === 2 ? sim.next(s) : null, cost = up ? up.cost : sim.relearnCost(s), shut = up?.why && !/^Not enough/.test(up.why) ? up.why : null;
+  return <div className="fork"><p>{shut ?? (up ? 'Level 3: choose one' : s.mastery ? 'It has learned' : 'Choose one, for nothing')}{!shut && (up || Object.keys(cost).length > 0) && <Cost bag={cost} crew={up ? sim.crew(s.kind as TowerKind, 3) - sim.crew(s.kind as TowerKind, 2) : 0} play={play} size={15} />}</p><div>{FORK[s.kind as TowerKind].map((w) => { const on = s.mastery === w; return <button key={w} type="button" className={on ? 'on' : ''} disabled={!!shut || on} onClick={() => play.master(s, w)}><b>{on && <Check size={16} />}{MASTERY[w].name}</b><small>{MASTERY[w].line}</small></button>; })}</div></div>;
+}
 export function Selection({ play }: { play: Play }) {
   const { sim, sel: s, squad: q, picked } = play, [style, setStyle] = useState(false); if (style) return <StylePanel play={play} close={() => setStyle(false)} />;
   if (picked.length > 1) return <aside className="sel panel"><header><div><h3>{picked.length} squads</h3></div><button type="button" className="x" onClick={() => play.choose(null)} aria-label="Close"><X size={20} /></button></header><div className="group">{picked.map((o) => <button key={o.id} type="button" onClick={() => play.choose(null, o)} aria-label={`Only ${TROOPS[o.kind].name}`}><img src={art(`unit/${o.kind}`)} alt="" draggable={false} /><b>{o.men.filter((m) => !m.dead).length}</b></button>)}</div><p className="how">{play.touch ? 'Tap' : 'Right-click'} the ground to send them all.</p></aside>;
@@ -69,9 +75,10 @@ export function Selection({ play }: { play: Play }) {
       {s.type === 'keep' && !s.ruin && <Shelf play={play} />}
       {s.kind === 'market' && s.built >= 1 && !s.ruin && <Trade play={play} />}
       {(s.kind === 'barracks' || s.kind === 'archery') && s.built >= 1 && !s.ruin && <Hire play={play} at={s} />}
+      {s.type === 'tower' && s.level >= 2 && !s.ruin && s.built >= 1 && <Fork play={play} s={s} />}
       <div className="acts">
         {s.ruin ? <Btn tone="gold" onClick={() => play.mend(s)}><Hammer size={18} />Rebuild<Cost bag={sim.rebuildCost(s)} play={play} size={16} /></Btn>
-          : next && s.built >= 1 ? <Btn tone="gold" className={`up${hot(play, 'up')}`} disabled={!!next.why && !/^Not enough/.test(next.why)} onClick={() => play.upgrade([s])}><span><ArrowUp size={18} />{s.type === 'keep' ? 'Raise the keep' : `Level ${next.level}`}<Cost bag={next.cost} crew={s.type === 'tower' ? 1 : 0} play={play} size={16} /></span><small>{next.why && !/^Not enough/.test(next.why) ? next.why : better(s)}</small></Btn> : null}
+          : next && s.built >= 1 && !(s.type === 'tower' && s.level === 2) ? <Btn tone="gold" className={`up${hot(play, 'up')}`} disabled={!!next.why && !/^Not enough/.test(next.why)} onClick={() => play.upgrade([s])}><span><ArrowUp size={18} />{s.type === 'keep' ? 'Raise the keep' : `Level ${next.level}`}<Cost bag={next.cost} crew={s.type === 'tower' ? sim.crew(s.kind as TowerKind, next.level) - sim.crew(s.kind as TowerKind, s.level) : 0} play={play} size={16} /></span><small>{next.why && !/^Not enough/.test(next.why) ? next.why : better(s)}</small></Btn> : null}
         {!s.ruin && run.length > 1 && next && <Btn onClick={() => play.upgrade(run)}><ArrowUp size={18} />The whole wall ({run.length})<Cost bag={runCost} play={play} size={16} /></Btn>}
         {s.type === 'keep' && <Btn className={hot(play, 'style')} onClick={() => { play.audio.ui('open'); setStyle(true); }}><Palette size={18} />Stone, roofs and colours</Btn>}
         {s.type !== 'keep' && <Btn className="sell" onClick={() => play.sell(s)}><Trash2 size={18} />{s.ruin ? 'Clear away' : s.fresh ? 'Undo' : 'Pull down'}<Cost bag={sim.worth(s)} size={16} /></Btn>}
