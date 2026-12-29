@@ -50,16 +50,16 @@ export type Mastery = 'flares' | 'hoardings' | 'chain' | 'net' | 'firepots' | 'r
 export const MASTERY: Record<Mastery, { name: string; line: string }> = {
   flares: { name: 'Flares', line: 'Marks the strongest foe. Everyone aims at it, and hits it a quarter harder.' },
   hoardings: { name: 'Hoardings', line: 'Also drops stones on whoever stands at its foot.' },
-  chain: { name: 'Chain bolt', line: 'Pins trolls and other giants for two seconds.' },
+  chain: { name: 'Chain bolt', line: 'Pins trolls and other giants for three seconds.' },
   net: { name: 'Nets', line: 'Pulls flyers down, where everyone can hit them.' },
   firepots: { name: 'Fire pots', line: 'The ground burns where they fall.' },
   rubble: { name: 'Rubble', line: 'Leaves broken ground that nobody crosses quickly.' },
-  ward: { name: 'Ward', line: 'Walls and towers near it take a third less harm.' },
+  ward: { name: 'Ward', line: 'Walls and towers near it take 40% less harm.' },
   leap: { name: 'Long leap', line: 'Lightning jumps three times more, and further.' },
   ice: { name: 'Black ice', line: 'Slows them to almost nothing.' },
   shatter: { name: 'Shatter', line: 'Slowed foes break when they are nearly dead.' },
   oil: { name: 'Oil ditch', line: 'The ground below keeps burning.' },
-  bellows: { name: 'Bellows', line: 'Half as far again, in a narrow flame.' },
+  bellows: { name: 'Bellows', line: 'Much further, but a thin flame.' },
 };
 export const FORK: Record<TowerKind, [Mastery, Mastery]> = { archer: ['flares', 'hoardings'], ballista: ['chain', 'net'], mangonel: ['firepots', 'rubble'], mage: ['ward', 'leap'], frost: ['ice', 'shatter'], ember: ['oil', 'bellows'] };
 /** To learn the other way later, or one at all in a tower from an older castle. */

@@ -10,7 +10,8 @@
     "preview": "vite preview --host 0.0.0.0",
     "check": "npm test && npm run build",
     "test": "node tools/run.mjs rules & a=$!; node tools/run.mjs loops; b=$?; wait $a && exit $b",
-    "balance": "node tools/run.mjs balance"
+    "balance": "node tools/run.mjs balance",
+    "ways": "node tools/run.mjs ways"
   },
   "dependencies": {
     "@fontsource/alegreya-sans": "^6.0.1",

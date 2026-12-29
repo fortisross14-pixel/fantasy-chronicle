@@ -1,6 +1,6 @@
 # The game loop
 
-Status: **steps 1 and 2 are built.** Step 1 passed: a person called it fun. Steps 3 to 7 are design only. Numbers marked * are starting values for the robot player to correct.
+Status: **all seven steps are built.** Step 1 passed: a person called it fun. What was built and measured stands under each step. Numbers marked * are starting values for the robot player to correct.
 
 ## What the audit found
 
@@ -174,8 +174,13 @@ Flow: `day -> (horn) -> dusk -> night -> dawn: count harm, choose answers, offer
 2. **Economy repair.** Crews, mending, the horn. Gate: no resource sits above 90% of its store for more than 15%* of a robot game.
    Built: crews (`crewOf`: archer 1, others 2, one more a level), the horn pays stone at dawn (`Sim.dare`, `Sim.early`) until spoils exist, trade in 100, 300 or 1000. Mending did not become a new order: the masons' power was already that verb, so it now costs wood by the damage (`Sim.mending`, `MEND`) and is ready again after 14 seconds instead of 55.
    Measured, Squire: people at work at the end of castle 10 went from 24 of 115 to 82 of 166. Gate met in castles 1, 4 and nearly 7 (wood 16%); **missed in 9 and 10**, where the robot has bought all it knows by night 11 (castle 10: wood 26%, gold 16%; one Knight game in castle 9: wood 70%). Masteries are the planned gold sink; measure wood again after step 5, and add stakes only if it is still dead.
+   Later: stakes (`Sim.stake`), wood for one night across one road; whoever walks in loses a fifth of its strength and is slowed.
 3. **The enemy answers.** Gate: the robot that always builds the same tower loses clearly more often than the one that varies.
+   Built: `Sim.study`, `ANSWERS`, marks on the troops themselves. Measured as Knight in castles 2, 4, 6 and 8, two games each: archers only lost 4 of 8, a mix won all 8. Endless nights now grow 4% and by more answers, not 12%.
 4. **Spoils, guests and chapters.** Gate: no spoil or guest is the best pick in more than 60%* of robot games.
+   Built: `SPOILS`, `GUESTS`, `Sim.spread`, `Sim.ask`, one card for the morning (`src/ui/Dawn.tsx`); the sun waits while it is open. The end card of a chapter and the start card of the next became one, so there is one thing to read. The horn still pays its stone and, when much of the day is left, brings a third spoil. The siege master and moving towers were left out: undo and full price back on the first day already cover most of it.
 5. **Masteries.** Archer, ballista and mangonel first, the other three after play. Gate: both ways of each fork win.
+   Built: all twelve (`MASTERY`, `FORK`). The robot rarely reaches level 3, so castles say little; `npm run ways` compares them directly instead. Each way beats the plain tower at something, and neither is best at everything, but fire pots do more harm than rubble in every test and nets only matter where things fly.
 6. **Crowns and plans.** Six plans first. Gate: a castle opens visibly differently with each.
+   Built: eight (`PLANS`), checked one by one in `tools/loops.ts`. After a win the way on leads past the castle page, so that crowns can be spent.
 7. **Ranks again.** Lower `HARDER`, let answers carry the weight, measure all castles anew.

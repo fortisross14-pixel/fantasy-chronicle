@@ -211,6 +211,7 @@ export class Play {
   back() { if (this.photo) this.shoot(false); else if (this.tool?.t === 'wall' && this.from) { this.from = null; this.hover(); this.poke(); } else if (this.tool) this.take(null); else if (this.draft) { this.letGo(); this.poke(); } else if (this.sel || this.squad) this.choose(null); else if (this.scout) this.look3(false); else { this.menu = !this.menu; this.poke(); } }
   menu = false;
   look3(on: boolean) { this.scout = on; this.planDirty = true; this.audio.ui('open'); if (on && this.sim.phase === 'day') { const r = this.stage.rig; if (r.want.dist < 110) r.want.dist = 128; r.want.pitch = Math.max(r.want.pitch, 0.86); this.hint('scout'); } this.poke(); }
+  stake(front: number) { const had = this.sim.stakes.length, why = this.sim.stake(front); if (why) { this.nope(why); return; } this.audio.ui(this.sim.stakes.length > had ? 'place' : 'undo'); this.keep(); this.poke(); }
   // ---- the morning's choices
   spoil(id: string) { if (!this.sim.spoil(id)) return; this.audio.ui('coin'); this.planDirty = true; this.flush(); this.keep(); this.settleDawn(); }
   welcome(id: string) { if (!this.sim.welcome(id)) return; this.audio.ui('lovely'); this.planDirty = true; this.keep(); this.settleDawn(); }

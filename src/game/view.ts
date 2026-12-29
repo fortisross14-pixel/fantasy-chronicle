@@ -375,6 +375,7 @@ export class View {
     }
     for (const f of this.falls) { f.f += simDt * 1.5; art.set(f.t, { built: lerp(1, 0.24, clamp(f.f) ** 2), damage: 1, ruin: true }); } this.falls = this.falls.filter((f) => f.f < 1);
     if (this.tick > 0.09) { this.tick = 0; for (const z of sim.zones) { const y = stage.land.floor(z.x, z.z); if (z.kind !== 'frost' && z.kind !== 'rubble') sparks.burn(z.x, z.z, y, z.r, 0.7, z.kind === 'acid'); } }
+    for (const s of sim.stakes) for (let i = 0; i < 26; i++) { const u = (i % 13) - 6 + (i > 12 ? 0.5 : 0), v = i > 12 ? 1.5 : -0.6, c = Math.cos(s.ry), n = Math.sin(s.ry), x = s.x + u * 1.05 * c + v * n, q = s.z - u * 1.05 * n + v * c, j = Math.sin(i * 7.3) * 0.16; this.missiles.put('stake', this.at.set(x, stage.land.floor(x, q) + 0.55, q), this.fwd.set(n + c * j, 0.85 + j, c - n * j).normalize(), 0.92 + j); }
     for (const z of sim.zones) if (z.kind === 'rubble') { for (let i = 0; i < 6; i++) { const a = i * 2.4 + z.x, r = z.r * Math.sqrt((i + 0.4) / 6) * 0.85, x = z.x + Math.sin(a) * r, q = z.z + Math.cos(a) * r; this.missiles.put('stone', this.at.set(x, stage.land.floor(x, q) + 0.1, q), this.fwd.set(Math.sin(a * 3), 0.3, Math.cos(a * 3)).normalize(), 0.5 + (i % 3) * 0.28); } } else if (z.kind !== 'frost') { const y = stage.land.floor(z.x, z.z) + 1, g = z.kind === 'acid'; L.add(z.x, y, z.z, 6 + z.r * 2, g ? 0.5 : 2, g ? 1.9 : 0.75, 0.2); }
     art.update(simDt);
     for (const l of [sim.foes, sim.men]) for (const u of l) { const p = this.poses.get(u.id); if (p) { p.seen = true; this.one(u, p, simDt, a); } }

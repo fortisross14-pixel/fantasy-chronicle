@@ -81,6 +81,17 @@ Height gives reach. Walls make them walk where you want. Each kind of enemy has 
 
 Wood, stone, gold, essence. The keep gives a little of each, so nobody can be stuck for good. Every land has stone, gold and at least three groves within reach; `npm test` checks that.
 
+## What ties one night to the next
+
+- **Answers.** At dawn the enemy looks at what killed it: arrows bring shields, engines loose ranks, magic cold iron; walls that held bring sappers, and one strong side sends the main blow to the weak one. An answer takes the place of other enemies and fades after two nights if you change. Squire: one, from the middle of the castle. Knight: one from the second night. Legend: two, the second not shown.
+- **Spoils.** Each dawn one of two (three when the horn was sounded early). Unchosen ones are taken at dusk.
+- **Guests.** At 50, 100 and 150% of the splendour goal two people ask to stay, and one can.
+- **Chapters.** Every third night is a set piece: the rush, the siege, or over the walls. The morning after closes a chapter and is a good place to stop.
+- **Two ways.** At level 3 every tower learns one of two things. `npm run ways` sets them side by side.
+- **Plans.** Crowns buy plans; two come along to a new castle, three after castle 5, four after castle 10. Each changes the first day and has a price.
+
+All of it is in `src/game/loop.ts`; why it is built like this is in `docs/LOOPS.md`.
+
 ## Three ranks
 
 Every castle but the lesson can be held as Squire, Knight and Legend. Winning one opens the next for that castle; the road to the next castle needs Squire only. Each rank has its own save, so trying Legend never touches the castle built as Squire.

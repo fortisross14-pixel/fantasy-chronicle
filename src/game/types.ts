@@ -27,7 +27,7 @@ export interface Unit {
   slow: number; slowT: number; freeze: number; burn: number; burnD: number; rage: number; flash: number; shield: number;
   squad: Squad | null; slot: number; up: number; fly: number; pitch: number;
   dead: boolean; seed: number; front: number; worth: number; dmgK: number;
-  /** what it carries against you */ guard?: import('./loop').Answer; /** marked by a flare, pulled down by a net, pinned by a chain: until then */ lit?: number; netted?: number; pinned?: number;
+  /** what it carries against you */ guard?: import('./loop').Answer; /** marked by a flare, pulled down by a net, pinned by a chain: until then */ lit?: number; netted?: number; pinned?: number; /** has been through the stakes */ staked?: boolean;
   boss: BossState | null; inside: boolean; stuck: number;
 }
 export interface BossState { sp: number; sp2: number; phase: string; pt: number; a: number; n: number; tx: number; tz: number; ty: number; vx: number; vz: number; called: number }
@@ -39,6 +39,9 @@ export interface Shot {
 }
 /** Burning ground, acid pools, frost. */
 export interface Zone { kind: 'fire' | 'acid' | 'frost' | 'rubble'; x: number; z: number; r: number; t: number; dps: number; foe: boolean }
+
+/** Sharpened logs across a road, for one night. */
+export interface Stakes { front: number; x: number; z: number; ry: number; paid: number }
 
 /** What just happened, for pictures and sound. */
 export type Ev =

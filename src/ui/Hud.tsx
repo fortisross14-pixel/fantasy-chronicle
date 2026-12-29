@@ -160,6 +160,7 @@ function Report({ play }: { play: Play }) {
       <div className="who">{sim.plan.boss && <button type="button" className={`face boss${who === sim.plan.boss ? ' on' : ''}`} onClick={() => setWho(who === sim.plan.boss ? null : sim.plan.boss)}><img src={art(`foe/${sim.plan.boss}`)} alt={FOES[sim.plan.boss].name} /></button>}{list.map(([k, c]) => <button key={k} type="button" className={`face${who === k ? ' on' : ''}`} onClick={() => setWho(who === k ? null : k)}><img src={art(`foe/${k}`)} alt={FOES[k].name} /><b>{c}</b></button>)}</div>
       {who && <p className="line"><b>{FOES[who].name}.</b> {FOES[who].line}</p>}
       <ul>{routes.map((r) => <li key={r.front} className={`g${r.grade}`}><span>{side(g[r.front].x, g[r.front].z)}</span><i><i style={{ width: `${Math.min(100, (r.guard / r.need) * 62)}%` }} /></i><em>{GRADE[r.grade]}</em></li>)}</ul>
+      {!play.yard && !sim.free && sim.level > 0 && <div className="stakes"><p>Stakes across a road, for tonight<Cost bag={{ wood: sim.stakePrice }} play={play} size={16} /></p><div>{routes.map((r) => { const on = sim.stakes.some((q) => q.front === r.front); return <Btn key={r.front} tone={on ? 'gold' : 'blue'} aria-pressed={on} onClick={() => play.stake(r.front)}>{on && <Check size={16} />}{side(g[r.front].x, g[r.front].z)}</Btn>; })}</div></div>}
       {weak && weak.r.grade < 3 && <Btn onClick={() => play.goto(weak.x, weak.z, 58)}><Target size={18} />Weakest point</Btn>}
       <p className="key"><i className="bad" />nobody watches<i className="ok" />well watched</p>
     </aside>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Play } from '../game/play';
+import { Play, purse } from '../game/play';
 import type { Save } from '../game/sim';
 import { RANKS, type Rank } from '../game/data';
 import { keyOf, LOOK, Store } from '../game/store';
@@ -47,7 +47,7 @@ export function App() {
       <div ref={holder} className="holder" />
       {ready && !game && <div className={`front${wait ? ' waiting' : ''}`}>{page === 'title' ? <Title store={store} go={(n, r) => begin(n, r, !store.book.slots[keyOf(n, r)])} levels={() => { audio.ui('open'); setAt(null); setPage('levels'); }} yard={() => { audio.ui('open'); yard(); }} options={() => { audio.ui('open'); setOpts(true); }} /> : <Levels store={store} first={at ?? Math.max(...ALL.filter((k) => open(store, k)))} skip={skip} start={begin} close={() => setPage('title')} />}</div>}
       {opts && <Options store={store} audio={audio} play={null} close={() => setOpts(false)} />}
-      {game && play && <Table play={play} act={{ leave, again: () => (run!.yard ? yard(true) : begin(lv, rk, true)), next: (n, r) => { play.goOn(); play.keep(); void store.save(); if (store.book.slots[keyOf(n, r)]) { title(); setAt(n); setPage('levels'); } else begin(n, r, true); }, on: onward(store, lv, rk), dawn: dawn ? () => { store.book.slots[key].last = dawn; start(lv, dawn, rk); } : null }} />}
+      {game && play && <Table play={play} act={{ leave, again: () => (run!.yard ? yard(true) : begin(lv, rk, true)), next: (n, r) => { play.goOn(); play.keep(); void store.save(); if (store.book.slots[keyOf(n, r)] || purse(store.book) > 1 || store.book.plans.length) { title(); setAt(n); setPage('levels'); } else begin(n, r, true); }, on: onward(store, lv, rk), dawn: dawn ? () => { store.book.slots[key].last = dawn; start(lv, dawn, rk); } : null }} />}
       {(wait || !ready) && <div className={`loading${game || !ready ? '' : ' soft'}`}>{game && <div className="scene" style={{ backgroundImage: `url(${art(`level/${lv}`)})` }} />}<div className="what">{bad ? <><h2>{bad}</h2><button type="button" className="btn gold big" onClick={() => location.reload()}>Try again</button></> : <>{game && <><h2>{run!.yard ? 'The Yard' : mapOf(lv).name}</h2><p>{run!.yard ? 'Everything is free, and nobody comes.' : rk ? `${RANKS[rk].name}. ${RANKS[rk].line}` : mapOf(lv).line}</p></>}{!ready && slow && <p>Waiting for your saved castles. The browser is slow to answer.</p>}<i className="mill" /></>}</div></div>}
     </div>
   );
