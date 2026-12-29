@@ -1,6 +1,6 @@
 import { buried, cling, joined, tidy, TOP, units, type PartKind, type Shape } from '../src/castle/parts';
 // Checks the rules without a screen: npm test
-import { BUILDS, FIRST, FULL, PARTS, LEVELS, levelOf, ranked, TOWERS, TROOPS, POWERS, type Unlock } from '../src/game/data';
+import { BUILDS, FIRST, FULL, PARTS, LEVELS, levelOf, ranked, TOWERS, TROOPS, POWERS, RES, type Unlock } from '../src/game/data';
 import type { FeatureKind } from '../src/castle/plan';
 import { full, Sim, type Save } from '../src/game/sim';
 import { fromKey, keyOf } from '../src/game/store';
@@ -35,7 +35,20 @@ for (let lv = 0; lv <= LEVELS.length; lv++) {
   ok(`${name}: saved and loaded is the same`, JSON.stringify(a) === JSON.stringify(b), Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).join(' '));
   ok(`${name}: same splendour, income and roads after loading`, two.splendour === sim.splendour && JSON.stringify(two.income) === JSON.stringify(sim.income) && JSON.stringify(two.routes(gates).map((r) => r.grade)) === JSON.stringify(sim.routes(gates).map((r) => r.grade)));
   two.res = { gold: 5000, wood: 5000, stone: 5000, essence: 500 }; two.clock = 0.01; for (let i = 0; i < 1500; i++) two.step(1 / 30);
-  const finite = [...two.foes, ...two.men].every((u) => Number.isFinite(u.x + u.y + u.z + u.hp)); ok(`${name}: a night runs after loading`, two.phase !== 'day' && finite, two.phase);
+  const finite = [...two.foes, ...two.men].every((u) => Number.isFinite(u.x + u.y + u.z + u.hp)); ok(`${name}: a night runs after loading`, (two.phase !== 'day' || two.stats.nights > sim.stats.nights) && finite, `${two.phase}, ${two.stats.nights} nights, ${two.stats.kills} fallen`);
+}
+{ // the Yard, and one step back
+  const land = new Land(MAPS[LEVELS[0].map]), y = new Sim(land, 1, new Set(FIRST), undefined, 1, 0, true), res = JSON.stringify(y.res), gates = land.map.gates.map((_, i) => i);
+  ok('yard: every road is open at first', y.plan.fronts.length === gates.length && y.routes(gates).every((r) => r.grade === 0));
+  const r0 = y.routes([0])[0], [px, pz] = r0.pts.find(([x, z]) => Math.hypot(x, z) < 34)!, shape = () => JSON.stringify([...y.structs.values()].map((s) => [s.type, s.kind, s.level, s.x, s.z, s.a, s.b, s.post, s.parts?.length]).sort()) + JSON.stringify([...y.posts.values()].map((p) => [p.id, p.x, p.z]).sort()) + [...y.nav.occ].map((o) => (o ? 1 : 0)).join('') + land.trees.map((t) => +t.alive).join('');
+  let at: [number, number] | null = null; for (let i = 0; i < 400 && !at; i++) { const a = i * 2.4, r = 4 + i * 0.05, x = px + Math.sin(a) * r, z = pz + Math.cos(a) * r; if (!y.whyNotTower('archer', x, z, 0, 0)) at = [x, z]; }
+  const zero = shape(), dream = y.imagine([{ type: 'tower', kind: 'archer', level: 1, x: at![0], z: at![1] }], () => y.routes([0])[0].guard); ok('yard: a tower can be imagined', dream > r0.guard && shape() === zero && Math.abs(y.routes([0])[0].guard - r0.guard) < 1e-6);
+  const t = y.remember(() => y.addTower('archer', at![0], at![1]))!; for (let i = 0; i < 15; i++) y.step(1 / 30); ok('yard: it stands in half a second and costs nothing', t.built === 1 && JSON.stringify(y.res) === res); const one = shape();
+  const L = (x: number, z: number, u: number, v: number) => y.remember(() => y.addWall(x, z, u, v, 2)), n = y.structs.size; let laid = 0; for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283, b = ((i + 1) / 10) * 6.283; if (L(Math.sin(a) * 27, Math.cos(a) * 27, Math.sin(b) * 27, Math.cos(b) * 27)) laid++; } ok('yard: walls go up', laid > 5 && y.structs.size > n);
+  const w = [...y.structs.values()].find((s) => { if (s.type !== 'wall') return false; const q = y.towerSpot(s.x, s.z); return !y.whyNotTower('archer', q.x, q.z, q.post, q.wall); })!, walls = shape(); ok('yard: a tower on the wall', !!y.remember(() => y.addTower('archer', w.x, w.z))); y.remember(() => { for (const s of [...y.structs.values()]) if (s.type === 'wall') { s.built = 1; } y.sell([...y.structs.values()].find((s) => s.type === 'wall')!); }); const p = y.offerPart('great')!; y.remember(() => y.putPart(p)); for (let i = 0; i < 90; i++) y.step(1 / 30);
+  y.remember(() => y.upgrade(y.keep)); ok('yard: the keep can be raised', y.keep.level === 2); y.undo(); ok('one step back: the keep is lower', y.keep.level === 1 && y.keep.hp <= y.keep.max); y.undo(); y.undo(); y.undo(); ok('one step back: tower on a wall, sale and hall', shape() === walls); for (let i = 0; i < laid; i++) y.undo(); ok('one step back: all the walls', shape() === one); y.undo(); ok('one step back: as it was at first', shape() === zero && y.undo() !== null);
+  const s2 = new Sim(new Land(MAPS[LEVELS[0].map]), 1, new Set(FIRST), JSON.parse(JSON.stringify(y.save()))); ok('yard: saved as a yard', s2.yard && s2.held); for (let i = 0; i < 9000; i++) s2.step(1 / 10); ok('yard: night never falls', s2.phase === 'day' && !s2.foes.length);
+  const c = new Sim(new Land(MAPS[LEVELS[0].map]), 1, new Set(FIRST), undefined, 1), before = { ...c.res }; c.remember(() => c.addTower('archer', at![0], at![1])); const paid = c.res.gold < before.gold; c.undo(); ok('castle: the price comes back, the tree wood does not stay', paid && RES.every((r) => Math.abs(c.res[r] - before[r]) < 1e-6)); c.remember(() => c.addTower('archer', at![0], at![1])); c.clock = 0.01; c.step(1 / 30); ok('castle: no step back once the sun is down', !c.undoable && c.undo() !== null);
 }
 { // soldiers: who is trained where
   const s = new Sim(new Land(MAPS.vale), 1, all, undefined, 1); const rich = () => { s.res = { gold: 9e5, wood: 9e5, stone: 9e5, essence: 9e5 }; };

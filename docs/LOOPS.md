@@ -1,6 +1,6 @@
 # The game loop
 
-Status: **design, nothing here is built yet.** Numbers marked * are starting values for the robot player to correct.
+Status: **step 1 (the Yard and the feel of placing) is built; it waits for a person's verdict.** Steps 2 to 7 are design only. Numbers marked * are starting values for the robot player to correct.
 
 ## What the audit found
 
@@ -170,7 +170,7 @@ Flow: `day -> (horn) -> dusk -> night -> dawn: count harm, choose answers, offer
 
 ## Steps, each playable and checked on its own
 
-1. **The Yard and the feel of placing.** Gate: a person enjoys five minutes of it. Nothing else starts before that.
+1. **The Yard and the feel of placing.** Gate: a person enjoys five minutes of it. Nothing else starts before that. Built: the Yard (`Sim.yard`, kept in `Book.yard`), roads judged while aiming (`Sim.imagine`), landing and refusal (`View.land`, `View.refuse`), one step back (`Sim.remember`, `Sim.undo`), towers drawn onto walls, the day's best new tower named at dawn. Not built: price of crews at the cursor, which belongs to step 2.
 2. **Economy repair.** Crews, mending, the horn. Gate: no resource sits above 90% of its store for more than 15%* of a robot game.
 3. **The enemy answers.** Gate: the robot that always builds the same tower loses clearly more often than the one that varies.
 4. **Spoils, guests and chapters.** Gate: no spoil or guest is the best pick in more than 60%* of robot games.

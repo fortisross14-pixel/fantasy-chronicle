@@ -160,3 +160,10 @@ input[type=range] { appearance: none; -webkit-appearance: none; height: 32px; ba
 .over.won:has(.asrank) { grid-template-rows: auto auto auto auto 1fr auto; } .over.won:has(.asrank) > .go { grid-row: 6; }
 @media (max-height: 860px) { .levels section { top: 64px; bottom: 126px; gap: 10px; } .levels h2 { font-size: clamp(2.6rem, 4.6vw, 4.2rem); } .levels dd { min-height: 44px; } .gifts button { width: 60px; height: 60px; } }
 .shelf .medal svg.lucide { position: static; transform: none; color: var(--rank); }
+
+/* ---- the Yard, and the signs that jump when a road gets safer */
+.yardnote { padding: 12px 18px 14px; width: fit-content; max-width: 300px; } .yardnote h3 { font-size: 1.9rem; } .yardnote p { margin-top: 2px; font-size: 1.08rem; line-height: 1.28; }
+.yard .cost:not(.lock), .yard .trade { display: none; } .yard .card { justify-content: center; }
+.tag-road.pop::after { content: ''; position: absolute; inset: 0; border-radius: inherit; animation: rose .7s ease-out both; } @keyframes rose { from { box-shadow: 0 0 0 0 #ffe9a8; } to { box-shadow: 0 0 0 26px #ffe9a800; } }
+/* with something in hand, flags and ruins let the click through to the ground */
+.tags.busy .tag-flag, .tags.busy .tag-ruin { pointer-events: none; opacity: .55; }

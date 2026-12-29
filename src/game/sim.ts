@@ -14,13 +14,17 @@ export const GATE_LEN = 11;
 const FLOOR_UP = 1.45;
 /** The archers in the round towers of the keep. */
 const BOWS = { reach: 36, every: 1.5, dmg: 15 };
+/** What guards a road well in the Yard: a few towers, not one and not ten. */
+const YARD_NEED = 1400;
 const TAU = Math.PI * 2;
 const turn = (a: number, b: number, k: number) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return a + clamp(d, -k, k); };
 export interface Save {
   v: 1; level: number; attack: number; res: Record<Res, number>; posts: Post[]; structs: Omit<Struct, 'cool' | 'aim' | 'stun' | 'burn'>[];
   squads: { kind: SquadKind | 'hero'; x: number; z: number; wall: number; home: number }[]; won: boolean; free: boolean; clock: number; stats: Sim['stats']; seed: number; nextId: number;
-  /** castle 0 only: how far the lesson has got */ lesson?: number; /** 1 Knight, 2 Legend */ rank?: Rank;
+  /** castle 0 only: how far the lesson has got */ lesson?: number; /** 1 Knight, 2 Legend */ rank?: Rank; /** the Yard: building for its own sake */ yard?: boolean;
 }
+/** One step of building, kept so that it can be taken back the same day. */
+interface Step { came: number[]; gone: Struct[]; were: Struct[]; posts: Post[]; back: Record<Res, number>; trees: number[]; squads: Squad[] }
 
 /** An old enemy that returns halfway through a Legend has less left in it, the least in the last castles, where they are giants. */
 const guestMight = (level: number) => 0.45 - level * 0.03;
@@ -75,7 +79,7 @@ export class Sim {
   blessed = 0; honed = 0; merry = 0;
   private stormT = 8;
 
-  constructor(readonly land: Land, readonly level: number, readonly has: Set<Unlock>, save?: Save, readonly seed = 1, readonly rank: Rank = save?.rank ?? 0) {
+  constructor(readonly land: Land, readonly level: number, readonly has: Set<Unlock>, save?: Save, readonly seed = 1, readonly rank: Rank = save?.rank ?? 0, /** everything is free, nobody comes, the sun stands still */ readonly yard: boolean = !!save?.yard) {
     this.def = ranked(level, rank);
     this.nav = new Nav(land);
     this.rnd = mulberry(level * 977 + (save?.attack ?? 0) * 31 + seed);
@@ -87,7 +91,7 @@ export class Sim {
       this.squads.push({ id: 1, kind: 'hero', x: Math.sin(this.keep.ry) * 13, z: Math.cos(this.keep.ry) * 13, wall: 0, men: [], home: 0, level: 1, ry: this.keep.ry });
       this.fill(true);
     }
-    this.plan = this.makePlan(this.attack);
+    this.plan = this.makePlan(this.attack); if (yard) { this.held = true; this.clock = this.dayLen * 0.62; }
   }
   /** The keep looks towards the first road. */
   private facing() { const g = this.land.map.gates[0]; return Math.round(Math.atan2(g.x, g.z) / (Math.PI / 4)) * (Math.PI / 4); }
@@ -102,12 +106,12 @@ export class Sim {
     let have = KEEPS[this.keep.level - 1].people + this.part('great'), used = 0;
     for (const s of this.structs.values()) { if (s.ruin || s.type !== 'build') continue; const p = BUILDS[s.kind as FeatureKind].people ?? 0; if (p > 0) { if (s.built >= 1) have += p + (s.level - 1) * 4; } else used -= p; }
     for (const q of this.squads) if (q.kind !== 'hero') used += 3;
-    return { have, used };
+    return { have: this.yard ? 999 : have, used };
   }
-  can(b: Bag): boolean { return RES.every((r) => (b[r] ?? 0) <= this.res[r] + 0.01); }
+  can(b: Bag): boolean { return this.yard || RES.every((r) => (b[r] ?? 0) <= this.res[r] + 0.01); }
   lacks(b: Bag): Res | null { return RES.find((r) => (b[r] ?? 0) > this.res[r] + 0.01) ?? null; }
-  pay(b: Bag) { for (const r of RES) if (b[r]) { this.res[r] -= b[r]!; this.stats.spent += b[r]!; } }
-  gain(b: Bag) { const c = this.cap; for (const r of RES) if (b[r]) this.res[r] = Math.max(this.res[r], Math.min(Math.max(c, this.res[r]), this.res[r] + b[r]!)); }
+  pay(b: Bag) { if (this.yard) return; for (const r of RES) if (b[r]) { this.res[r] -= b[r]!; this.stats.spent += b[r]!; } }
+  gain(b: Bag) { if (this.yard) return; const c = this.cap; for (const r of RES) if (b[r]) this.res[r] = Math.max(this.res[r], Math.min(Math.max(c, this.res[r]), this.res[r] + b[r]!)); }
   private count(kind: string) { let n = 0; for (const s of this.structs.values()) if (s.kind === kind && !s.ruin) n++; return n; }
   private best(kind: string) { let n = 0; for (const s of this.structs.values()) if (s.kind === kind && !s.ruin && s.built >= 1) n = Math.max(n, s.level); return n; }
   get power() { return (1 + this.best('smith') * 0.12) * (this.honed === this.attack ? 1.2 : 1); }
@@ -291,16 +295,20 @@ export class Sim {
 
   // ---- towers and buildings
   towerSpot(x: number, z: number): { x: number; z: number; ry: number; post: number; wall: number } {
-    const s = this.snap(x, z), p = s.post && this.towerAt(s.post) ? null : s;
+    let s = this.snap(x, z);
+    // beside a wall there is no room for a tower, so the wall draws it on; near a corner it takes the corner
+    if (!s.post && !s.wall) { let near: [number, number] | null = null, bd = 4.8; for (const w of this.structs.values()) if (w.type === 'wall' && !w.ruin) { const a = this.posts.get(w.a)!, b = this.posts.get(w.b)!, L = Math.hypot(b.x - a.x, b.z - a.z), t = clamp(((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / (L * L), 0, 1), u = a.x + (b.x - a.x) * t, v = a.z + (b.z - a.z) * t, d = Math.hypot(u - x, v - z); if (d < bd) { bd = d; near = [u, v]; } } if (near) s = this.snap(...near); }
+    if (s.wall) { const w = this.structs.get(s.wall)!; for (const i of [w.a, w.b]) { const p = this.posts.get(i)!; if (Math.hypot(p.x - s.x, p.z - s.z) < 4 && !this.towerAt(i) && !this.wallsAt(i).some((o) => o.type === 'gate')) { s = { x: p.x, z: p.z, post: i, wall: 0 }; break; } } }
+    const p = s.post && this.towerAt(s.post) ? null : s;
     const q = p && (p.post || p.wall) ? p : { x: Math.round(x * 2) / 2, z: Math.round(z * 2) / 2, post: 0, wall: 0 };
     return { ...q, ry: Math.atan2(q.x, q.z) };
   }
   whyNotTower(kind: TowerKind, x: number, z: number, post: number, wall: number): string | null {
-    const cost = TOWERS[kind].levels[0].cost;
+    const cost = TOWERS[kind].levels[0].cost, on = wall ? this.structs.get(wall) : null, ends = on ? [on.a, on.b] : [];
     if (!this.land.buildable(x, z) || this.land.slope(x, z, 3) > 0.62) return this.land.y(x, z) < 0.6 ? 'Cannot build in water' : Math.hypot(x, z) > 111 ? 'Too far from the keep' : 'Too steep here';
     for (const s of this.structs.values()) {
       if (Math.abs(s.x - x) > 24 || Math.abs(s.z - z) > 24 || (s.ruin && s.type !== 'tower')) continue;
-      if (s.type === 'wall' || s.type === 'gate') { if (s.id !== wall && s.a !== post && s.b !== post && this.gap(s, x, z) < 3.4) return 'Too close to a wall. Put it on the wall.'; if (s.type === 'gate' && this.gap(s, x, z) < 1 && post) return 'The gate has its own towers'; }
+      if (s.type === 'wall' || s.type === 'gate') { if (s.id !== wall && s.a !== post && s.b !== post && !(s.type === 'wall' && (ends.includes(s.a) || ends.includes(s.b))) && this.gap(s, x, z) < (post ? 1.6 : 3.4)) return 'Too close to a wall. Put it on the wall.'; if (s.type === 'gate' && this.gap(s, x, z) < 1 && post) return 'The gate has its own towers'; }
       else if (s.type === 'tower' ? Math.hypot(s.x - x, s.z - z) < 7.4 : this.gap(s, x, z) < 4.2) return 'Something is in the way';
     }
     return this.can(cost) ? null : `Not enough ${this.lacks(cost)}`;
@@ -409,7 +417,7 @@ export class Sim {
   private bowT = 0;
   private partsTick(dt: number, day: boolean) {
     const k = this.keep; if (k.ruin) return;
-    for (const p of this.parts) if (p.built < 1 && k.built >= 1) { p.built = Math.min(1, p.built + (dt / (4 + 4 * Math.min(14, units(p)))) * (day ? 1 : 0.5) * (this.time < this.blessed ? 2 : 1)); if (p.built >= 1) { const f = k.hp / k.max; p.done = units(p); k.max = this.strength(k); k.hp = k.max * f; this.dirty = true; this.events.push({ k: 'part', id: p.id, done: true }); } }
+    for (const p of this.parts) if (p.built < 1 && k.built >= 1) { p.built = Math.min(1, p.built + (dt / (4 + 4 * Math.min(14, units(p)))) * (day ? 1 : 0.5) * this.hands); if (p.built >= 1) { const f = k.hp / k.max; p.done = units(p); k.max = this.strength(k); k.hp = k.max * f; this.dirty = true; this.events.push({ k: 'part', id: p.id, done: true }); } }
     // archers in the round towers
     const bows = this.part('round'); if (!bows || (this.bowT -= dt) > 0) return; this.bowT = 0.25;
     const near = this.foes.filter((f) => !f.dead && Math.hypot(f.x - k.x, f.z - k.z) < BOWS.reach).sort((a, b) => Math.hypot(a.x - k.x, a.z - k.z) - Math.hypot(b.x - k.x, b.z - k.z)).slice(0, 4); if (!near.length) return; this.bowT = BOWS.every;
@@ -436,6 +444,44 @@ export class Sim {
     this.pay(c); s.ruin = false; s.built = 0.2; s.hp = s.max * 0.3; s.burn = 0; this.stamp(s, true); this.dirty = true; this.events.push({ k: 'change', s }); return true;
   }
   get ruins(): Struct[] { return [...this.structs.values()].filter((s) => s.ruin); }
+
+  // ---- one step back
+  private steps: Step[] = [];
+  get undoable() { return this.phase === 'day' && this.steps.length > 0; }
+  /** Does something to the castle and remembers how it was before. */
+  remember<T>(act: () => T): T {
+    const copy = (s: Struct): Struct => ({ ...s, paid: { ...s.paid }, ...(s.parts ? { parts: s.parts.map((p) => ({ ...p, paid: { ...p.paid } })) } : {}) }), sign = (s: Struct) => `${s.level} ${s.ruin} ${s.post} ${s.a} ${s.b} ${s.parts?.map((p) => `${p.id}${p.kind}${p.x},${p.z},${p.ry},${p.w},${p.d},${p.floors}`).join('|') ?? ''}`;
+    const structs = new Map([...this.structs.values()].map((s) => [s.id, copy(s)])), posts = [...this.posts.values()].map((p) => ({ ...p })), res = { ...this.res }, trees = this.land.trees.map((t) => t.alive), squads = this.squads;
+    const out = act(); if (this.phase !== 'day') return out;
+    const came: number[] = [], were: Struct[] = []; for (const s of this.structs.values()) { const o = structs.get(s.id); if (!o) came.push(s.id); else if (sign(o) !== sign(s)) were.push(o); }
+    const gone = [...structs.values()].filter((s) => !this.structs.has(s.id)); if (!came.length && !were.length && !gone.length) return out;
+    const back = { ...res }; for (const r of RES) back[r] = res[r] - this.res[r];
+    this.steps.push({ came, gone, were, posts, back, trees: trees.flatMap((a, i) => (a && !this.land.trees[i].alive ? [i] : [])), squads: squads.filter((q) => !this.squads.includes(q)) }); if (this.steps.length > 120) this.steps.shift(); return out;
+  }
+  /** Takes the last step back, money and trees included. Says why when it cannot. */
+  undo(): string | null {
+    const t = this.steps[this.steps.length - 1]; if (!t || this.phase !== 'day') return 'Nothing to take back';
+    if (this.squads.some((q) => t.came.includes(q.home))) return 'Soldiers live there now'; const short = this.yard ? undefined : RES.find((r) => this.res[r] + t.back[r] < -0.01); if (short) return `Not enough ${short}`;
+    this.steps.pop(); if (!this.yard) for (const r of RES) this.res[r] += t.back[r];
+    for (const id of t.came) { const s = this.structs.get(id); if (s) this.drop(s, false); }
+    for (const o of t.were) { const s = this.structs.get(o.id)!; if (s.type === 'keep' || o.ruin !== s.ruin) { if (!s.ruin) this.stamp(s, false); Object.assign(s, o); if (!s.ruin) this.stamp(s, true); } else Object.assign(s, o); this.events.push({ k: 'change', s }); }
+    this.posts.clear(); for (const p of t.posts) this.posts.set(p.id, p);
+    for (const s of t.gone) { this.structs.set(s.id, s); if (!s.ruin) this.stamp(s, true); this.events.push({ k: 'add', s }); }
+    for (const q of t.squads) { this.squads.push(q); for (const m of q.men) if (!this.men.includes(m)) this.men.push(m); }
+    for (const i of t.trees) this.land.trees[i].alive = true; if (t.trees.length) this.events.push({ k: 'trees' });
+    this.dirty = true; this.events.push({ k: 'posts' }); return null;
+  }
+  /** What the scouts would say if these walls and towers stood already. Leaves no trace. */
+  imagine<T>(list: { type: 'tower' | 'wall'; kind: Struct['kind']; level: number; x: number; z: number; to?: [number, number] }[], ask: () => T): T {
+    const occ = this.nav.occ.slice(), was = [this.foeFlow, this.flowAge, this.dirty] as const, ids: number[] = [], ends: number[] = []; let id = this.nextId + 1000;
+    for (const q of list) {
+      const s: Struct = { id: id++, type: q.type, kind: q.kind, level: q.level, look: 0, x: q.x, z: q.z, ry: 0, a: 0, b: 0, post: 0, hp: 1, max: 1, built: 1, ruin: false, fresh: true, paid: {}, cool: 0, aim: 0, stun: 0, burn: 0, kills: 0, yield: 1 };
+      if (q.to) { s.a = id++; s.b = id++; this.posts.set(s.a, { id: s.a, x: q.x, z: q.z }); this.posts.set(s.b, { id: s.b, x: q.to[0], z: q.to[1] }); ends.push(s.a, s.b); s.x = (q.x + q.to[0]) / 2; s.z = (q.z + q.to[1]) / 2; }
+      s.hp = s.max = this.strength(s); this.structs.set(s.id, s); ids.push(s.id); this.stamp(s, true);
+    }
+    this.dirty = true;
+    try { return ask(); } finally { for (const i of ids) this.structs.delete(i); for (const i of ends) this.posts.delete(i); this.nav.occ.set(occ); [this.foeFlow, this.flowAge, this.dirty] = was; }
+  }
 
   // ---- squads
   /** The buildings where soldiers live, finished and standing. */
@@ -494,6 +540,7 @@ export class Sim {
   }
   makePlan(n: number): Plan {
     const d = this.def, r = mulberry(this.level * 131 + n * 17 + this.seed), last = n >= d.attacks && (n === d.attacks || (n - d.attacks) % 5 === 0), guest = d.guest?.at === n ? d.guest.boss : null, gates = this.land.map.gates.map((_, i) => i);
+    if (this.yard) return { n, fronts: gates, hidden: 0, pulses: [], count: {}, boss: null, last: false, night: 'clear' };
     let k = 1; for (const [from, c] of d.fronts) if (n >= from) k = c;
     k = Math.min(k, gates.length);
     const fronts: number[] = [];
@@ -533,7 +580,7 @@ export class Sim {
         guard += this.watch(x, z) * 0.75;
         const nx = flow.next[c]; if (nx === c || nx < 0) break; c = nx;
       }
-      const need = this.level ? (wave / Math.max(1, Math.min(fronts.length, this.plan?.fronts.length || 1))) * 1.05 : 1150, // the lesson judges the castle, not the five goblins
+      const need = this.yard ? YARD_NEED : this.level ? (wave / Math.max(1, Math.min(fronts.length, this.plan?.fronts.length || 1))) * 1.05 : 1150, // the lesson judges the castle, not the five goblins
         q = guard / need;
       out.push({ front: f, pts, guard, need, grade: q < 0.22 ? 0 : q < 0.6 ? 1 : q < 1.1 ? 2 : 3, breach });
     }
@@ -572,7 +619,7 @@ export class Sim {
   /** Call the attack now; what is left of the day turns into gold. */
   horn(): number { if (this.phase !== 'day') return 0; const g = this.free || this.held ? 0 : Math.round(this.clock * 0.7); this.gain({ gold: g }); this.clock = 0; return g; }
   private setPhase(p: Phase) { this.phase = p; this.since = 0; this.events.push({ k: 'phase', phase: p }); }
-  private dusk() { this.nightKind = this.plan.night; this.pulses = this.plan.pulses.map((p) => ({ ...p, units: [...p.units] })); for (const s of this.structs.values()) s.fresh = false; for (const p of this.parts) p.fresh = false; this.setPhase('dusk'); this.dirty = true; }
+  private dusk() { this.nightKind = this.plan.night; this.pulses = this.plan.pulses.map((p) => ({ ...p, units: [...p.units] })); for (const s of this.structs.values()) s.fresh = false; for (const p of this.parts) p.fresh = false; this.steps = []; this.setPhase('dusk'); this.dirty = true; }
   private dawn() {
     this.stats.nights++; const bonus = this.nightKind === 'blood' ? 2 : 1;
     this.tribute = { gold: Math.round((40 + this.attack * 14 + this.level * 10 + this.splendour * 0.55) * bonus), wood: Math.round((30 + this.attack * 6) * bonus), stone: Math.round((30 + this.attack * 8) * bonus), ...(this.has.has('build:arcanum') ? { essence: Math.round((4 + this.attack) * bonus) } : {}) };
@@ -620,6 +667,8 @@ export class Sim {
     if (this.phase === 'night') this.stats.lowKeep = Math.min(this.stats.lowKeep, this.keep.hp / this.keep.max);
   }
 
+  /** How fast the masons work: in the Yard a thing stands almost as soon as it lands. */
+  private get hands() { return (this.time < this.blessed ? 2 : 1) * (this.yard ? 30 : 1); }
   private standing(dt: number) {
     this.partsTick(dt, this.phase !== 'night');
     const day = this.phase !== 'night', chapel = [...this.structs.values()].find((s) => s.kind === 'chapel' && !s.ruin && s.built >= 1);
@@ -627,7 +676,7 @@ export class Sim {
       if (s.ruin) continue;
       if (s.stun > 0) s.stun -= dt;
       if (s.built < 1) {
-        const t = s.type === 'wall' ? 3.2 : s.type === 'keep' ? 34 : s.type === 'tower' ? 6 : s.type === 'gate' ? 5 : BUILDS[s.kind as FeatureKind].group === 'beauty' ? 1.6 : 4.5, k = (dt / t) * (day ? 1 : 0.5) * (this.time < this.blessed ? 2 : 1) * (1 / (1 + (s.level - 1) * 0.25));
+        const t = s.type === 'wall' ? 3.2 : s.type === 'keep' ? 34 : s.type === 'tower' ? 6 : s.type === 'gate' ? 5 : BUILDS[s.kind as FeatureKind].group === 'beauty' ? 1.6 : 4.5, k = (dt / t) * (day ? 1 : 0.5) * this.hands * (1 / (1 + (s.level - 1) * 0.25));
         s.built = Math.min(1, s.built + k); s.hp = Math.min(s.max, s.hp + s.max * k);
         if (s.built >= 1) { this.dirty = true; this.events.push({ k: 'built', s }); }
       } else if (day && s.hp < s.max && s.burn <= 0) s.hp = Math.min(s.max, s.hp + s.max * dt * (this.phase === 'dawn' ? 0.09 : 0.03) * (chapel && Math.hypot(chapel.x - s.x, chapel.z - s.z) < 45 ? 1 + chapel.level : 1));
@@ -944,7 +993,7 @@ export class Sim {
 
   // ------------------------------------------------------------ keeping it
   save(): Save {
-    return { v: 1, level: this.level, attack: this.attack, res: { ...this.res }, posts: [...this.posts.values()].map((p) => ({ ...p })), structs: [...this.structs.values()].map(({ cool: _c, aim: _a, stun: _s, burn: _b, ...s }) => ({ ...s, paid: { ...s.paid }, ...(s.parts ? { parts: s.parts.map((p) => ({ ...p, paid: { ...p.paid } })) } : {}) })), squads: this.squads.map((q) => ({ kind: q.kind, x: q.x, z: q.z, wall: q.wall, home: q.home })), won: this.won, free: this.free || this.won, clock: Math.max(20, this.clock), stats: { ...this.stats }, seed: this.seed, nextId: this.nextId, ...(this.level ? {} : { lesson: this.lesson }), ...(this.rank ? { rank: this.rank } : {}) };
+    return { v: 1, level: this.level, attack: this.attack, res: { ...this.res }, posts: [...this.posts.values()].map((p) => ({ ...p })), structs: [...this.structs.values()].map(({ cool: _c, aim: _a, stun: _s, burn: _b, ...s }) => ({ ...s, paid: { ...s.paid }, ...(s.parts ? { parts: s.parts.map((p) => ({ ...p, paid: { ...p.paid } })) } : {}) })), squads: this.squads.map((q) => ({ kind: q.kind, x: q.x, z: q.z, wall: q.wall, home: q.home })), won: this.won, free: this.free || this.won, clock: Math.max(20, this.clock), stats: { ...this.stats }, seed: this.seed, nextId: this.nextId, ...(this.level ? {} : { lesson: this.lesson }), ...(this.rank ? { rank: this.rank } : {}), ...(this.yard ? { yard: true } : {}) };
   }
   private load(s: Save) {
     this.res = { ...s.res }; this.attack = s.attack; this.won = s.won; this.free = s.free; this.clock = s.clock; this.dayLen = Math.max(s.clock, this.def.day + (s.attack === 1 ? 46 + this.level * 5 : 7)); this.stats = { ...this.stats, ...s.stats }; this.nextId = s.nextId; this.lesson = s.lesson ?? 0;

@@ -46,6 +46,8 @@ export class View {
   private aims = new Map<number, number>();
   private gates = new Map<number, number>();
   private ghostKey = ''; private ghosts: Thing[] = [];
+  /** what was just placed: it drops, strikes the ground and gives way to the real thing */
+  private landing: { l: Thing[]; t: number; wood: boolean; k: number }[] = []; private quiet = false; private no = 0;
   private lens = new Uint8Array(150 * 150); private lensTex: THREE.DataTexture;
   lensOn = 0; private lensNow = 0;
   chosen = 0; weak = 0; squads = new Set<number>();
@@ -180,6 +182,26 @@ export class View {
     for (const t of this.ghosts) this.art.set(t, { mark: why ? 3 : 2 });
     return info;
   }
+  /** The thing in hand is let go: it lands with its own weight. */
+  land(wood: boolean, k: number) { if (!this.ghosts.length) return; const l = this.ghosts, c = l[Math.floor(l.length / 2)].spec; for (const t of l) this.art.set(t, { mark: 0 }); this.landing.push({ l, t: 0, wood, k }); this.ghosts = []; this.ghostKey = ''; this.quiet = true; this.sound(wood ? 'setwood' : 'setstone', c.x, c.z, k); }
+  /** It cannot stand here: the thing in hand shakes its head. */
+  refuse() { this.no = 0.3; }
+  private hands(dt: number) {
+    const c = Math.cos(this.stage.rig.yaw), s = Math.sin(this.stage.rig.yaw); this.no = Math.max(0, this.no - dt); const w = Math.sin(this.no * 62) * 0.9 * (this.no / 0.3);
+    for (const t of this.ghosts) t.group.position.set(t.spec.x + c * w, t.spec.y + 0.35, t.spec.z - s * w);
+    for (const q of this.landing) {
+      const old = q.t; q.t += dt; const f = clamp(q.t / 0.09), e = clamp((q.t - 0.09) / 0.2), sq = 1 - 0.07 * Math.sin(e * Math.PI);
+      for (const t of q.l) { t.group.position.y = t.spec.y + 1.5 * (1 - f * f); t.group.scale.y = (t.spec.scale ?? 1) * (this.sim.yard ? sq : 1 - 0.97 * e * e); }
+      if (old < 0.09 && q.t >= 0.09) for (const t of q.l) {
+        const { x, y, z, w: a, d, ry = 0 } = t.spec, wide = Math.max(a, d), n = Math.round(3 + wide * 0.5), cr = Math.cos(ry), sr = Math.sin(ry);
+        // dust along its feet, not in a heap
+        for (let i = 0; i < n; i++) { const p = i / n * 4, side = Math.floor(p), g = (p - side) * 2 - 1, u = (side % 2 ? (side === 1 ? 1 : -1) : g) * a / 2, v = (side % 2 ? g : side ? 1 : -1) * d / 2; this.art.dust(x + u * cr + v * sr, y + 0.2, z - u * sr + v * cr, 1.5, 1); }
+        this.art.chips(x, y + 0.4, z, Math.round(3 + wide * 0.4), 3.5, q.wood ? [0.3, 0.2, 0.12] : undefined); if (t === q.l[0]) this.stage.rig.shake(0.2 + q.k * 0.1);
+      }
+      if (e >= 1) for (const t of q.l) this.art.remove(t);
+    }
+    this.landing = this.landing.filter((q) => q.t < 0.29);
+  }
   /** Rings around the chosen thing: how far it reaches. */
   rings(list: { x: number; z: number; r: number; tone: number }[]) { for (let i = 0; i < 4; i++) { const q = list[i], v = LENS.uRings.value[i]; if (q) v.set(q.x, q.z, q.r, q.tone); else v.z = 0; } }
   /** Wash of colour: how well each piece of ground is watched. Red is where nobody looks. */
@@ -193,14 +215,14 @@ export class View {
   handle(list: Ev[]) {
     const { sim, sparks, art, stage } = this, rig = stage.rig;
     for (const e of list) switch (e.k) {
-      case 'add': if (!sim.structs.has(e.s.id)) break; this.raise(e.s); this.mark(e.s); this.postsDirty = true; if (e.s.built < 0.2) this.sound('place', e.s.x, e.s.z); break;
+      case 'add': if (!sim.structs.has(e.s.id)) break; this.raise(e.s); this.mark(e.s); this.postsDirty = true; if (e.s.built < 0.2 && !this.quiet) this.sound('place', e.s.x, e.s.z); break;
       case 'change': if (!sim.structs.has(e.s.id)) break; this.raise(e.s); this.postsDirty = true; this.sound('place', e.s.x, e.s.z); break;
       case 'gone': this.lower(e.s.id, !e.s.ruin && e.s.built >= 1); this.postsDirty = true; this.repaint = 0.4; if (e.s.kind === 'quarry' || e.s.kind === 'mine') for (const n of this.nodes) if (Math.hypot(n.x - e.s.x, n.z - e.s.z) < 3) n.t.group.visible = true; break;
       case 'posts': this.postsDirty = true; break;
       case 'part': {
         const k = sim.keep, p = sim.partOf(e.id), old = this.parts.get(e.id);
         if (e.done && old) { art.dust(old.spec.x, old.spec.y + 1, old.spec.z, 6, 10); sparks.motes(old.spec.x, old.spec.y + old.height * 0.6, old.spec.z, 4, 34, [3.2, 2.2, 0.9]); sparks.ring(old.spec.x, stage.land.y(k.x, k.z), old.spec.z, 8, [1.6, 1.1, 0.4], 0.7); art.set(old, { hit: 0.6 }); this.sound('lovely', old.spec.x, old.spec.z, 1.4); break; }
-        if (!p && old) { art.dust(old.spec.x, old.spec.y + 2, old.spec.z, 6, 16); art.chips(old.spec.x, old.spec.y + 5, old.spec.z, 20, 6); } this.raise(k); this.repaint = 0.3; if (p && old) art.dust(old.spec.x, old.spec.y + 1, old.spec.z, 6, 12); if (p) this.sound('place', k.x, k.z); break;
+        if (!p && old) { art.dust(old.spec.x, old.spec.y + 2, old.spec.z, 6, 16); art.chips(old.spec.x, old.spec.y + 5, old.spec.z, 20, 6); } this.raise(k); this.repaint = 0.3; if (p && old) art.dust(old.spec.x, old.spec.y + 1, old.spec.z, 6, 12); if (p) { this.sound('setstone', k.x, k.z, 1.6); rig.shake(0.3); } break;
       }
       case 'trees': stage.forest.touch(); break;
       case 'built': {
@@ -225,6 +247,7 @@ export class View {
       case 'phase': if (e.phase === 'dawn') { stage.surface.tex.needsUpdate = true; this.repaint = 2; } break;
       case 'won': this.party = 0.01; this.partyN = 26; break;
     }
+    this.quiet = false;
   }
   private hit(e: Extract<Ev, { k: 'hit' }>) {
     const { sparks, art, stage } = this, land = stage.land, g = land.floor(e.x, e.z), wet = !!stage.water && g < 0 && land.map.liquid !== 'ice', big = e.big ?? 1;
@@ -328,7 +351,7 @@ export class View {
     const boss = !!sim.plan.boss && (sim.phase === 'night' || sim.phase === 'dusk') && !sim.won, k = Math.min(1, dt * 0.5), sky = stage.sky, nk = sim.phase === 'night' || sim.phase === 'dusk' ? sim.nightKind : 'clear';
     sky.gloom += ((boss ? 0.75 : nk === 'storm' ? 1 : nk === 'fog' ? 0.4 : 0) - sky.gloom) * k; sky.blood += ((nk === 'blood' || (boss && sim.level === 10) ? 1 : 0) - sky.blood) * k; sky.haze += ((nk === 'fog' ? 5.5 : 1) - sky.haze) * k; stage.setHour(this.hour);
     if ((nk === 'storm' || (boss && sim.def.boss === 'boss_wyvern')) && sim.phase === 'night' && (this.stormT -= simDt) < 0) { this.stormT = 3 + Math.random() * 7; const an = Math.random() * 6.28, r = 60 + Math.random() * 120, x = Math.cos(an) * r, z = Math.sin(an) * r; this.bolts.add([[x + 20, 95, z], [x, stage.land.floor(x, z), z]], 1.1, 0.4, [0.7, 1, 2.6]); U.uFlash.value = 0.22; this.sound('thunder', x, z, 0.8); }
-    if (this.postsDirty) { this.postsDirty = false; this.syncPosts(); }
+    this.hands(dt); if (this.postsDirty) { this.postsDirty = false; this.syncPosts(); }
     if (this.repaint > 0 && (this.repaint -= dt) <= 0) this.paint();
     this.lensNow += (this.lensOn - this.lensNow) * Math.min(1, dt * 6); LENS.uLensOn.value = this.lensNow; this.routes.update(dt);
 

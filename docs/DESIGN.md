@@ -10,6 +10,10 @@ The scouts' view is the heart of it. It paints the ground nobody watches, draws 
 
 Some nights are different: blood moon (a third more, double tribute), fog (towers see a fifth less far), storm (lightning strikes). Some days a visitor offers a choice.
 
+## The Yard
+
+Free building on the first land with everything won so far: no prices, no clock, no enemies, its own save. It exists to test one question: is placing a piece fun by itself? See `docs/LOOPS.md`.
+
 ## The lesson (castle 0)
 
 Blossom Glen: one road, three nights, and Crumb, Gorm's little brother. A master mason explains one thing at a time (`src/game/lesson.ts`); what to press glows, marks on the ground show where, and drawers appear only once they are explained. The sun waits until each step is done, missing materials are topped up, and the keep cannot fall. It can be skipped, and castle 1 is open to anyone who has played before.

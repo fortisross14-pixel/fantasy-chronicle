@@ -73,6 +73,11 @@ export class Audio {
       case 'no': this.tone(o, 150, t, 0.12, 0.3, 'triangle', 0.7); this.tone(o, 140, t + 0.1, 0.14, 0.26, 'triangle', 0.7); break;
       case 'coin': [2093, 2637].forEach((f, i) => { this.tone(o, f * v, t + i * 0.05, 0.22, 0.10, 'sine'); this.tone(o, f * 2.76 * v, t + i * 0.05, 0.1, 0.04, 'sine'); }); break;
       case 'place': this.hiss(o, t, 0.1, 0.7, 260 * v, 0.8, 'lowpass'); this.tone(o, 118 * v, t, 0.14, 0.6, 'sine', 0.55); for (let i = 0; i < 3; i++) this.hiss(o, t + 0.09 + i * 0.07, 0.03, 0.25, 1500 * v, 4); break;
+      case 'setstone': this.hiss(o, t, 0.13, 0.9, 210 * v / Math.sqrt(k), 0.7, 'lowpass'); this.tone(o, 96 * v / Math.sqrt(k), t, 0.12 + k * 0.07, 0.85, 'sine', 0.5); this.hiss(o, t + 0.02, 0.05, 0.34, 1700 * v, 3); for (let i = 0; i < 4; i++) this.hiss(o, t + 0.1 + i * 0.05 + Math.random() * 0.04, 0.03, 0.16, 1300 + Math.random() * 1700, 5); break;
+      case 'setwood': this.hiss(o, t, 0.07, 0.7, 520 * v, 1.2, 'lowpass'); this.tone(o, 205 * v / Math.sqrt(k), t, 0.09, 0.6, 'triangle', 0.62); this.tone(o, 318 * v, t + 0.07, 0.05, 0.28, 'triangle', 0.7); this.hiss(o, t + 0.07, 0.03, 0.3, 1100 * v, 4); break;
+      case 'rise': [392, 523.25, 659.25, 783.99].slice(0, 1 + Math.round(k)).forEach((f, i) => this.pluck(o, f, t + i * 0.085, 0.42)); break;
+      case 'closed': this.hiss(o, t, 0.3, 0.8, 240, 0.7, 'lowpass'); this.tone(o, 74, t, 0.45, 0.9, 'sine', 0.55); [293.7, 440, 587.3].forEach((f, i) => this.pluck(o, f, t + 0.12 + i * 0.1, 0.45)); break;
+      case 'undo': this.hiss(o, t, 0.14, 0.4, 1500, 1.2, 'bandpass', 0.3); this.tone(o, 330, t, 0.13, 0.3, 'triangle', 0.6); break;
       case 'done': for (let i = 0; i < 2; i++) { this.hiss(o, t + i * 0.13, 0.035, 0.5, 2100 * v, 5); this.tone(o, 640 * v, t + i * 0.13, 0.07, 0.18, 'triangle', 0.9); } this.pluck(o, 440, t + 0.26, 0.5); this.pluck(o, 659.25, t + 0.34, 0.45); break;
       case 'lovely': [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.pluck(o, f, t + i * 0.09, 0.4)); break;
       case 'grand': [146.8, 220, 293.7, 440].forEach((f, i) => this.brass(o, f, t + i * 0.12, 1.5, 0.16)); this.drum(o, t, 1); this.drum(o, t + 0.5, 1.2); break;

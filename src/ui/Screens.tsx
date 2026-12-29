@@ -1,4 +1,4 @@
-import { Camera, Check, ChevronLeft, Download, Castle, Lock, Play as Go, RotateCcw, Save as Disk, Settings, Upload, X } from 'lucide-react';
+import { Hammer, Camera, Check, ChevronLeft, Download, Castle, Lock, Play as Go, RotateCcw, Save as Disk, Settings, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { FOES, LEVELS, levelOf, RANKS, type Rank } from '../game/data';
 import type { Play } from '../game/play';
@@ -38,7 +38,7 @@ function Embers() {
   return <canvas ref={ref} aria-hidden="true" />;
 }
 /** The home page: one painting (art/title.webp), the name, and the way in. */
-export function Title({ store, go, levels, options }: { store: Store; go: (level: number, rank: Rank) => void; levels: () => void; options: () => void }) {
+export function Title({ store, go, levels, yard, options }: { store: Store; go: (level: number, rank: Rank) => void; levels: () => void; yard: () => void; options: () => void }) {
   const last = Object.entries(store.book.slots).filter(([k]) => k !== '0' || !store.book.done[0]).sort((a, b) => b[1].at - a[1].at)[0], [n, r] = last ? fromKey(last[0]) : ([knows(store) ? 1 : 0, 0] as [number, Rank]), [pic, setPic] = useState(''), root = useRef<HTMLElement>(null), app = useInstall();
   useEffect(() => { if (last) void store.pic(n).then((p) => p && setPic(p)); }, [store, n, !!last]);
   return <main className="title" ref={root} onPointerMove={(e) => { if (e.pointerType !== 'mouse') return; root.current?.style.setProperty('--mx', String((e.clientX / innerWidth) * 2 - 1)); root.current?.style.setProperty('--my', String((e.clientY / innerHeight) * 2 - 1)); }}>
@@ -47,7 +47,7 @@ export function Title({ store, go, levels, options }: { store: Store; go: (level
       <div className="name"><h1>Citadels<em>&amp; Legions</em></h1><p>Build a castle worth defending.</p></div>
       <nav>
         <button type="button" className="go" onClick={() => go(n, r)}><img src={pic || art(`level/${n}`)} alt="" draggable={false} /><span><b>{last ? 'Go on' : 'Lay the first stone'}</b><small>{last ? `${mapOf(n).name}${r ? `, ${RANKS[r].name}` : ''}${last[1].last.free ? ', held for good' : `, before night ${last[1].last.attack}`}` : n ? mapOf(n).name : 'A short lesson comes first'}</small></span></button>
-        <div className="more"><button type="button" onClick={levels}><Castle size={20} />All castles</button>{app.can && <button type="button" onClick={app.press} disabled={app.done}><app.Icon size={20} />{app.label}</button>}<button type="button" onClick={options}><Settings size={20} />Options</button></div>
+        <div className="more"><button type="button" onClick={levels}><Castle size={20} />All castles</button><button type="button" onClick={yard} title="Build freely, with nobody at the gate"><Hammer size={20} />The Yard</button>{app.can && <button type="button" onClick={app.press} disabled={app.done}><app.Icon size={20} />{app.label}</button>}<button type="button" onClick={options}><Settings size={20} />Options</button></div>
         {app.text && <p className="how" aria-live="polite">{app.text}</p>}
       </nav>
       {store.behind && <p className="alarm">{store.state.text}</p>}
@@ -82,7 +82,7 @@ export function Options({ store, audio, play, close, leave, retry }: { store: St
   const get = () => { play?.keep(); const a = document.createElement('a'); a.href = URL.createObjectURL(store.file()); a.download = `citadels-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); };
   return <div className="veil" role="dialog" aria-modal="true" aria-label="Options"><div className="options panel">
     <header><h2>{play ? 'Paused' : 'Options'}</h2><button type="button" className="x" onClick={close} aria-label="Close"><X size={24} /></button></header>
-    {play && <div className="mainacts"><Btn tone="gold" className="big" onClick={close}><Go size={20} />Go on</Btn>{retry && (sure ? <Btn tone="red" className="big" onClick={retry}>Yes, tear it down</Btn> : <Btn className="big" onClick={() => setSure(true)}><RotateCcw size={18} />Start this castle again</Btn>)}<Btn className="big" onClick={leave}>Leave to the title</Btn></div>}
+    {play && <div className="mainacts"><Btn tone="gold" className="big" onClick={close}><Go size={20} />Go on</Btn>{retry && (sure ? <Btn tone="red" className="big" onClick={retry}>Yes, tear it down</Btn> : <Btn className="big" onClick={() => setSure(true)}><RotateCcw size={18} />{play?.yard ? 'Clear the Yard' : 'Start this castle again'}</Btn>)}<Btn className="big" onClick={leave}>Leave to the title</Btn></div>}
     <div className="cols"><div>
       <label>Music<input type="range" min="0" max="1" step="0.05" value={o.music} onChange={(e) => set('music', +e.target.value)} /></label>
       <label>Sounds<input type="range" min="0" max="1" step="0.05" value={o.sfx} onChange={(e) => set('sfx', +e.target.value)} /></label>
