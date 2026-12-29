@@ -106,7 +106,7 @@ Every castle but the lesson can be held as Squire, Knight and Legend. Winning on
 
 `npm run balance -- <castle> <skill>` lets a robot play a whole castle in seconds. The aim: skill 0.7 wins most castles with the keep hurt in the later ones; skill 0.2 loses some of the last four. Prices, waves and gifts are all in `src/game/data.ts`.
 
-For the ranks add `- <rank> <seed>`, for example `npm run balance -- 8 1 - 2 7` for castle 8 as Legend; `HARD=2.5` in front tries another number. Measured in December 2026: as Knight, skill 0.8 wins about nine games in ten, often with a hurt keep. As Legend, skill 1 with every gift wins about half, and each castle was won at least once in its last four games.
+For the ranks add `- <rank> <seed>`, for example `npm run balance -- 8 1 - 2 7` for castle 8 as Legend; `HARD=2.5` in front tries another number. Measured in December 2026 with answers, spoils, guests and stakes: as Squire skill 0.8 wins 10 of 10, as Knight 12 of 13, often with a hurt keep. As Legend, skill 1 with every gift wins 11 of 22, each castle at least once; castles 4 and 7 won only 1 in 4 or 5 and were eased a little afterwards, not measured again.
 
 ## Look
 

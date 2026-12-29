@@ -184,3 +184,5 @@ Flow: `day -> (horn) -> dusk -> night -> dawn: count harm, choose answers, offer
 6. **Crowns and plans.** Six plans first. Gate: a castle opens visibly differently with each.
    Built: eight (`PLANS`), checked one by one in `tools/loops.ts`. After a win the way on leads past the castle page, so that crowns can be spent.
 7. **Ranks again.** Lower `HARDER`, let answers carry the weight, measure all castles anew.
+   Built, but the other way round: `HARDER` went up, not down, because spoils, guests and masteries make the player stronger than the answers make the enemy. Results in `docs/DESIGN.md`. In 41 of these games the most taken spoil was the captive with 23%; guests came out even.
+   Still open: in long castles as Legend the wood store of the robot can be full for up to half the game, although stakes now give it a use.
