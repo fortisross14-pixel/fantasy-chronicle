@@ -29,6 +29,10 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
     { range: 18, every: 0.5, dmg: 13, splash: 4, hp: 620, cost: { wood: 90, stone: 120, gold: 110, essence: 20 } }, { range: 20, every: 0.45, dmg: 20, splash: 4.5, hp: 1100, cost: { wood: 110, stone: 210, gold: 190, essence: 40 } }, { range: 23, every: 0.4, dmg: 30, splash: 5, hp: 1850, cost: { wood: 150, stone: 340, gold: 320, essence: 80 } }] },
 };
 
+/** Who stands in a tower: heavy engines and magic take more hands, and every level one more. */
+const CREW: Record<TowerKind, number> = { archer: 1, ballista: 2, mangonel: 2, mage: 2, frost: 2, ember: 2 };
+export const crewOf = (k: TowerKind, level = 1) => CREW[k] + level - 1;
+
 /** Walls: price per metre, strength per stretch. */
 export const WALLS: Record<1 | 2 | 3, { name: string; hp: number; per: Bag; up: Bag; gate: Bag; gateHp: number }> = {
   1: { name: 'Palisade', hp: 300, per: { wood: 3 }, up: {}, gate: { wood: 60 }, gateHp: 420 },
@@ -179,7 +183,7 @@ export type PowerKind = 'volley' | 'masons' | 'lightning' | 'frost' | 'meteor';
 export interface PowerDef { name: string; line: string; wait: number; radius: number; cost: Bag }
 export const POWERS: Record<PowerKind, PowerDef> = {
   volley: { name: 'Arrow storm', line: 'Every bow in the castle at one spot.', wait: 38, radius: 8, cost: {} },
-  masons: { name: 'Masons, now!', line: 'Mends everything in the circle by half.', wait: 55, radius: 11, cost: {} },
+  masons: { name: 'Masons, now!', line: 'Mends the circle by half, for wood. The worse it is, the more wood.', wait: 14, radius: 11, cost: {} },
   lightning: { name: 'Thunderbolt', line: 'Great harm to a few. Loves armour.', wait: 45, radius: 5, cost: { essence: 15 } },
   frost: { name: 'Killing frost', line: 'Stops everything in the circle for 5 seconds.', wait: 70, radius: 13, cost: { essence: 25 } },
   meteor: { name: 'Falling star', line: 'You wanted that field gone.', wait: 100, radius: 11, cost: { essence: 50 } },

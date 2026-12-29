@@ -1,6 +1,6 @@
 import { buried, cling, joined, tidy, TOP, units, type PartKind, type Shape } from '../src/castle/parts';
 // Checks the rules without a screen: npm test
-import { BUILDS, FIRST, FULL, PARTS, LEVELS, levelOf, ranked, TOWERS, TROOPS, POWERS, RES, type Unlock } from '../src/game/data';
+import { BUILDS, crewOf, FIRST, FULL, PARTS, LEVELS, levelOf, ranked, TOWERS, TROOPS, POWERS, RES, type Unlock } from '../src/game/data';
 import type { FeatureKind } from '../src/castle/plan';
 import { full, Sim, type Save } from '../src/game/sim';
 import { fromKey, keyOf } from '../src/game/store';
@@ -98,5 +98,16 @@ for (let lv = 0; lv <= LEVELS.length; lv++) {
     const slay = (n: number) => { s.attack = n; s.plan = s.makePlan(n); s.horn(); for (let i = 0; i < 6000 && !s.boss; i++) { s.keep.hp = s.keep.max; for (const f of s.foes) if (!f.boss) s.hurt(f, 1e6, 'magic'); s.step(0.05); } const b = s.boss; if (b) s.hurt(b, 1e7, 'magic'); return b; };
     const b = slay(g.at); ok(`castle ${lv}: beating the guest wins nothing yet`, !!b && !s.won); for (let i = 0; i < 400 && s.phase !== 'day'; i++) s.step(0.05); ok(`castle ${lv}: the day comes after`, s.phase === 'day' && s.attack === g.at + 1); slay(s.def.attacks); ok(`castle ${lv}: the last boss wins it`, s.won);
   }
+}
+{ // people in towers, wood for mending, the horn
+  const s = new Sim(new Land(MAPS[LEVELS[0].map]), 1, all); s.res = { gold: 9000, wood: 5000, stone: 9000, essence: 900 }; const go = (n: number) => { for (let i = 0; i < n * 20; i++) { s.step(0.05); s.events.length = 0; } }, free = () => s.people.have - s.people.used;
+  const f0 = free(), t = (() => { for (let i = 0; i < 400; i++) { const a = i * 2.4, r = 14 + (i % 20), q = s.addTower('archer', Math.sin(a) * r, Math.cos(a) * r); if (q) return q; } return null; })()!; ok('a tower takes its crew', !!t && free() === f0 - crewOf('archer'));
+  s.keep.level = 3; t.built = 1; const f1 = free(); ok('a higher tower takes one more', s.upgrade(t) && free() === f1 - 1);
+  let n = 0; for (let i = 0; i < 900 && s.addTower('ballista', Math.sin(i * 2.4) * (12 + (i % 60)), Math.cos(i * 2.4) * (12 + (i % 60))) !== undefined; i++) n = i; void n; ok('no crew, no tower', free() >= 0 && free() < 2 && [...s.structs.values()].some((q) => q.kind === 'ballista'), `${free()} free`);
+  t.built = 1; ok('and no raising either', free() > 0 || /hand/.test(s.next(t)?.why ?? ''), s.next(t)?.why ?? 'none');
+  for (const q of s.structs.values()) { q.built = 1; q.hp = q.max; } ok('masons do not work for nothing', /broken/.test(s.cast('masons', t.x, t.z) ?? '')); const w = s.res.wood; t.hp = t.max * 0.2; const m = s.mending(t.x, t.z); ok('mending costs wood', !s.cast('masons', t.x, t.z) && m.wood > 0 && Math.abs(w - s.res.wood - m.wood) < 0.01 && Math.abs(t.hp / t.max - 0.7) < 0.01);
+  s.wait = {}; s.res.wood = 5; t.hp = t.max * 0.2; ok('with little wood they mend a little', !s.cast('masons', t.x, t.z) && s.res.wood < 0.01 && t.hp > t.max * 0.2 && t.hp < t.max * 0.5);
+  const g = s.res.gold, dare = s.dare; ok('the horn promises stone, not gold', s.horn() === dare && dare > 0 && s.res.gold === g); const kept = new Sim(new Land(MAPS[LEVELS[0].map]), 1, all, s.save()); ok('the promise is kept over a break', kept.early === dare);
+  s.attack = 1; for (let i = 0; i < 9000 && s.phase !== 'dawn'; i++) { for (const f of s.foes) if (!f.dead) s.hurt(f, 1e6, 'magic'); s.step(0.05); } ok('and paid at dawn', s.phase === 'dawn' && (s.tribute.stone ?? 0) >= dare + 38 && s.early === 0, `${s.tribute.stone} ${dare}`); void go;
 }
 console.log(bad ? `${bad} wrong` : 'all right'); process.exit(bad ? 1 : 0);

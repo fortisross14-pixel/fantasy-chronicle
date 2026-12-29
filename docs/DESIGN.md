@@ -4,7 +4,7 @@ Two feelings, in turn: *"I'm making my castle safer... wait, there are no towers
 
 ## The day and the night
 
-A castle is a number of nights. By day you gather, build and mend, with a clock running (about three minutes the first day, two after that). The horn starts the night early for gold. At night they come by one or more roads. At dawn there is tribute, and the soldiers who fell are replaced.
+A castle is a number of nights. By day you gather, build and mend, with a clock running (about three minutes the first day, two after that). The horn starts the night early; the time given up comes back as stone at dawn. Every tower needs a crew from the same people who work and fight, and at night the masons mend what is breaking, for wood. At night they come by one or more roads. At dawn there is tribute, and the soldiers who fell are replaced.
 
 The scouts' view is the heart of it. It paints the ground nobody watches, draws each road from the map edge to the keep, and grades it: open, weak, guarded, strong. The enemy looks too: the further you get, the more often the main blow falls where you are weakest.
 

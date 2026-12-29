@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowUp, Check, Hammer, Lock, Minus, Palette, Plus, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { typeOf, units, type PartKind, type Shape } from '../castle/parts';
-import { BUILDS, CROWNS, KEEPS, PARTS, RES, RES_NAME, TOWERS, SQUADS, TRAIN, TURRETS, WINGS, TROOPS, WALLS, plus, type Bag, type Res, type Unlock } from '../game/data';
+import { crewOf, BUILDS, CROWNS, KEEPS, PARTS, RES, RES_NAME, TOWERS, SQUADS, TRAIN, TURRETS, WINGS, TROOPS, WALLS, plus, type Bag, type Res, type Unlock } from '../game/data';
 import { CLOTHS, ROOFS, STONES } from '../game/look';
 import type { Play } from '../game/play';
 import type { Struct } from '../game/types';
@@ -14,7 +14,7 @@ const Head = ({ play, pic, name, sub, level, top }: { play: Play; pic: string; n
 
 function facts(play: Play, s: Struct): [string, string][] {
   const { sim } = play, hp: [string, string] = ['Strength', `${Math.round(s.hp)} of ${Math.round(s.max)}`];
-  if (s.type === 'tower') { const l = TOWERS[s.kind as TowerKind].levels[s.level - 1]; return [['Each strike', `${Math.round(l.dmg * sim.power)}${l.shots ? ` x ${l.shots}` : ''}`], ['Reach', `${Math.round(sim.reach(s, 5))} m`], hp, ['Fallen to it', String(s.kills)]]; }
+  if (s.type === 'tower') { const l = TOWERS[s.kind as TowerKind].levels[s.level - 1]; return [['Each strike', `${Math.round(l.dmg * sim.power)}${l.shots ? ` x ${l.shots}` : ''}`], ['Reach', `${Math.round(sim.reach(s, 5))} m`], hp, ['Crew', String(crewOf(s.kind as TowerKind, s.level))], ['Fallen to it', String(s.kills)]]; }
   if (s.type === 'keep') return [hp, ['Homes', String(KEEPS[s.level - 1].people + sim.part('great'))], ['Stores', String(sim.cap)]];
   if (s.type === 'build') { const m = sim.makes(s), out: [string, string][] = RES.filter((r) => m[r]).map((r) => [`${RES_NAME[r]} a minute`, `+${Math.round(m[r]!)}`]); if (s.kind === 'lumber' && s.yield < 0.75) out.push(['Trees around', 'too few']); return [...out, hp]; }
   return [hp];
@@ -22,8 +22,8 @@ function facts(play: Play, s: Struct): [string, string][] {
 const better = (s: Struct): string => { const l = s.level + 1; if (s.type === 'tower') { const a = TOWERS[s.kind as TowerKind].levels[s.level - 1], b = TOWERS[s.kind as TowerKind].levels[l - 1]; return b ? `Strikes ${Math.round((b.dmg * (b.shots ?? 1) / b.every) / (a.dmg * (a.shots ?? 1) / a.every) * 100 - 100)}% harder, reaches ${b.range - a.range} m further` : ''; } if (s.type === 'keep') { const k = KEEPS[l - 1]; return k ? `Homes for ${k.people - KEEPS[l - 2].people} more, more and bigger parts` : ''; } if (s.type === 'wall' || s.type === 'gate') return `${l === 2 ? 'Stone' : 'Great wall'}, ${s.type === 'gate' ? WALLS[l as 2]?.gateHp : WALLS[l as 2]?.hp} strength`; return s.kind === 'house' ? 'Room for more people' : s.kind === 'barracks' || s.kind === 'archery' ? 'Room for one more squad' : s.kind === 'store' ? 'Room for 700 more' : s.kind === 'smith' ? `Everyone hits 12% harder. ${l === 2 ? 'Arms knights' : 'Arms the royal guard'}` : 'Works harder'; };
 
 function Trade({ play }: { play: Play }) {
-  const { sim } = play, kinds = RES.filter((r) => r !== 'essence' || sim.has.has('build:arcanum')), [a, setA] = useState<Res>('gold'), [b, setB] = useState<Res>('stone'), n = 100, get = Math.floor(n * sim.rate(a, b)), Pick = ({ v, set }: { v: Res; set: (r: Res) => void }) => <div className="pick">{kinds.map((r) => <button key={r} type="button" className={v === r ? 'on' : ''} onClick={() => set(r)} aria-label={RES_NAME[r]}><ResIcon r={r} size={24} /></button>)}</div>;
-  return <div className="trade"><Pick v={a} set={setA} /><Btn tone="gold" disabled={a === b || sim.res[a] < n} onClick={() => { if (sim.trade(a, b, n)) { play.audio.ui('coin'); play.poke(); } }}>{n} <ResIcon r={a} size={18} /> for {get} <ResIcon r={b} size={18} /></Btn><Pick v={b} set={setB} /></div>;
+  const { sim } = play, kinds = RES.filter((r) => r !== 'essence' || sim.has.has('build:arcanum')), [a, setA] = useState<Res>('gold'), [b, setB] = useState<Res>('stone'), [n, setN] = useState(100), get = Math.floor(n * sim.rate(a, b)), Pick = ({ v, set }: { v: Res; set: (r: Res) => void }) => <div className="pick">{kinds.map((r) => <button key={r} type="button" className={v === r ? 'on' : ''} onClick={() => set(r)} aria-label={RES_NAME[r]}><ResIcon r={r} size={24} /></button>)}</div>;
+  return <div className="trade"><div className="seg3" role="group" aria-label="How much">{[100, 300, 1000].map((q) => <button key={q} type="button" className={n === q ? 'on' : ''} onClick={() => setN(q)}>{q}</button>)}</div><Pick v={a} set={setA} /><Btn tone="gold" disabled={a === b || sim.res[a] < n} onClick={() => { if (sim.trade(a, b, n)) { play.audio.ui('coin'); play.poke(); } }}>{n} <ResIcon r={a} size={18} /> for {get} <ResIcon r={b} size={18} /></Btn><Pick v={b} set={setB} /></div>;
 }
 function Hire({ play, at }: { play: Play; at: Struct }) {
   const { sim } = play, r = sim.roomIn(at);
@@ -71,7 +71,7 @@ export function Selection({ play }: { play: Play }) {
       {(s.kind === 'barracks' || s.kind === 'archery') && s.built >= 1 && !s.ruin && <Hire play={play} at={s} />}
       <div className="acts">
         {s.ruin ? <Btn tone="gold" onClick={() => play.mend(s)}><Hammer size={18} />Rebuild<Cost bag={sim.rebuildCost(s)} play={play} size={16} /></Btn>
-          : next && s.built >= 1 ? <Btn tone="gold" className={`up${hot(play, 'up')}`} disabled={!!next.why && !/^Not enough/.test(next.why)} onClick={() => play.upgrade([s])}><span><ArrowUp size={18} />{s.type === 'keep' ? 'Raise the keep' : `Level ${next.level}`}<Cost bag={next.cost} play={play} size={16} /></span><small>{next.why && !/^Not enough/.test(next.why) ? next.why : better(s)}</small></Btn> : null}
+          : next && s.built >= 1 ? <Btn tone="gold" className={`up${hot(play, 'up')}`} disabled={!!next.why && !/^Not enough/.test(next.why)} onClick={() => play.upgrade([s])}><span><ArrowUp size={18} />{s.type === 'keep' ? 'Raise the keep' : `Level ${next.level}`}<Cost bag={next.cost} crew={s.type === 'tower' ? 1 : 0} play={play} size={16} /></span><small>{next.why && !/^Not enough/.test(next.why) ? next.why : better(s)}</small></Btn> : null}
         {!s.ruin && run.length > 1 && next && <Btn onClick={() => play.upgrade(run)}><ArrowUp size={18} />The whole wall ({run.length})<Cost bag={runCost} play={play} size={16} /></Btn>}
         {s.type === 'keep' && <Btn className={hot(play, 'style')} onClick={() => { play.audio.ui('open'); setStyle(true); }}><Palette size={18} />Stone, roofs and colours</Btn>}
         {s.type !== 'keep' && <Btn className="sell" onClick={() => play.sell(s)}><Trash2 size={18} />{s.ruin ? 'Clear away' : s.fresh ? 'Undo' : 'Pull down'}<Cost bag={sim.worth(s)} size={16} /></Btn>}

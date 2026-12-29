@@ -1,6 +1,6 @@
 import { Bell, Camera, Eye, FastForward, Flame, Hammer, Lock, Menu, Pause, Play as Go, RotateCw, Snowflake, Target, X, Zap, Undo2, Check, Moon, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BUILDS, FOES, NIGHTS, POWERS, RANKS, RES, RES_NAME, TOWERS, WALLS, type FoeKind, type Group, type PowerKind, type Res, type Unlock } from '../game/data';
+import { BUILDS, crewOf, FOES, NIGHTS, POWERS, RANKS, RES, RES_NAME, TOWERS, WALLS, type FoeKind, type Group, type PowerKind, type Res, type Unlock } from '../game/data';
 import { GRADE, type Play, type Tool } from '../game/play';
 import { side } from '../game/sim';
 import type { FeatureKind } from '../castle/plan';
@@ -26,7 +26,7 @@ function Stores({ play }: { play: Play }) {
         <button type="button" className={`res small${pp.used > pp.have ? ' short' : ''}`} onClick={() => setOpen(open === 'people' ? null : 'people')}><ResIcon r="people" size={21} /><b>{pp.have - pp.used}</b><small>free of {pp.have}</small></button>
         <button type="button" className="res small" onClick={() => setOpen(open === 'splendour' ? null : 'splendour')}><ResIcon r="splendour" size={21} /><b>{sp}</b><small>{sp >= want ? 'splendid' : `of ${want}`}</small><i className="meter"><i style={{ width: `${Math.min(100, (sp / want) * 100)}%` }} /></i></button>
       </div>
-      {open && <p className="note panel" onClick={() => setOpen(null)}>{open === 'people' ? 'Workshops and soldiers need people. Houses and a bigger keep bring them.' : open === 'splendour' ? `How fine the castle looks. More splendour, more gold at dawn. Reach ${want} for a crown.` : `${RES_NAME[open as Res]}: room for ${cap}. A storehouse or a bigger keep makes more room.`}</p>}
+      {open && <p className="note panel" onClick={() => setOpen(null)}>{open === 'people' ? 'Towers, workshops and soldiers need people. Houses and a bigger keep bring them.' : open === 'splendour' ? `How fine the castle looks. More splendour, more gold at dawn. Reach ${want} for a crown.` : `${RES_NAME[open as Res]}: room for ${cap}. A storehouse or a bigger keep makes more room.`}</p>}
     </div>
   );
 }
@@ -76,13 +76,13 @@ function Controls({ play }: { play: Play }) {
 }
 
 // ------------------------------------------------------------ building
-interface Card { id: string; name: string; line: string; pic: string; cost?: import('../game/data').Bag; per?: boolean; need?: Unlock; tool?: Tool; key?: string; left?: string }
+interface Card { id: string; name: string; line: string; pic: string; cost?: import('../game/data').Bag; crew?: number; per?: boolean; need?: Unlock; tool?: Tool; key?: string; left?: string }
 type Tab = 'walls' | 'towers' | Group | 'men';
 const TABS: [Tab, string, string][] = [['walls', 'Walls', 'wall/2'], ['towers', 'Towers', 'tower/archer2'], ['work', 'Work', 'build/lumber'], ['town', 'Town', 'build/market'], ['men', 'Soldiers', 'unit/swordsman'], ['beauty', 'Beauty', 'build/fountain']];
 function cards(tab: Tab, play: Play): Card[] {
-  const { sim } = play, build = (g: (k: FeatureKind) => boolean) => (Object.keys(BUILDS) as FeatureKind[]).filter(g).map((k): Card => { const d = BUILDS[k], n = [...sim.structs.values()].filter((s) => s.kind === k && !s.ruin).length; return { id: k, name: d.name, line: `${d.line}${d.people ? ` ${d.people < 0 ? `Needs ${-d.people} people.` : ''}` : ''}`, pic: `build/${k}`, cost: d.cost, need: `build:${k}`, tool: { t: 'build', kind: k, ry: 0, look: 0 }, left: d.max ? `${n} of ${d.max}` : undefined }; });
+  const { sim } = play, build = (g: (k: FeatureKind) => boolean) => (Object.keys(BUILDS) as FeatureKind[]).filter(g).map((k): Card => { const d = BUILDS[k], n = [...sim.structs.values()].filter((s) => s.kind === k && !s.ruin).length; return { id: k, name: d.name, line: `${d.line}`, pic: `build/${k}`, cost: d.cost, crew: Math.max(0, -(d.people ?? 0)), need: `build:${k}`, tool: { t: 'build', kind: k, ry: 0, look: 0 }, left: d.max ? `${n} of ${d.max}` : undefined }; });
   if (tab === 'walls') return [...([1, 2, 3] as const).map((l): Card => ({ id: `w${l}`, name: WALLS[l].name, line: l === 1 ? 'Quick and cheap. Click where it starts, then where it ends.' : l === 2 ? 'Real masonry. Bowmen can stand on it.' : 'As high as a house, with stones the size of oxen.', pic: `wall/${l}`, cost: Object.fromEntries(Object.entries(WALLS[l].per).map(([k, v]) => [k, v * 10])), per: true, need: l === 3 ? 'wall:3' : undefined, tool: { t: 'wall', level: l } })), { id: 'gate', name: 'Gate', line: 'Set it into a straight wall. Closed at night. They will aim for it.', pic: 'wall/gate2', cost: WALLS[1].gate, tool: { t: 'gate' } }];
-  if (tab === 'towers') return (Object.keys(TOWERS) as TowerKind[]).map((k) => ({ id: k, name: TOWERS[k].name, line: TOWERS[k].line, pic: `tower/${k}1`, cost: TOWERS[k].levels[0].cost, need: `tower:${k}`, tool: { t: 'tower', kind: k } }));
+  if (tab === 'towers') return (Object.keys(TOWERS) as TowerKind[]).map((k) => ({ id: k, name: TOWERS[k].name, line: TOWERS[k].line, pic: `tower/${k}1`, cost: TOWERS[k].levels[0].cost, crew: crewOf(k), need: `tower:${k}`, tool: { t: 'tower', kind: k } }));
   if (tab === 'men') return build((k) => BUILDS[k].group === 'defend');
   return build((k) => BUILDS[k].group === tab);
 }
@@ -98,7 +98,7 @@ function Builder({ play }: { play: Play }) {
         <div className="cards" key={tab}>{list.map((c) => { const locked = !!c.need && !sim.has.has(c.need), poor = !!c.cost && !sim.can(c.cost); return (
           <button key={c.id} type="button" className={`card${on(c) ? ' on' : ''}${hot(play, `card:${c.id}`)}${locked ? ' locked' : ''}${poor && !locked ? ' poor' : ''}`} onPointerEnter={(e) => e.pointerType === 'mouse' && setOver(c)} onPointerLeave={() => setOver(null)} onFocus={() => setOver(c)} onBlur={() => setOver(null)}
             onClick={() => { if (locked) { setOver(c); play.nope(`Won at ${givenBy(c.need!)}`); return; } if (on(c)) play.take(null); else { const tool = c.tool!; play.take(tool.t === 'build' ? { ...tool, ry: Math.round((play.stage.rig.want.yaw) / (Math.PI / 4)) * (Math.PI / 4) } : tool); } }}>
-            <img src={art(c.pic)} alt="" draggable={false} /><b>{c.name}</b>{locked ? <span className="cost lock"><Lock size={15} />{givenBy(c.need!)}</span> : <Cost bag={c.cost!} play={play} size={15} />}{c.per && !locked && !play.yard && <em>for 10 m</em>}{c.left && !locked && <em>{c.left}</em>}
+            <img src={art(c.pic)} alt="" draggable={false} /><b>{c.name}</b>{locked ? <span className="cost lock"><Lock size={15} />{givenBy(c.need!)}</span> : <Cost bag={c.cost!} crew={c.crew} play={play} size={15} />}{c.per && !locked && !play.yard && <em>for 10 m</em>}{c.left && !locked && <em>{c.left}</em>}
           </button>); })}</div>
         {show && <p className="line">{show.line}</p>}
       </div>}
@@ -109,8 +109,8 @@ function Builder({ play }: { play: Play }) {
 function Powers({ play }: { play: Play }) {
   const { sim } = play, list = (Object.keys(POWERS) as PowerKind[]).filter((k) => sim.has.has(`power:${k}`));
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.ctrlKey || e.metaKey || e.repeat || play.menu || play.cine || play.over) return; const i = KEYS.indexOf(e.key.toUpperCase()); if (i >= 0 && list[i] && play.sim.phase === 'night') play.take({ t: 'power', kind: list[i] }); }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); });
-  return <div className="powers">{list.map((k, i) => { const d = POWERS[k], w = sim.wait[k] ?? 0, f = w > 0 ? w / d.wait : 0, poor = !sim.can(d.cost), on = play.tool?.t === 'power' && play.tool.kind === k; return (
-    <button key={k} type="button" className={`power${w > 0 ? ' wait' : ''}${poor ? ' poor' : ''}${on ? ' on' : ''}${hot(play, `power:${k}`)}`} onClick={() => (on ? play.take(null) : w > 0 ? play.nope(`${d.name}: ${Math.ceil(w)} seconds`) : poor ? play.nope('Not enough essence') : play.take({ t: 'power', kind: k }))} title={`${d.name}. ${d.line}`}>
+  return <div className="powers">{list.map((k, i) => { const d = POWERS[k], w = sim.wait[k] ?? 0, f = w > 0 ? w / d.wait : 0, poor = !sim.can(d.cost), on = play.tool?.t === 'power' && play.tool.kind === k, call = k === 'masons' && w <= 0 && sim.res.wood > 20 && [...sim.structs.values()].some((s) => !s.ruin && s.type !== 'build' && s.built >= 1 && s.hp < s.max * 0.5); return (
+    <button key={k} type="button" className={`power${w > 0 ? ' wait' : ''}${poor ? ' poor' : ''}${on ? ' on' : ''}${call ? ' call' : ''}${hot(play, `power:${k}`)}`} onClick={() => (on ? play.take(null) : w > 0 ? play.nope(`${d.name}: ${Math.ceil(w)} seconds`) : poor ? play.nope('Not enough essence') : play.take({ t: 'power', kind: k }))} title={`${d.name}. ${d.line}`}>
       <svg viewBox="0 0 100 118" aria-hidden="true"><clipPath id={`pw${k}`}><path d={SHIELD} /></clipPath><path d={SHIELD} className="field" /><rect x="0" y="0" width="100" height={f * 118} className="shade" clipPath={`url(#pw${k})`} /><path d={SHIELD} className="rim" /></svg>
       <span className="glyph">{w > 0 ? <b>{Math.ceil(w)}</b> : POWER_ICON[k]}</span><span className="name">{d.name}</span><kbd>{KEYS[i]}</kbd>{!!d.cost.essence && <Cost bag={d.cost} play={play} size={14} />}
     </button>); })}</div>;
@@ -193,7 +193,7 @@ export function Hud({ play, children }: { play: Play; children?: ReactNode }) {
     <div className="tags" ref={tags} />
     {!quiet && <div className={`hud${play.touch ? ' touch' : ''}${play.sel || play.squad ? ' side' : ''}${play.yard ? ' yard' : ''}`}>
       <div className="topleft">{play.yard ? <YardNote play={play} /> : <Stores play={play} />}{play.lesson && <Teacher play={play} />}{play.scout && play.lesson?.has('report') !== false ? <Report play={play} /> : <Tip play={play} />}</div>
-      <div className="topmid">{!play.yard && <Arch play={play} />}<Roads play={play} />{sim.phase === 'day' && !play.tool && (!sim.held || play.lesson?.press === 'horn') && <button type="button" className={`horn${hot(play, 'horn')}`} onClick={() => play.horn()}><Bell size={18} />{sim.held ? 'Sound the horn' : sim.free ? 'Call an attack' : sim.clock > 8 ? `Start now for ${Math.round(sim.clock * 0.7)} gold` : 'Here they come'}</button>}<Toasts play={play} /></div>
+      <div className="topmid">{!play.yard && <Arch play={play} />}<Roads play={play} />{sim.phase === 'day' && !play.tool && (!sim.held || play.lesson?.press === 'horn') && <button type="button" className={`horn${hot(play, 'horn')}`} onClick={() => play.horn()}><Bell size={18} />{sim.held ? 'Sound the horn' : sim.free ? 'Call an attack' : sim.clock > 8 ? `Start now: ${sim.dare} stone at dawn` : 'Here they come'}</button>}<Toasts play={play} /></div>
       <div className="topright"><Controls play={play} /></div>
       <div className="bottom"><Hand play={play} /><Builder play={play} /></div>
       {children}<Chancer play={play} /><Tally play={play} />

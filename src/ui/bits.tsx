@@ -22,9 +22,9 @@ export function ResIcon({ r, size = 22 }: { r: Res | 'people' | 'splendour'; siz
   if (r === 'people') return <svg {...p}><circle cx="12" cy="7.2" r="3.9" fill="#e6c59f" /><path d="M4.2 21c.2-5.8 3.3-8.6 7.8-8.6s7.6 2.8 7.8 8.6z" fill="#3c6ea8" /></svg>;
   return <svg {...p}><path d="M3 18.6 2.2 7.8l5.2 4.1L12 4.4l4.6 7.5 5.2-4.1-.8 10.8z" fill="#e9b94f" /><path d="M3 18.6h18v2.2H3z" fill="#a87419" /><circle cx="12" cy="15.2" r="1.7" fill="#b3372c" /></svg>;
 }
-export function Cost({ bag, play, size = 17 }: { bag: Bag; play?: Play; size?: number }) {
-  const list = RES.filter((r) => bag[r]); if (!list.length) return <span className="cost">Free</span>;
-  return <span className="cost">{list.map((r) => <span key={r} className={play && play.sim.res[r] + 0.01 < bag[r]! ? 'short' : ''} title={RES_NAME[r]}><ResIcon r={r} size={size} />{Math.round(bag[r]!)}</span>)}</span>;
+export function Cost({ bag, play, size = 17, crew = 0 }: { bag: Bag; play?: Play; size?: number; /** people it takes */ crew?: number }) {
+  const list = RES.filter((r) => bag[r]), p = crew && play ? play.sim.people : null; if (!list.length && !crew) return <span className="cost">Free</span>;
+  return <span className="cost">{list.map((r) => <span key={r} className={play && play.sim.res[r] + 0.01 < bag[r]! ? 'short' : ''} title={RES_NAME[r]}><ResIcon r={r} size={size} />{Math.round(bag[r]!)}</span>)}{!!crew && <span className={p && p.used + crew > p.have ? 'short' : ''} title="People"><ResIcon r="people" size={size} />{crew}</span>}</span>;
 }
 type B = ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'gold' | 'blue' | 'red' | 'plain'; children?: ReactNode };
 export const Btn = ({ tone = 'blue', className = '', ...p }: B) => <button type="button" className={`btn ${tone} ${className}`} {...p} />;

@@ -1,6 +1,6 @@
 # The game loop
 
-Status: **step 1 (the Yard and the feel of placing) is built; it waits for a person's verdict.** Steps 2 to 7 are design only. Numbers marked * are starting values for the robot player to correct.
+Status: **steps 1 and 2 are built.** Step 1 passed: a person called it fun. Steps 3 to 7 are design only. Numbers marked * are starting values for the robot player to correct.
 
 ## What the audit found
 
@@ -172,6 +172,8 @@ Flow: `day -> (horn) -> dusk -> night -> dawn: count harm, choose answers, offer
 
 1. **The Yard and the feel of placing.** Gate: a person enjoys five minutes of it. Nothing else starts before that. Built: the Yard (`Sim.yard`, kept in `Book.yard`), roads judged while aiming (`Sim.imagine`), landing and refusal (`View.land`, `View.refuse`), one step back (`Sim.remember`, `Sim.undo`), towers drawn onto walls, the day's best new tower named at dawn. Not built: price of crews at the cursor, which belongs to step 2.
 2. **Economy repair.** Crews, mending, the horn. Gate: no resource sits above 90% of its store for more than 15%* of a robot game.
+   Built: crews (`crewOf`: archer 1, others 2, one more a level), the horn pays stone at dawn (`Sim.dare`, `Sim.early`) until spoils exist, trade in 100, 300 or 1000. Mending did not become a new order: the masons' power was already that verb, so it now costs wood by the damage (`Sim.mending`, `MEND`) and is ready again after 14 seconds instead of 55.
+   Measured, Squire: people at work at the end of castle 10 went from 24 of 115 to 82 of 166. Gate met in castles 1, 4 and nearly 7 (wood 16%); **missed in 9 and 10**, where the robot has bought all it knows by night 11 (castle 10: wood 26%, gold 16%; one Knight game in castle 9: wood 70%). Masteries are the planned gold sink; measure wood again after step 5, and add stakes only if it is still dead.
 3. **The enemy answers.** Gate: the robot that always builds the same tower loses clearly more often than the one that varies.
 4. **Spoils, guests and chapters.** Gate: no spoil or guest is the best pick in more than 60%* of robot games.
 5. **Masteries.** Archer, ballista and mangonel first, the other three after play. Gate: both ways of each fork win.
