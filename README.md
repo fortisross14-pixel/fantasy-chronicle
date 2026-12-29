@@ -2,7 +2,7 @@
 
 Build a castle worth defending. A castle builder and tower defence in 3D, in the browser: raise walls and towers by day, hold them by night, and beat the monster that comes on the last one. A short lesson in a blossom valley (castle 0), then ten lands, each opened by winning the one before.
 
-Made for tablets (landscape) and laptops. Not for phones. It can be put on the home screen and played offline after the first visit.
+Made for tablets (landscape) and laptops. Not for phones. **Install** on the home page gives it its own icon and window (Chrome, Edge); it plays offline after the first visit.
 
 - **Play:** the `main` branch is published to GitHub Pages by `.github/workflows/deploy-pages.yml`.
 - **How the game works, in numbers:** [docs/DESIGN.md](docs/DESIGN.md)

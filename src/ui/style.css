@@ -113,7 +113,7 @@ input[type=range] { appearance: none; -webkit-appearance: none; height: 32px; ba
 
 /* ---- before the game */
 .front { position: absolute; inset: 0; } 
-.title { position: absolute; inset: 0; overflow: hidden; background: #2b1c1a; }
+.title { position: absolute; inset: 0; overflow: hidden; overflow: clip; background: #2b1c1a; }
 .title .paint { position: absolute; inset: -3%; background: 62% 40% / cover; translate: calc(var(--mx, 0) * -14px) calc(var(--my, 0) * -8px); transition: translate .5s ease-out; animation: drift 46s ease-in-out infinite alternate; }
 @keyframes drift { from { transform: scale(1); } to { transform: scale(1.07) translate(-.8%, .8%); } }
 .title .dusk { position: absolute; inset: 0; background: radial-gradient(95% 105% at 0% 100%, #170c10f0, #170c10c4 38%, #170c1000 76%), linear-gradient(0deg, #110b10b3, #110b1000 26%); }
@@ -151,3 +151,4 @@ input[type=range] { appearance: none; -webkit-appearance: none; height: 32px; ba
 .sel:has(.keepkit) { width: 392px; } .side:has(.keepkit) .bottom { right: 406px; } .side:has(.keepkit) .cards { max-width: calc(100vw - 462px); }
 .keepkit { min-width: 0; } .kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); } .kinds button { min-height: 98px; overflow: hidden; } .kinds img { width: 54px; height: 54px; } .kinds .cost { font-size: .82rem; gap: 4px; } .kinds .cost > * { gap: 2px; } .kinds .cost svg, .kinds .cost img { width: 13px; height: 13px; }
 .hud:has(.place) .bottom { display: none; }
+.title .more button { white-space: nowrap; } .title .how { margin: 0; padding: 10px 14px; max-width: 420px; background: #0c1520d9; border-radius: 4px; font-size: 1.05rem; line-height: 1.35; }

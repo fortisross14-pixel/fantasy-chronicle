@@ -8,6 +8,7 @@ import type { Tier } from '../world/quality';
 import { art, Btn, gift, ResIcon, Stars, many } from './bits';
 import { POWER_ICON } from './Hud';
 import { BUILT, look, refresh, VERSION } from './update';
+import { useInstall } from './install';
 import type { Audio } from './audio';
 
 export const mapOf = (level: number) => MAPS[levelOf(level).map];
@@ -35,7 +36,7 @@ function Embers() {
 }
 /** The home page: one painting (art/title.webp), the name, and the way in. */
 export function Title({ store, go, levels, options }: { store: Store; go: (level: number) => void; levels: () => void; options: () => void }) {
-  const last = Object.entries(store.book.slots).filter(([k]) => +k || !store.book.done[0]).sort((a, b) => b[1].at - a[1].at)[0], n = last ? Number(last[0]) : knows(store) ? 1 : 0, [pic, setPic] = useState(''), root = useRef<HTMLElement>(null);
+  const last = Object.entries(store.book.slots).filter(([k]) => +k || !store.book.done[0]).sort((a, b) => b[1].at - a[1].at)[0], n = last ? Number(last[0]) : knows(store) ? 1 : 0, [pic, setPic] = useState(''), root = useRef<HTMLElement>(null), app = useInstall();
   useEffect(() => { if (last) void store.pic(n).then((p) => p && setPic(p)); }, [store, n, !!last]);
   return <main className="title" ref={root} onPointerMove={(e) => { if (e.pointerType !== 'mouse') return; root.current?.style.setProperty('--mx', String((e.clientX / innerWidth) * 2 - 1)); root.current?.style.setProperty('--my', String((e.clientY / innerHeight) * 2 - 1)); }}>
     <div className="paint" style={{ backgroundImage: `url(${art('title')})` }} /><div className="dusk" /><Embers />
@@ -43,7 +44,8 @@ export function Title({ store, go, levels, options }: { store: Store; go: (level
       <div className="name"><h1>Citadels<em>&amp; Legions</em></h1><p>Build a castle worth defending.</p></div>
       <nav>
         <button type="button" className="go" onClick={() => go(n)}><img src={pic || art(`level/${n}`)} alt="" draggable={false} /><span><b>{last ? 'Go on' : 'Lay the first stone'}</b><small>{last ? `${mapOf(n).name}${last[1].last.free ? ', held for good' : `, before night ${last[1].last.attack}`}` : n ? mapOf(n).name : 'A short lesson comes first'}</small></span></button>
-        <div className="more"><button type="button" onClick={levels}><Castle size={20} />All castles</button><button type="button" onClick={options}><Settings size={20} />Options</button></div>
+        <div className="more"><button type="button" onClick={levels}><Castle size={20} />All castles</button>{app.can && <button type="button" onClick={app.press} disabled={app.done}><app.Icon size={20} />{app.label}</button>}<button type="button" onClick={options}><Settings size={20} />Options</button></div>
+        {app.text && <p className="how" aria-live="polite">{app.text}</p>}
       </nav>
       {store.behind && <p className="alarm">{store.state.text}</p>}
     </div></main>;
@@ -68,7 +70,7 @@ export function Levels({ store, start, close, first, skip }: { store: Store; sta
 }
 
 export function Options({ store, audio, play, close, leave, retry }: { store: Store; audio: Audio; play: Play | null; close: () => void; leave?: () => void; retry?: () => void }) {
-  const o = store.book.opts, [, tick] = useState(0), redraw = () => tick((v) => v + 1), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [newer, setNewer] = useState<string | null>(null), [sure, setSure] = useState(false), file = useRef<HTMLInputElement>(null), tier0 = useRef(o.tier);
+  const o = store.book.opts, [, tick] = useState(0), redraw = () => tick((v) => v + 1), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [newer, setNewer] = useState<string | null>(null), [sure, setSure] = useState(false), file = useRef<HTMLInputElement>(null), tier0 = useRef(o.tier), app = useInstall();
   const set = <K extends keyof typeof o>(k: K, v: (typeof o)[K]) => { o[k] = v; audio.volume(o.music, o.sfx); if (play) play.stage.rig.shakeScale = o.shake; redraw(); };
   useEffect(() => { store.onState = redraw; return () => { store.onState = () => {}; void store.save(); }; }, [store]);
   const check = async () => { setBusy(true); setMsg('Looking…'); const r = await look(); setBusy(false); setNewer(r.news === 'newer' ? r.version! : null); setMsg(r.news === 'same' ? 'You have the newest version.' : r.news === 'newer' ? `Version ${r.version} is out.` : 'No answer from the site. Are you online?'); };
@@ -87,7 +89,7 @@ export function Options({ store, audio, play, close, leave, retry }: { store: St
     </div><div>
       <h3>Your castles</h3><p className={store.state.ok ? '' : 'bad'}>Last saved {when(store.state.at)}.{store.state.text ? ` ${store.state.text}` : ''}</p>
       <div className="pair"><Btn onClick={save} disabled={busy}><Disk size={18} />Save now</Btn><Btn onClick={get}><Download size={18} />To a file</Btn><Btn onClick={() => file.current?.click()}><Upload size={18} />From a file</Btn><input ref={file} type="file" accept="application/json,.json" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const bad = await store.fromFile(f); if (bad) setMsg(bad); else { play?.forget(); location.reload(); } }} /></div>
-      <h3>Version {VERSION}</h3><p>{BUILT}</p><div className="pair">{newer ? <Btn tone="gold" disabled={busy} onClick={async () => { setBusy(true); const bad = await refresh(store, () => play?.keep()); setBusy(false); if (bad) setMsg(bad); }}>Get version {newer}</Btn> : <Btn disabled={busy} onClick={check}>Look for a newer one</Btn>}</div>
+      <h3>Version {VERSION}</h3><p>{BUILT}</p><div className="pair">{newer ? <Btn tone="gold" disabled={busy} onClick={async () => { setBusy(true); const bad = await refresh(store, () => play?.keep()); setBusy(false); if (bad) setMsg(bad); }}>Get version {newer}</Btn> : <Btn disabled={busy} onClick={check}>Look for a newer one</Btn>}{app.can && <Btn onClick={app.press} disabled={app.done}><app.Icon size={18} />{app.label}</Btn>}</div>{app.text && <p>{app.text}</p>}
       <p className="msg" aria-live="polite">{msg}</p>
     </div></div>
     {play && !play.touch && <p className="keys"><kbd>left</kbd> choose <kbd>left drag</kbd> choose many <kbd>right</kbd> send <kbd>G</kbd> everyone <kbd>right drag</kbd> or <kbd>W A S D</kbd> move <kbd>Q E</kbd> or <kbd>middle drag</kbd> turn <kbd>wheel</kbd> nearer <kbd>Space</kbd> pause <kbd>Tab</kbd> scouts <kbd>F</kbd> picture <kbd>U</kbd> raise a level</p>}
