@@ -22,8 +22,8 @@ export interface Save {
   /** castle 0 only: how far the lesson has got */ lesson?: number; /** 1 Knight, 2 Legend */ rank?: Rank;
 }
 
-/** An old enemy that returns halfway through a Legend has less left in it. */
-const GUEST = 0.42;
+/** An old enemy that returns halfway through a Legend has less left in it, the least in the last castles, where they are giants. */
+const guestMight = (level: number) => 0.45 - level * 0.03;
 
 export class Sim {
   readonly def: LevelDef;
@@ -585,7 +585,7 @@ export class Sim {
     const g = this.land.map.gates[p.front], str = this.def.strong * (1 + 0.022 * (this.attack - 1));
     for (const [i, k] of p.units.entries()) {
       const d = FOES[k], a = (i * 2.4) % TAU, r = 2 + Math.sqrt(i) * 2.1, c = this.nav.open(g.x + Math.cos(a) * r, g.z + Math.sin(a) * r, 16), u = this.unit(true, k, d, c >= 0 ? cellX(c) + this.rnd() - 0.5 : g.x, c >= 0 ? cellZ(c) + this.rnd() - 0.5 : g.z);
-      const might = (this.def.might ?? 1) * (this.plan.last ? 1 : GUEST); u.max = u.hp = d.hp * (d.boss ? might : str); u.dmgK = d.boss ? Math.sqrt(might) : 1 + (str - 1) * 0.6; u.front = p.front; u.fly = d.way === 'fly' ? 9 + this.rnd() * 3 : 0; u.freeze = i * 0.06;
+      const might = (this.def.might ?? 1) * (this.plan.last ? 1 : guestMight(this.level)); u.max = u.hp = d.hp * (d.boss ? might : str); u.dmgK = d.boss ? Math.sqrt(might) : 1 + (str - 1) * 0.6; u.front = p.front; u.fly = d.way === 'fly' ? 9 + this.rnd() * 3 : 0; u.freeze = i * 0.06;
       if (d.boss) { u.boss = newBoss(); this.boss = u; this.events.push({ k: 'boss', u }); }
       this.foes.push(u);
     }
