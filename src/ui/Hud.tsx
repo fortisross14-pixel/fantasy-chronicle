@@ -7,7 +7,8 @@ import type { FeatureKind } from '../castle/plan';
 import type { TowerKind } from '../castle/towers';
 import { ANSWERS, GUESTS, PLANS } from '../game/loop';
 import { Dawn, Omens } from './Dawn';
-import { art, Btn, clock, Cost, givenBy, many, ResIcon, SHIELD } from './bits';
+import { PhoneTop } from './PhoneTop';
+import { art, Btn, clock, Cost, givenBy, many, ResIcon, SHIELD, usePhone } from './bits';
 
 export const POWER_ICON: Record<PowerKind, ReactNode> = { volley: <Target />, masons: <Hammer />, lightning: <Zap />, frost: <Snowflake />, meteor: <Flame /> };
 const KEYS = ['Z', 'X', 'C', 'V', 'B'];
@@ -90,8 +91,10 @@ function cards(tab: Tab, play: Play): Card[] {
   return build((k) => BUILDS[k].group === tab);
 }
 function Builder({ play }: { play: Play }) {
-  const [tab, setTab] = useState<Tab | null>(play.lesson ? null : 'work'), [over, setOver] = useState<Card | null>(null), { sim } = play, night = sim.phase === 'night' || sim.phase === 'dusk', [force, setForce] = useState(false);
+  const phone = usePhone(), [tab, setTab] = useState<Tab | null>(play.lesson || phone ? null : 'work'), [over, setOver] = useState<Card | null>(null), { sim } = play, night = sim.phase === 'night' || sim.phase === 'dusk', [force, setForce] = useState(false);
   useEffect(() => { setForce(false); }, [night]); play.openTab = (k) => setTab((k || null) as Tab | null); play.tab = tab;
+  // on a phone the ground is worth more than the shelf: touching it puts the shelf away
+  useEffect(() => { if (!phone || !tab || play.lesson) return; const c = play.canvas, f = () => { if (!play.tool) setTab(null); }; c.addEventListener('pointerdown', f); return () => c.removeEventListener('pointerdown', f); }, [phone, tab, play]);
   const list = tab ? cards(tab, play) : [], known = TABS.filter(([k]) => !play.lesson || play.lesson.has(k)), t = play.tool, on = (c: Card) => (c.tool && t ? (c.tool.t === 'wall' ? t.t === 'wall' && t.level === c.tool.level : c.tool.t === 'gate' ? t.t === 'gate' : c.tool.t === 'tower' ? t.t === 'tower' && t.kind === c.tool.kind : t.t === 'build' && 'kind' in c.tool && t.kind === c.tool.kind) : false), chosen = list.find(on), show = over ?? chosen;
   if (night && !force) return <div className="builder folded"><Powers play={play} /><button type="button" className="tab lone" onClick={() => setForce(true)}><Hammer size={20} />Build</button></div>;
   return (
@@ -151,7 +154,7 @@ function Teacher({ play }: { play: Play }) {
     </div></div>;
 }
 function Report({ play }: { play: Play }) {
-  const { sim, routes } = play, [who, setWho] = useState<FoeKind | null>(null); if (!play.scout || sim.phase !== 'day') return null; const list = (Object.entries(sim.plan.count) as [FoeKind, number][]).sort((a, b) => FOES[b[0]].worth - FOES[a[0]].worth), n = list.reduce((a, [, c]) => a + c, 0), weak = play.weakest(), g = sim.land.map.gates;
+  const phone = usePhone(), { sim, routes } = play, [who, setWho] = useState<FoeKind | null>(null); if (!play.scout || sim.phase !== 'day') return null; const list = (Object.entries(sim.plan.count) as [FoeKind, number][]).sort((a, b) => FOES[b[0]].worth - FOES[a[0]].worth), n = list.reduce((a, [, c]) => a + c, 0), weak = play.weakest(), g = sim.land.map.gates;
   return (
     <aside className="report panel">
       <header><h3>{play.yard ? 'The roads' : sim.free ? 'If you sound the horn' : 'Tonight'}</h3><button type="button" className="x" onClick={() => play.look3(false)} aria-label="Close"><X size={20} /></button></header>
@@ -160,6 +163,7 @@ function Report({ play }: { play: Play }) {
       <div className="who">{sim.plan.boss && <button type="button" className={`face boss${who === sim.plan.boss ? ' on' : ''}`} onClick={() => setWho(who === sim.plan.boss ? null : sim.plan.boss)}><img src={art(`foe/${sim.plan.boss}`)} alt={FOES[sim.plan.boss].name} /></button>}{list.map(([k, c]) => <button key={k} type="button" className={`face${who === k ? ' on' : ''}`} onClick={() => setWho(who === k ? null : k)}><img src={art(`foe/${k}`)} alt={FOES[k].name} /><b>{c}</b></button>)}</div>
       {who && <p className="line"><b>{FOES[who].name}.</b> {FOES[who].line}</p>}
       <ul>{routes.map((r) => <li key={r.front} className={`g${r.grade}`}><span>{side(g[r.front].x, g[r.front].z)}</span><i><i style={{ width: `${Math.min(100, (r.guard / r.need) * 62)}%` }} /></i><em>{GRADE[r.grade]}</em></li>)}</ul>
+      {phone && !play.yard && !play.lesson && <Btn tone="gold" onClick={() => { play.look3(false); play.horn(); }}><Bell size={18} />{sim.free ? 'Call an attack' : sim.clock > 8 ? `Start now: ${sim.dare} ${sim.bold ? 'stone, 1 more spoil' : 'stone at dawn'}` : 'Here they come'}</Btn>}
       {!play.yard && !sim.free && sim.level > 0 && <div className="stakes"><p>Stakes across a road, for tonight<Cost bag={{ wood: sim.stakePrice }} play={play} size={16} /></p><div>{routes.map((r) => { const on = sim.stakes.some((q) => q.front === r.front); return <Btn key={r.front} tone={on ? 'gold' : 'blue'} aria-pressed={on} onClick={() => play.stake(r.front)}>{on && <Check size={16} />}{side(g[r.front].x, g[r.front].z)}</Btn>; })}</div></div>}
       {weak && weak.r.grade < 3 && <Btn onClick={() => play.goto(weak.x, weak.z, 58)}><Target size={18} />Weakest point</Btn>}
       <p className="key"><i className="bad" />nobody watches<i className="ok" />well watched</p>
@@ -192,13 +196,16 @@ function Toasts({ play }: { play: Play }) { return <div className="toasts" aria-
 
 export function Hud({ play, children }: { play: Play; children?: ReactNode }) {
   const { sim } = play, tags = useRef<HTMLDivElement>(null); useEffect(() => { play.tagsEl = tags.current; return () => { play.tagsEl = null; }; }, [play]);
-  const quiet = !!play.cine || !!play.over || !!play.photo;
+  const phone = usePhone(), quiet = !!play.cine || !!play.over || !!play.photo;
+  // whatever the lesson waits for must be in sight, also inside a panel that scrolls
+  const press = play.lesson?.press, shown = play.sel?.id ?? play.tab; useEffect(() => { if (press) document.querySelector('.hud .hot')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [press, shown, phone]);
   return <>
     <div className="tags" ref={tags} />
-    {!quiet && <div className={`hud${play.touch ? ' touch' : ''}${play.sel || play.squad ? ' side' : ''}${play.yard ? ' yard' : ''}${play.dawn?.open ? ' morning' : ''}`}>
-      <div className="topleft">{play.yard ? <YardNote play={play} /> : <Stores play={play} />}{play.lesson && <Teacher play={play} />}{play.scout && play.lesson?.has('report') !== false ? <Report play={play} /> : <Tip play={play} />}</div>
-      <div className="topmid">{!play.yard && <Arch play={play} />}<Roads play={play} />{sim.phase === 'day' && !play.tool && (!sim.held || play.lesson?.press === 'horn') && <button type="button" className={`horn${hot(play, 'horn')}`} onClick={() => play.horn()}><Bell size={18} />{sim.held ? 'Sound the horn' : sim.free ? 'Call an attack' : sim.clock > 8 ? `Start now: ${sim.dare} ${sim.bold ? 'stone, 1 more spoil' : 'stone at dawn'}` : 'Here they come'}</button>}{play.dawn && !play.dawn.open && (sim.offer.length > 0 || sim.asking.length > 0) && <Btn tone="gold" className="claim" onClick={() => play.openDawn()}><Sparkles size={18} />{sim.offer.length ? 'Choose your spoils' : 'A guest is waiting'}</Btn>}<Toasts play={play} /></div>
-      <div className="topright"><Controls play={play} /></div>
+    {!quiet && <div className={`hud${play.touch ? ' touch' : ''}${play.sel || play.squad ? ' side' : ''}${play.yard ? ' yard' : ''}${play.dawn?.open ? ' morning' : ''}${play.tool ? ' holding' : ''}`}>
+      {phone && <PhoneTop play={play} />}
+      <div className="topleft">{phone ? null : play.yard ? <YardNote play={play} /> : <Stores play={play} />}{play.lesson && <Teacher play={play} />}{play.scout && play.lesson?.has('report') !== false ? <Report play={play} /> : <Tip play={play} />}</div>
+      <div className="topmid">{!phone && <>{!play.yard && <Arch play={play} />}<Roads play={play} /></>}{!phone && sim.phase === 'day' && !play.tool && (!sim.held || play.lesson?.press === 'horn') && <button type="button" className={`horn${hot(play, 'horn')}`} onClick={() => play.horn()}><Bell size={18} />{sim.held ? 'Sound the horn' : sim.free ? 'Call an attack' : sim.clock > 8 ? `Start now: ${sim.dare} ${sim.bold ? 'stone, 1 more spoil' : 'stone at dawn'}` : 'Here they come'}</button>}{play.dawn && !play.dawn.open && (sim.offer.length > 0 || sim.asking.length > 0) && <Btn tone="gold" className="claim" onClick={() => play.openDawn()}><Sparkles size={18} />{sim.offer.length ? 'Choose your spoils' : 'A guest is waiting'}</Btn>}<Toasts play={play} /></div>
+      {!phone && <div className="topright"><Controls play={play} /></div>}
       <div className="bottom"><Hand play={play} /><Builder play={play} /></div>
       {children}<Chancer play={play} /><Tally play={play} /><Dawn play={play} />
       {sim.ruins.length > 1 && sim.phase === 'day' && !play.sel && !play.tool && !play.scout && <Btn tone="gold" className="mendall" onClick={() => play.mendAll()}><Hammer size={18} />Rebuild {sim.ruins.length} ruins<Cost bag={sim.ruins.reduce((a, s) => { for (const [k, v] of Object.entries(sim.rebuildCost(s))) a[k as Res] = (a[k as Res] ?? 0) + v; return a; }, {} as Record<Res, number>)} play={play} size={15} /></Btn>}

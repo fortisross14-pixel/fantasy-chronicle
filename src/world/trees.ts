@@ -222,6 +222,9 @@ export class Forest {
   dispose() { for (const s of this.sets) for (const m of [s.near, s.far]) { m.geometry.dispose(); m.dispose(); } this.mat.dispose(); }
 }
 
+/** Grass lies in three layers: one tile of each repeats over the land, so a blade never leaves its place. Coming nearer only lets the finer layers grow. */
+const LAYERS: readonly [span: number, share: number][] = [[48, 0.35], [96, 0.45], [190, 0.95]];
+
 /** Grass that follows the view, bending in the wind, and keeping off roads and floors. */
 export class Grass {
   readonly group = new THREE.Group();
@@ -232,19 +235,19 @@ export class Grass {
     const hTex = new THREE.DataTexture(half, n, n, THREE.RedFormat, THREE.HalfFloatType);
     hTex.minFilter = hTex.magFilter = THREE.LinearFilter; hTex.needsUpdate = true;
     this.uni = {
-      tH: { value: hTex }, uSurf: { value: surf }, uFocus: { value: new THREE.Vector2() }, uSpan: { value: 120 },
+      tH: { value: hTex }, uSurf: { value: surf }, uFocus: { value: new THREE.Vector2() }, uNear: { value: 120 },
       uLow: { value: new THREE.Color(b.grass.low) }, uHigh: { value: new THREE.Color(b.grass.high) }, uTall: { value: b.grass.height }, uHTexel: { value: 1 / n }, uAmount: { value: b.grass.amount },
     };
     const place = /* glsl */ `
-      uniform sampler2D tH, uSurf; uniform vec2 uFocus; uniform float uSpan, uTall, uHTexel, uAmount; attribute vec4 aP; varying float vTip; varying float vTone; varying float vFl;
+      uniform sampler2D tH, uSurf; uniform vec2 uFocus; uniform float uNear, uTall, uHTexel, uAmount; attribute vec4 aP; attribute float aS; varying float vTip; varying float vTone; varying float vFl;
       float gh(vec2 p){ return texture2D(tH, (p / 300. + .5) * (1. - uHTexel) + uHTexel * .5).r; }`;
     const body = (flower: boolean) => /* glsl */ `
-      vec2 gp = uFocus + (fract(aP.xy - uFocus / uSpan) - .5) * uSpan;
+      vec2 gp = uFocus + (fract(aP.xy - uFocus / aS) - .5) * aS;
       vec4 sf = texture2D(uSurf, gp / 300. + .5);
       float g0 = gh(gp); vec2 gr = vec2(gh(gp + vec2(1.3, 0.)) - g0, gh(gp + vec2(0., 1.3)) - g0) / 1.3;
       float n1 = vn(gp * .043 + 3.1), n4 = vn(gp * .11 + 40.);
       float keep = smoothstep(.62, .40, length(gr)) * smoothstep(.75, 1.7, g0) * (1. - smoothstep(.12, .4, max(max(sf.r, sf.g), max(sf.b, sf.a))));
-      keep *= smoothstep(.5, .40, length(gp - uFocus) / uSpan) * step(max(abs(gp.x), abs(gp.y)), 148.);
+      keep *= smoothstep(.5, .40, length(gp - uFocus) / aS) * (aS > 180. ? 1. : smoothstep(aS * (1.05 + .5 * aP.w), aS * (.75 + .5 * aP.w), uNear)) * step(max(abs(gp.x), abs(gp.y)), 148.);
       keep *= ${flower ? 'step(.60, n4) * step(aP.w, .8)' : 'smoothstep(0., .25, uAmount * 1.05 - aP.w + (n4 - .5) * .7)'};
       vTone = n1 * .6 + aP.w * .4; vFl = aP.z;
       float ca = cos(aP.z * 6.28), sa = sin(aP.z * 6.28);
@@ -295,12 +298,15 @@ export class Grass {
     }
   }
   private mesh(pos: number[], nor: number[], uv: number[] | null, idx: number[], count: number, mat: THREE.Material) {
+    const total = LAYERS.reduce((q, l) => q + l[1], 0); count = Math.round(count * total);
     const g = new THREE.InstancedBufferGeometry(), r = mulberry(count + 3), a = new Float32Array(count * 4);
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
     for (let i = 0; i < a.length; i++) a[i] = r();
     g.setAttribute('aP', new THREE.InstancedBufferAttribute(a, 4));
+    const s = new Float32Array(count); for (let i = 0; i < count; i++) { let q = ((i + 0.5) / count) * total, k = 0; while (k < LAYERS.length - 1 && q > LAYERS[k][1]) q -= LAYERS[k++][1]; s[i] = LAYERS[k][0]; }
+    g.setAttribute('aS', new THREE.InstancedBufferAttribute(s, 1));
     g.instanceCount = count;
     const m = new THREE.Mesh(g, mat);
     m.frustumCulled = false; m.receiveShadow = true;
@@ -309,7 +315,7 @@ export class Grass {
   }
   update(focus: THREE.Vector3, dist: number) {
     (this.uni.uFocus.value as THREE.Vector2).set(focus.x, focus.z);
-    this.uni.uSpan.value = clamp(dist * 1.75, 46, 190);
+    this.uni.uNear.value = dist * 1.75;
   }
   dispose() { this.group.children.forEach((m) => { (m as THREE.Mesh).geometry.dispose(); ((m as THREE.Mesh).material as THREE.Material).dispose(); }); (this.uni.tH.value as THREE.Texture).dispose(); }
 }

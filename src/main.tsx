@@ -5,6 +5,7 @@ import '@fontsource/alegreya-sans/latin-500.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import './ui/style.css';
+import './ui/phone.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './ui/App';
 import { keepCopy } from './ui/install';

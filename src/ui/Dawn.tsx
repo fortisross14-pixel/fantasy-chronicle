@@ -29,7 +29,7 @@ export function Dawn({ play }: { play: Play }) {
   const d = play.dawn, { sim } = play, [taken, setTaken] = useState<{ n: number; name: string } | null>(null); if (!d || !d.open || play.cine || play.menu) return null;
   const left = sim.def.attacks - sim.attack + 1, pick = sim.offer.length > 0, ask = !pick && sim.asking.length > 0, done = !pick && !ask, n = d.n;
   return <section className={`dawn panel${d.chapter ? ' chapter' : ''}`} aria-label="Morning">
-    {d.chapter && <img className="far" src={art(`level/${play.level}`)} alt="" />}
+    {d.chapter > 0 && <img className="far" src={art(`level/${play.level}`)} alt="" />}
     <header><h2>{d.chapter ? `Chapter ${ROMAN[d.chapter] ?? d.chapter} is over` : `Night ${n} is over`}</h2><p>{d.kills !== null && <>{d.kills} of them stayed. {d.lost ? `You lost ${many(d.lost, 'stretch of wall', 'stretches of wall')}. ` : 'Not one stone fell. '}{d.hero ? `Your new ${d.hero.name} felled ${d.hero.kills}.` : ''}</>}</p>{d.tribute && <Cost bag={d.tribute} size={20} />}</header>
     {pick && <><h3>They left something behind. Take one.</h3><div className="picks">{sim.offer.map((id) => <button key={id} type="button" onClick={() => { setTaken({ n, name: SPOILS[id].name }); play.spoil(id); }}><img src={art(SPOILS[id].pic)} alt="" draggable={false} /><b>{SPOILS[id].name}</b><small>{SPOILS[id].line(sim)}</small></button>)}</div></>}
     {ask && <><h3>Your castle is the talk of the land. Two ask to stay, one can.</h3><div className="picks">{sim.asking.map((id) => <button key={id} type="button" onClick={() => play.welcome(id)}><img src={art(GUESTS[id].pic)} alt="" draggable={false} /><b>{GUESTS[id].name}</b><small>{GUESTS[id].line}</small></button>)}</div></>}

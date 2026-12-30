@@ -6,7 +6,7 @@ import { handOf, purse, type Play } from '../game/play';
 import { fromKey, keyOf, type Store } from '../game/store';
 import { MAPS } from '../world/maps';
 import type { Tier } from '../world/quality';
-import { art, Btn, gift, RANK_ICON, ResIcon, Stars, many } from './bits';
+import { art, Btn, gift, RANK_ICON, ResIcon, Stars, many, usePhone } from './bits';
 import { POWER_ICON } from './Hud';
 import { BUILT, look, refresh, VERSION } from './update';
 import { useInstall } from './install';
@@ -87,7 +87,7 @@ export function Levels({ store, start, close, first, skip }: { store: Store; sta
 }
 
 export function Options({ store, audio, play, close, leave, retry }: { store: Store; audio: Audio; play: Play | null; close: () => void; leave?: () => void; retry?: () => void }) {
-  const o = store.book.opts, [, tick] = useState(0), redraw = () => tick((v) => v + 1), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [newer, setNewer] = useState<string | null>(null), [sure, setSure] = useState(false), file = useRef<HTMLInputElement>(null), tier0 = useRef(o.tier), app = useInstall();
+  const phone = usePhone(), o = store.book.opts, [, tick] = useState(0), redraw = () => tick((v) => v + 1), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [newer, setNewer] = useState<string | null>(null), [sure, setSure] = useState(false), file = useRef<HTMLInputElement>(null), tier0 = useRef(o.tier), app = useInstall();
   const set = <K extends keyof typeof o>(k: K, v: (typeof o)[K]) => { o[k] = v; audio.volume(o.music, o.sfx); if (play) play.stage.rig.shakeScale = o.shake; redraw(); };
   useEffect(() => { store.onState = redraw; return () => { store.onState = () => {}; void store.save(); }; }, [store]);
   const check = async () => { setBusy(true); setMsg('Looking…'); const r = await look(); setBusy(false); setNewer(r.news === 'newer' ? r.version! : null); setMsg(r.news === 'same' ? 'You have the newest version.' : r.news === 'newer' ? `Version ${r.version} is out.` : 'No answer from the site. Are you online?'); };
@@ -95,7 +95,7 @@ export function Options({ store, audio, play, close, leave, retry }: { store: St
   const get = () => { play?.keep(); const a = document.createElement('a'); a.href = URL.createObjectURL(store.file()); a.download = `citadels-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); };
   return <div className="veil" role="dialog" aria-modal="true" aria-label="Options"><div className="options panel">
     <header><h2>{play ? 'Paused' : 'Options'}</h2><button type="button" className="x" onClick={close} aria-label="Close"><X size={24} /></button></header>
-    {play && <div className="mainacts"><Btn tone="gold" className="big" onClick={close}><Go size={20} />Go on</Btn>{retry && (sure ? <Btn tone="red" className="big" onClick={retry}>Yes, tear it down</Btn> : <Btn className="big" onClick={() => setSure(true)}><RotateCcw size={18} />{play?.yard ? 'Clear the Yard' : 'Start this castle again'}</Btn>)}<Btn className="big" onClick={leave}>Leave to the title</Btn></div>}
+    {play && <div className="mainacts"><Btn tone="gold" className="big" onClick={close}><Go size={20} />Go on</Btn>{phone && play.mode === 'game' && <Btn className="big" onClick={() => { close(); play.shoot(true); }}><Camera size={18} />Picture</Btn>}{retry && (sure ? <Btn tone="red" className="big" onClick={retry}>Yes, tear it down</Btn> : <Btn className="big" onClick={() => setSure(true)}><RotateCcw size={18} />{play?.yard ? 'Clear the Yard' : 'Start this castle again'}</Btn>)}<Btn className="big" onClick={leave}>Leave to the title</Btn></div>}
     <div className="cols"><div>
       <label>Music<input type="range" min="0" max="1" step="0.05" value={o.music} onChange={(e) => set('music', +e.target.value)} /></label>
       <label>Sounds<input type="range" min="0" max="1" step="0.05" value={o.sfx} onChange={(e) => set('sfx', +e.target.value)} /></label>

@@ -117,3 +117,9 @@ Panels are midnight enamel in a thin gold line. The arch at the top is the day: 
 ## Saves
 
 Kept in the browser's database, with a second copy, at every dawn and every 20 seconds by day. Options shows when it was last saved, can save to a file and read it back, and can look for a newer version of the game.
+
+## On a phone
+
+`PHONE` in `src/ui/bits.tsx` (up to 620 px wide, or up to 480 px high) and `src/ui/phone.css` say the same rule. One slim head (`PhoneTop`: stores, the night, speed, the eye), one row of tabs, and one panel at a time from below; on its side the panel stands at the right. Rates, splendour and guests are one touch away in the stores, the horn is in the scouts' report, the camera in the menu. The view opens wider on a tall screen (`Stage.resize`), and `Play.uncover` keeps what you chose above the panel.
+
+Grass lies in three fixed layers (`LAYERS` in `src/world/trees.ts`). Never tie its spread to the zoom: then every blade slides over the ground.

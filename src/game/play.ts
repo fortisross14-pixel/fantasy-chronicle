@@ -53,7 +53,7 @@ export class Play {
   over: 'won' | 'lost' | null = null; fresh = false;
   photo: { hour: number; blur: number; lift: number; clean: boolean } | null = null;
   cine: { kind: 'boss' | 'won' | 'lost'; t: number; dur: number; u?: Unit; back: Stage['rig']['want'] } | null = null;
-  touch = false; fps = 60; version = 0;
+  touch = matchMedia('(hover: none) and (pointer: coarse)').matches; fps = 60; version = 0;
   tagsEl: HTMLElement | null = null; styling = false;
   /** castle 0 only: the lesson, and which drawer of the building bar is open */
   lesson: Lesson | null = null; tab: string | null = null;
@@ -109,9 +109,15 @@ export class Play {
   get opts() { return this.store.book.opts; }
 
   // ------------------------------------------------------------ hands
+  /** The nearest place to the middle of the view where this could stand, so that a finger starts with a yes. */
+  private freeSpot(t: Tool): [number, number] {
+    const { x, z } = this.stage.rig.want, s = this.sim; if (t.t !== 'tower' && t.t !== 'build') return [x, z];
+    for (let i = 0; i < 90; i++) { const a = i * 2.4 + 1.2, r = 2.6 * Math.sqrt(i), px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; let bad: string | null; if (t.t === 'tower') { const q = s.towerSpot(px, pz); bad = s.whyNotTower(t.kind, q.x, q.z, q.post, q.wall); } else { const q = s.buildSpot(t.kind, px, pz); bad = s.whyNotBuild(t.kind, q.x, q.z, t.ry); } if (!bad) return [px, pz]; }
+    return [x, z];
+  }
   take(t: Tool | null) {
     this.tool = t; this.laid = null; this.from = null; this.waiting = false; this.ghost = null; this.letGo(); if (t) { this.sel = null; this.picked = []; } this.view.ghost(null);
-    if (t && this.touch && t.t !== 'power') { const w = this.stage.rig.want; this.aim(w.x, w.z); this.waiting = t.t !== 'wall'; } else if (t && this.mouse.in) this.hover();
+    if (t && this.touch && t.t !== 'power') { const [x, z] = this.freeSpot(t); this.aim(x, z); this.waiting = t.t !== 'wall'; } else if (t && this.mouse.in) this.hover();
     this.audio.ui('click'); this.poke();
   }
   draft: Draft | null = null; private knob: { k: Knob; x: number; y: number; p: Shape; dx: number; dz: number; a: number; step: number } | null = null; private drafted = false;
@@ -119,10 +125,10 @@ export class Play {
   startPart(kind: PartKind) {
     const { sim } = this, crown = typeOf(kind) === 'crown', w = this.stage.rig.want, p = sim.offerPart(kind, w.yaw - sim.keep.ry); if (!p) { this.nope('No room around the keep'); return; } const why = sim.whyNotPart(p); if (why && !/^Not enough/.test(why)) { this.nope(why); return; }
     if (crown) { if (why) this.nope(why); else sim.remember(() => sim.putPart(p)); this.view.tryPart(null); this.planDirty = true; this.flush(); this.poke(); return; }
-    this.letGo(); this.draft = { id: -1, p, why: null, cost: {}, back: {}, auto: true, same: false }; this.shape(p); this.audio.ui('click'); const k = sim.keep; this.goto(k.x, k.z, Math.max(w.dist, 52));
+    this.letGo(); this.draft = { id: -1, p, why: null, cost: {}, back: {}, auto: true, same: false }; this.shape(p); this.audio.ui('click'); const k = sim.keep; this.goto(k.x, k.z, this.stage.size.w <= 620 || this.stage.size.h <= 480 ? 30 : Math.max(w.dist, 52)); const o = sim.outward(p.x, p.z); this.uncover({ x: o[0], z: o[1] });
   }
   /** Take one that stands in hand again. */
-  editPart(id: number) { const p = this.sim.partOf(id); if (!p || id === TOP) { this.letGo(); this.poke(); return; } this.letGo(); const { kind, x, z, ry, w, d, floors } = p; this.draft = { id, p: { kind, x, z, ry, w, d, floors }, why: null, cost: {}, back: {}, auto: false, same: true }; this.shape(this.draft.p); this.audio.ui('click'); }
+  editPart(id: number) { const p = this.sim.partOf(id); if (!p || id === TOP) { this.letGo(); this.poke(); return; } this.letGo(); const { kind, x, z, ry, w, d, floors } = p; this.draft = { id, p: { kind, x, z, ry, w, d, floors }, why: null, cost: {}, back: {}, auto: false, same: true }; this.shape(this.draft.p); this.audio.ui('click'); const o = this.sim.outward(p.x, p.z); this.uncover({ x: o[0], z: o[1] }); }
   letGo() { this.knob = null; if (!this.draft) return; this.draft = null; this.view.tryPart(null); }
   peekCrown(kind: PartKind | null) { if (!this.draft) this.view.tryPart(kind && { kind, x: 0, z: 0, ry: 0, w: 0, d: 0, floors: 1 }, TOP); }
   /** The draft in another shape: what it costs, and whether it can stand. */
@@ -183,7 +189,15 @@ export class Play {
     // the size, while it changes
     const g = this.knob?.k; if (g && g !== 'move') { const a = spot(0, 0, y + high * 0.75), txt = g === 'up' ? `${p.floors} ${p.floors === 1 ? 'floor' : 'floors'}` : g === 'turn' ? `${Math.round((p.ry * 180) / Math.PI)}°` : wing ? `${p.w.toFixed(0)} x ${p.d.toFixed(0)} m` : `${p.w.toFixed(1)} m`; if (a) { seen.add('nsize'); let e = this.tags.get('nsize'); if (!e) { e = document.createElement('div'); e.className = 'tag tag-ghost'; box.appendChild(e); this.tags.set('nsize', e); } if (e.textContent !== txt) e.textContent = txt; e.style.transform = `translate(${a.x.toFixed(1)}px,${a.y.toFixed(1)}px)`; } }
   }
-  choose(s: Struct | null, q: Squad | Squad[] | null = null) { this.letGo(); this.sel = s; this.picked = Array.isArray(q) ? q : q ? [q] : []; this.tool = null; this.view.ghost(null); this.ghost = null; if (s || this.picked.length) this.audio.ui('click'); this.poke(); }
+  choose(s: Struct | null, q: Squad | Squad[] | null = null) { this.letGo(); this.sel = s; this.picked = Array.isArray(q) ? q : q ? [q] : []; this.tool = null; this.view.ghost(null); this.ghost = null; if (s || this.picked.length) this.audio.ui('click'); if (s) this.uncover(s); this.poke(); }
+  /** On a phone the panel comes from below: slide the chosen thing above it. */
+  private uncover(q: { x: number; z: number }) {
+    const { w, h } = this.stage.size, side = h <= 480; if (w > 620 && !side) return;
+    const o = this.stage.rig.want, high = o.dist * this.stage.rig.span, c = Math.cos(o.yaw), n = Math.sin(o.yaw), tilt = Math.max(0.45, Math.sin(o.pitch)), dx = q.x - o.x, dz = q.z - o.z;
+    let across = dx * c - dz * n, near = dx * n + dz * c; // seen from the camera: to the right, and towards it
+    if (side) across = Math.min(across, -0.26 * high * (w / h)); else near = Math.min(near, (-0.2 * high) / tilt);
+    this.stage.rig.look(q.x - across * c - near * n, q.z + across * n - near * c);
+  }
   /** Shift adds a squad to the others, or lets it go. */
   add(q: Squad) { this.choose(null, this.picked.includes(q) ? this.picked.filter((o) => o !== q) : [...this.picked, q]); }
   private aim(x: number, z: number) { const t = this.tool; if (!t) return; if (t.t === 'wall') { const m = this.lesson?.spots.find((s) => Math.hypot(s[0] - x, s[1] - z) < 6); if (m) [x, z] = m; } // the marks of the lesson are easy to hit
@@ -365,9 +379,9 @@ export class Play {
     });
     on(c, 'pointermove', (e: PointerEvent) => {
       const old = this.pts.get(e.pointerId); this.mouse = { ...this.rel(e), in: true }; if (this.knob && this.pts.size < 2) return; if (e.pointerType === 'mouse') { this.touch = false; this.mouseSeen = true; }
-      if (this.pts.size === 2 && old) { const o = [...this.pts.entries()].find(([id]) => id !== e.pointerId)![1], n = { x: e.clientX, y: e.clientY }, d0 = Math.hypot(old.x - o.x, old.y - o.y), d1 = Math.hypot(n.x - o.x, n.y - o.y), a0 = Math.atan2(old.y - o.y, old.x - o.x), a1 = Math.atan2(n.y - o.y, n.x - o.x), r = this.stage.rig, s = (r.dist * 0.82) / this.stage.size.h; if (d0 > 8 && d1 > 8) r.zoom(d0 / d1); let da = a1 - a0; if (da > Math.PI) da -= 6.283; if (da < -Math.PI) da += 6.283; r.turn(da, ((n.y - old.y) / this.stage.size.h) * 0.5); r.pan(-(n.x - old.x) * 0.5 * s, 0); this.pts.set(e.pointerId, n); return; }
+      if (this.pts.size === 2 && old) { const o = [...this.pts.entries()].find(([id]) => id !== e.pointerId)![1], n = { x: e.clientX, y: e.clientY }, d0 = Math.hypot(old.x - o.x, old.y - o.y), d1 = Math.hypot(n.x - o.x, n.y - o.y), a0 = Math.atan2(old.y - o.y, old.x - o.x), a1 = Math.atan2(n.y - o.y, n.x - o.x), r = this.stage.rig, s = (r.dist * r.span) / this.stage.size.h; if (d0 > 8 && d1 > 8) r.zoom(d0 / d1); let da = a1 - a0; if (da > Math.PI) da -= 6.283; if (da < -Math.PI) da += 6.283; r.turn(da, ((n.y - old.y) / this.stage.size.h) * 0.5); r.pan(-(n.x - old.x) * 0.5 * s, 0); this.pts.set(e.pointerId, n); return; }
       if (old && this.drag) {
-        const dx = e.clientX - old.x, dy = e.clientY - old.y, r = this.stage.rig; this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.drag.moved += Math.hypot(dx, dy); if (this.drag.moved < 6 && this.drag.mode !== 'wall') return; const s = (r.dist * 0.82) / this.stage.size.h;
+        const dx = e.clientX - old.x, dy = e.clientY - old.y, r = this.stage.rig; this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.drag.moved += Math.hypot(dx, dy); if (this.drag.moved < 6 && this.drag.mode !== 'wall') return; const s = (r.dist * r.span) / this.stage.size.h;
         if (this.drag.mode === 'box') this.lasso(e); else if (this.drag.mode === 'pan') r.pan(-dx * s, (-dy * s) / Math.max(0.45, Math.sin(r.want.pitch))); else if (this.drag.mode === 'turn') r.turn(-dx * 0.0052, dy * 0.0042); else if (this.drag.mode === 'wall' && !this.touch && !this.from && this.drag.moved > 14 && this.ghost && !this.ghost.why) { this.from = { x: this.ghost.x, z: this.ghost.z }; } if (this.drag.mode === 'wall' || this.drag.mode === 'tool') this.hover(); return;
       }
       if (this.tool && !this.photo) this.hover();

@@ -75,6 +75,8 @@ export class Rig {
     const c = Math.cos(this.now.yaw), s = Math.sin(this.now.yaw);
     this.want.x = clamp(this.want.x + dx * c + dz * s, -128, 128); this.want.z = clamp(this.want.z - dx * s + dz * c, -128, 128);
   }
+  /** Metres of ground one screen height covers, for each metre of distance. */
+  get span() { return Math.tan((this.cam.fov * Math.PI) / 360) * 2.136; }
   get dist() { return this.now.dist; }
   get yaw() { return this.now.yaw; }
   update(dt: number) {
@@ -209,7 +211,8 @@ export class Stage {
     this.renderer.setPixelRatio(p);
     this.composer.setSize(w, h);
     if (this.shift) this.rig.cam.setViewOffset(w, h, -w * this.shift, 0, w, h); else this.rig.cam.clearViewOffset();
-    this.rig.cam.aspect = w / Math.max(1, h); this.rig.cam.updateProjectionMatrix();
+    // a tall screen would show only a slit of the land
+    this.rig.cam.aspect = w / Math.max(1, h); this.rig.cam.fov = this.rig.cam.aspect < 1 ? Math.min(60, 42 / Math.pow(this.rig.cam.aspect, 0.55)) : 42; this.rig.cam.updateProjectionMatrix();
   }
   /** Push the middle of the picture sideways, as a share of the width: room for words. */
   shift = 0;
@@ -271,8 +274,8 @@ export class Stage {
     this.weather.update(this.rig.focus, this.rig.cam, this.weatherAmount);
     this.lights.end(this.renderer);
     if (this.water && this.q.mirror && this.rig.dist < 170) this.water.mirror(this.renderer, this.scene, this.rig.cam);
+    this.pace(dt); // before drawing: a new size wipes the canvas
     this.composer.render(dt);
-    this.pace(dt);
   }
 
   dispose() {

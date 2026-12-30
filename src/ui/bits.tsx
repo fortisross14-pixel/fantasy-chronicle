@@ -9,6 +9,10 @@ import type { TowerKind } from '../castle/towers';
 import { MAPS } from '../world/maps';
 
 export const art = (p: string) => `${import.meta.env.BASE_URL}art/${p}.webp`;
+/** A phone, held either way: one thing at a time, panels from below. The same rule stands in phone.css. */
+export const PHONE = '(max-width: 620px), (max-height: 480px)';
+const phoneQ = matchMedia(PHONE);
+export const usePhone = () => useSyncExternalStore((f) => { phoneQ.addEventListener('change', f); return () => phoneQ.removeEventListener('change', f); }, () => phoneQ.matches);
 export const usePlay = (p: Play) => useSyncExternalStore(p.sub, p.snap);
 export const clock = (s: number) => { const t = Math.max(0, Math.ceil(s)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
